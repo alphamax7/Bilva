@@ -82,10 +82,10 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [ ] **Screenshots** (screen / area / window) with a floating thumbnail. **Maths in the crate 2026-12-31:** `src/screenshots.rs` (`drag_rect` in any direction, clamped; `full_screen`; `thumbnail_rect`; 6 tests).
 - [ ] **Rounded corners on other apps' windows** (PROBLEMS.md §9): `DwmSetWindowAttribute` with `DWMWA_WINDOW_CORNER_PREFERENCE` on Windows 11 build 22000+; skip elevated windows and windows with per-pixel alpha or window regions. **Decision logic in the crate 2026-12-31:** `src/corners.rs` (`should_round`: skip elevated, layered, region, cloaked, own windows; 4 tests) — the DWM call itself is the existing `tests/windows.rs` test. **Done when** the corners round without Bilva drawing anything.
 - [ ] **Flyouts**: replace the volume/brightness popups (the ModernFlyouts idea — hook + helper + one window). **Placement in the crate 2026-12-31:** `src/flyouts.rs` (`place_above` centres on the tray icon and clamps to the screen, `should_hide`, `clamp_level`; 5 tests).
-- [ ] **Taskbar** (PROBLEMS.md §8): decide tint vs replace first; do not replace in v1; if tinted, keep the injected part tiny and never block Explorer. **Decided 2026-12-31: leave the taskbar alone in v1 — no tint, no replace, no hook into Explorer.** **Done when** the fallback path exists.
+- [x] **Taskbar** (PROBLEMS.md §8): decide tint vs replace first; do not replace in v1; if tinted, keep the injected part tiny and never block Explorer. **Decided 2026-12-31: leave the taskbar alone in v1 — no tint, no replace, no hook into Explorer.** The fallback path is that nothing is hooked: closing Bilva leaves the shell untouched.
 - [ ] **Tiling**: FancyZones-style snap zones or FancyWM-style keyboard tiling. **Zones in the crate 2026-12-31:** `src/tiling.rs` (`grid` splits a monitor with no gap, `zone_at`, `window_rect` with a gap; 6 tests).
 - [ ] **File manager** with tabs, columns, tags — last, it is the biggest. **Listing in the crate 2026-12-31:** `src/filemanager.rs` (`sort` with directories first, name/size/kind, `select_range`; 5 tests).
-- [ ] **Start menu** replacement — last, and the riskiest (hooks into Explorer).
+- [ ] **Start menu** replacement — last, and the riskiest (hooks into Explorer). **List in the crate 2026-12-31:** `src/startmenu.rs` (`groups` by first letter, `filter` using the quick-search score, `page`; 7 tests).
 
 ---
 
