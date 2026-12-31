@@ -155,6 +155,32 @@ fn glass_rects(items: &[GlassParams], margin: i32) -> Vec<(i32, i32, i32, i32)> 
         .collect()
 }
 
+/// The dock: a row of pill-shaped glass icons at the bottom that grow near
+/// the pointer (`bilva::dock::layout`).
+fn dock_items(
+    dock: &[bilva::dock::DockItem],
+    pointer_x: f32,
+    width: f32,
+    height: f32,
+    glass_config: &bilva::config::GlassParams,
+) -> Vec<GlassParams> {
+    let laid = bilva::dock::layout(dock, Some(pointer_x), 120.0, 1.6, 8.0);
+    laid.iter()
+        .zip(dock)
+        .map(|(&(centre_x, scale), item)| {
+            let size = item.width * scale;
+            let mut p = GlassParams::from_config(
+                glass_config,
+                [width, height],
+                [width / 2.0 + centre_x, height - 80.0],
+                [size, size],
+            );
+            p.i[0] = 1.0; // the pill shape
+            p
+        })
+        .collect()
+}
+
 /// The item list: the rounded-rect panel, a pill, a speech bubble and (when
 /// the text SDF was built) the clock text.
 fn make_items(
@@ -420,7 +446,7 @@ fn main() {
     let centre = [width as f32 / 2.0, height as f32 / 2.0];
     let size = [600.0, 220.0];
     let config_path = std::path::Path::new("bilva.toml");
-    let glass_config = if config_path.exists() {
+    let mut glass_config = if config_path.exists() {
         match std::fs::read_to_string(config_path)
             .map_err(|e| e.to_string())
             .and_then(|text| bilva::config::parse(&text).map_err(|e| e.to_string()))
@@ -439,6 +465,15 @@ fn main() {
     };
     let mut items = make_items(&glass_config, window, centre, size, false);
     let mut has_text = false;
+
+    // the dock: six glass pills along the bottom
+    let dock: Vec<bilva::dock::DockItem> = ["Finder", "Mail", "Notes", "Music", "Photos", "Terminal"]
+        .iter()
+        .map(|name| bilva::dock::DockItem {
+            name: name.to_string(),
+            width: 64.0,
+        })
+        .collect();
 
     // a text item: the clock, drawn from an SDF built from the font
     let font_bytes = std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
@@ -598,7 +633,8 @@ fn main() {
                         .and_then(|text| bilva::config::parse(&text).map_err(|e| e.to_string()))
                     {
                         Ok(config) => {
-                            items = make_items(&config.glass, window, centre, size, has_text);
+                            glass_config = config.glass.clone();
+                            items = make_items(&glass_config, window, centre, size, has_text);
                             println!("[shell] config reloaded from {}", config_path.display());
                         }
                         Err(e) => println!("[shell] config error: {e} — keeping the last one"),
@@ -621,10 +657,22 @@ fn main() {
             }
         }
 
+        // the dock magnifies around the pointer
+        let mut pointer = Point { x: 0, y: 0 };
+        unsafe { GetCursorPos(&mut pointer) };
+        let mut frame_items = items.clone();
+        frame_items.extend(dock_items(
+            &dock,
+            pointer.x as f32,
+            width as f32,
+            height as f32,
+            &glass_config,
+        ));
+
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        glass.draw_items_to(&view, &items, true);
+        glass.draw_items_to(&view, &frame_items, true);
         queue.present(frame);
 
         std::thread::sleep(Duration::from_millis(16));
