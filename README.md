@@ -126,6 +126,7 @@ cd bilva-shell && cargo run --release             # the glass shell over the des
 #     Ctrl+Alt+M       start menu
 #     Ctrl+Alt+F       file panel (the current directory)
 #     Ctrl+Alt+S       screenshot -> screenshot.ppm  (falls back to Ctrl+Alt+Shift+S, Ctrl+Alt+P, Ctrl+Alt+PrintScreen)
+#     Ctrl+Alt+A       area screenshot: drag a rectangle -> screenshot-area.ppm + clipboard
 #     Ctrl+Alt+W       foreground-window screenshot -> screenshot-window.ppm
 #     click the notification card / the pill: dismiss a note / element click
 #     Ctrl+Alt+arrows  tile the foreground window into a 2x2 grid zone
