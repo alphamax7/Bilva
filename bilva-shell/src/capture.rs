@@ -70,6 +70,15 @@ struct TextureDesc {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Rect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[repr(C)]
 struct MappedSubresource {
     data: *mut c_void,
     row_pitch: u32,
@@ -371,17 +380,54 @@ impl Capture {
             }
 
             let (w, h) = (desc.width, desc.height);
-            out.clear();
-            out.reserve((w * h * 4) as usize);
-            for y in 0..h {
-                let row = (mapped.data as *const u8).add((y * mapped.row_pitch) as usize);
-                for x in 0..w {
-                    let p = row.add((x * 4) as usize);
-                    out.push(*p.add(2)); // R
-                    out.push(*p.add(1)); // G
-                    out.push(*p); // B
-                    out.push(255);
+            let full = (w * h * 4) as usize;
+
+            // changed rects only (PROBLEMS.md §4): DXGI reports what moved or
+            // was redrawn since the last frame; the rest of the buffer is kept
+            let get_dirty: extern "system" fn(*mut c_void, u32, *mut Rect, *mut u32) -> i32 =
+                std::mem::transmute(slot(self.duplication, 9));
+            let mut rects = [Rect::default(); 64];
+            let mut needed: u32 = 0;
+            let hr = get_dirty(
+                self.duplication,
+                (std::mem::size_of::<Rect>() * rects.len()) as u32,
+                rects.as_mut_ptr(),
+                &mut needed,
+            );
+            let count = if hr == 0 {
+                (needed as usize / std::mem::size_of::<Rect>()).min(rects.len())
+            } else {
+                0
+            };
+
+            let copy_rect = |out: &mut Vec<u8>, x0: u32, y0: u32, x1: u32, y1: u32| {
+                for y in y0..y1.min(h) {
+                    let row = (mapped.data as *const u8).add((y * mapped.row_pitch) as usize);
+                    for x in x0..x1.min(w) {
+                        let p = row.add((x * 4) as usize);
+                        let i = ((y * w + x) * 4) as usize;
+                        out[i] = *p.add(2); // R
+                        out[i + 1] = *p.add(1); // G
+                        out[i + 2] = *p; // B
+                        out[i + 3] = 255;
+                    }
                 }
+            };
+
+            if out.len() == full && count > 0 {
+                for r in rects.iter().take(count) {
+                    let x0 = r.left.max(0) as u32;
+                    let y0 = r.top.max(0) as u32;
+                    let x1 = (r.right.max(0) as u32).min(w);
+                    let y1 = (r.bottom.max(0) as u32).min(h);
+                    if x1 > x0 && y1 > y0 {
+                        copy_rect(out, x0, y0, x1, y1);
+                    }
+                }
+            } else {
+                out.clear();
+                out.resize(full, 0);
+                copy_rect(out, 0, 0, w, h);
             }
 
             let unmap: extern "system" fn(*mut c_void, *mut c_void, u32) =
