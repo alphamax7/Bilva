@@ -105,10 +105,44 @@ unsafe extern "system" fn osd_hook(
     let mut buf = [0u16; 64];
     let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
     let title = String::from_utf16_lossy(&buf[..n.min(buf.len())]);
-    if title == "Volume" || title == "Brightness" {
-        ShowWindow(hwnd, SW_HIDE);
-        FLYOUT_OPEN.store(true, Ordering::SeqCst);
-        println!("[shell] system OSD \"{title}\" replaced by the glass flyout");
+    if title != "Volume" && title != "Brightness" {
+        return;
+    }
+    // only the system OSD (a CoreWindow / XAML island), never a normal app
+    let mut cls = [0u16; 64];
+    let c = GetClassNameW(hwnd, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
+    let class = String::from_utf16_lossy(&cls[..c.min(cls.len())]);
+    let is_osd = class.contains("CoreWindow") || class == "NativeHWNDHost" || class == "XamlExplorerHostIslandWindow";
+    if !is_osd {
+        return;
+    }
+    ShowWindow(hwnd, SW_HIDE);
+    FLYOUT_OPEN.store(true, Ordering::SeqCst);
+    if let Ok(mut until) = FLYOUT_UNTIL.lock() {
+        *until = Some(std::time::Instant::now() + Duration::from_secs(3));
+    }
+    println!("[shell] system OSD \"{title}\" replaced by the glass flyout");
+}
+
+/// Resize or hide the notification click target to match the card.
+fn sync_notify_element(el: Hwnd, width: i32, count: usize) {
+    if el.is_null() {
+        return;
+    }
+    unsafe {
+        if count == 0 {
+            ShowWindow(el, SW_HIDE);
+        } else {
+            SetWindowPos(
+                el,
+                HWND_TOPMOST,
+                width - 180 - 170,
+                64,
+                340,
+                24 + 64 * count as i32,
+                SWP_NOACTIVATE,
+            );
+        }
     }
 }
 
@@ -196,6 +230,8 @@ const WM_CLOSE: u32 = 0x0010;
 const WM_DESTROY: u32 = 0x0002;
 const WM_QUIT: u32 = 0x0012;
 static FLYOUT_OPEN: AtomicBool = AtomicBool::new(false);
+/// When the OSD-triggered flyout closes by itself.
+static FLYOUT_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 static START_OPEN: AtomicBool = AtomicBool::new(false);
 static FILES_OPEN: AtomicBool = AtomicBool::new(false);
 
@@ -290,6 +326,7 @@ extern "system" {
     fn DwmSetWindowAttribute(hwnd: Hwnd, attr: u32, value: *const c_void, size: u32) -> i32;
     fn DwmGetWindowAttribute(hwnd: Hwnd, attr: u32, value: *mut c_void, size: u32) -> i32;
     fn GetWindowRgn(hwnd: Hwnd, rgn: *mut c_void) -> i32;
+    fn GetWindowRgnBox(hwnd: Hwnd, rect: *mut Rect) -> i32;
     fn GetMenu(hwnd: Hwnd) -> *mut c_void;
     fn GetMenuItemCount(menu: *mut c_void) -> i32;
     fn GetMenuStringW(
@@ -348,7 +385,8 @@ fn round_foreground(own: &[Hwnd]) {
             &mut cloaked as *mut u32 as *mut c_void,
             std::mem::size_of::<u32>() as u32,
         );
-        let has_region = GetWindowRgn(fg, null_mut()) != 0;
+        let mut rgn_box = Rect::default();
+        let has_region = GetWindowRgnBox(fg, &mut rgn_box) != 0; // 0 = ERROR: no region
         let facts = bilva::corners::WindowFacts {
             layered: ex & WS_EX_LAYERED != 0,
             has_region,
@@ -519,6 +557,7 @@ extern "system" {
     fn EnumWindows(proc_: unsafe extern "system" fn(Hwnd, isize) -> i32, lparam: isize) -> i32;
     fn IsWindowVisible(hwnd: Hwnd) -> i32;
     fn GetWindowTextW(hwnd: Hwnd, buf: *mut u16, max: i32) -> i32;
+    fn GetClassNameW(hwnd: Hwnd, buf: *mut u16, max: i32) -> i32;
     fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
     fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
     fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
@@ -754,12 +793,14 @@ fn text_sdf(font_bytes: &[u8], text: &str, px: f32, w: usize, h: usize) -> Vec<f
 
 /// Put an RGBA image on the clipboard as a DIB (CF_DIB) — a 40-byte
 /// BITMAPINFOHEADER followed by bottom-up BGRA rows.
-fn copy_to_clipboard(rgba: &[u8], width: u32, height: u32) -> bool {
+fn copy_to_clipboard(hwnd: Hwnd, rgba: &[u8], width: u32, height: u32) -> bool {
     if rgba.len() < (width * height * 4) as usize {
         return false;
     }
     unsafe {
-        if OpenClipboard(null_mut()) == 0 {
+        // a real window handle: OpenClipboard(NULL) + EmptyClipboard makes
+        // SetClipboardData fail (Microsoft docs)
+        if OpenClipboard(hwnd) == 0 {
             return false;
         }
         EmptyClipboard();
@@ -1111,6 +1152,8 @@ fn read_wallpaper() -> Option<(Vec<u8>, u32, u32)> {
 /// The directory the file panel shows (the process cwd is never changed).
 /// Set by the pause rule (full-screen app, lock screen).
 static PAUSED: AtomicBool = AtomicBool::new(false);
+/// The windows were hidden by the pause rule.
+static HIDDEN_FOR_PAUSE: AtomicBool = AtomicBool::new(false);
 
 static FILE_DIR: std::sync::Mutex<std::path::PathBuf> =
     std::sync::Mutex::new(std::path::PathBuf::new());
@@ -1236,6 +1279,18 @@ unsafe extern "system" fn element_wndproc(
     if msg == WM_LBUTTONDOWN {
         let open = !SEARCH_OPEN.load(Ordering::SeqCst);
         SEARCH_OPEN.store(open, Ordering::SeqCst);
+        let input = SEARCH_HWND.load(Ordering::SeqCst) as Hwnd;
+        if !input.is_null() {
+            if open {
+                if let Ok(mut q) = SEARCH_QUERY.lock() {
+                    q.clear();
+                }
+                ShowWindow(input, SW_SHOWNOACTIVATE);
+                SetForegroundWindow(input);
+            } else {
+                ShowWindow(input, SW_HIDE);
+            }
+        }
         println!("[shell] pill clicked — quick search {}", if open { "open" } else { "closed" });
         return 0;
     }
@@ -1754,6 +1809,8 @@ fn main() {
     let mut thumb_until: Option<std::time::Instant> = None;
     let mut start_rows_shown = false;
     let mut quit = false;
+    // the dock element positions of the last frame (moved only on change)
+    let mut last_dock_geom: Vec<(i32, i32, i32)> = Vec::new();
     // the file panel starts in the directory the shell was started from
     let file_dir: std::path::PathBuf = std::env::current_dir().unwrap_or_default();
     if let Ok(mut d) = FILE_DIR.lock() {
@@ -1789,7 +1846,7 @@ fn main() {
     if let Ok(mut list) = START_HWNDS.lock() {
         list.clear();
     }
-    for i in 0..8usize {
+    for i in 0..APPS.len() {
         let cy = start_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
         let h = create_element_with(
             "BilvaStartRow",
@@ -1854,6 +1911,14 @@ fn main() {
             break;
         }
 
+        // one poll tick per 500 ms, shared by every periodic check: the clock,
+        // the notification tick, the config and shader reloads, the pause
+        // rule, rounded corners and the live wallpaper
+        let poll_due = std::time::Instant::now() >= next_poll;
+        if poll_due {
+            next_poll = std::time::Instant::now() + Duration::from_millis(500);
+        }
+
         // pump whatever the window got
         unsafe {
             let mut msg: Msg = std::mem::zeroed();
@@ -1903,7 +1968,7 @@ fn main() {
         // one taken before the glass appeared.
 
         // rounded corners on the foreground window
-        if std::time::Instant::now() >= next_poll {
+        if poll_due {
             round_foreground(&[hwnd, element]);
         }
 
@@ -1912,24 +1977,7 @@ fn main() {
             if !notifications.items.is_empty() {
                 notifications.dismiss(0);
                 println!("[shell] notification dismissed ({} left)", notifications.items.len());
-                if !notify_el.is_null() {
-                    unsafe {
-                        if notifications.items.is_empty() {
-                            ShowWindow(notify_el, SW_HIDE);
-                        } else {
-                            let h = 24 + 64 * notifications.items.len() as i32;
-                            SetWindowPos(
-                                notify_el,
-                                HWND_TOPMOST,
-                                width as i32 - 180 - 170,
-                                64,
-                                340,
-                                h,
-                                SWP_NOACTIVATE,
-                            );
-                        }
-                    }
-                }
+                sync_notify_element(notify_el, width as i32, notifications.items.len());
             }
         }
 
@@ -1944,7 +1992,7 @@ fn main() {
             if backdrop.len() == (width * height * 4) as usize {
                 match write_ppm("screenshot.ppm", &backdrop, width, height) {
                     Ok(()) => {
-                        let clip = copy_to_clipboard(&backdrop, width, height);
+                        let clip = copy_to_clipboard(hwnd, &backdrop, width, height);
                         println!(
                             "[shell] screenshot.ppm written ({width}x{height}), clipboard: {}",
                             if clip { "yes" } else { "no" }
@@ -1960,6 +2008,10 @@ fn main() {
 
         // the area drag finished: save that rectangle
         if SELECT_DONE.swap(false, Ordering::SeqCst) {
+            if let Some(c) = capture.as_mut() {
+                let avoid = glass_rects(&last_items, 70);
+                let _ = c.grab(&mut backdrop, &avoid);
+            }
             let rect = SELECT_RECT.lock().ok().and_then(|r| *r);
             if let Some(r) = rect {
                 match crop_rgba(&backdrop, width, height, r) {
@@ -1968,7 +2020,7 @@ fn main() {
                         let ch = r[3].max(1) as u32;
                         match write_ppm("screenshot-area.ppm", &crop, cw, ch) {
                             Ok(()) => {
-                                let clip = copy_to_clipboard(&crop, cw, ch);
+                                let clip = copy_to_clipboard(hwnd, &crop, cw, ch);
                                 println!(
                                     "[shell] screenshot-area.ppm written ({cw}x{ch}), clipboard: {}",
                                     if clip { "yes" } else { "no" }
@@ -1989,6 +2041,10 @@ fn main() {
 
         // Ctrl+Alt+W: crop the foreground window out of the backdrop
         if WINDOW_SHOT_REQUESTED.swap(false, Ordering::SeqCst) {
+            if let Some(c) = capture.as_mut() {
+                let avoid = glass_rects(&last_items, 70);
+                let _ = c.grab(&mut backdrop, &avoid);
+            }
             unsafe {
                 let fg = GetForegroundWindow();
                 let mut r = Rect::default();
@@ -2019,7 +2075,7 @@ fn main() {
         }
 
         // the pause rule: no drawing over a full-screen app or the lock screen
-        if std::time::Instant::now() >= next_poll {
+        if poll_due {
             let mut raw: u32 = 0;
             let paused = unsafe { SHQueryUserNotificationState(&mut raw) } == 0
                 && bilva::pause::NotificationState::from_raw(raw)
@@ -2028,18 +2084,74 @@ fn main() {
             PAUSED.store(paused, Ordering::SeqCst);
         }
         if PAUSED.load(Ordering::SeqCst) {
+            // hide every Bilva window too: nothing of the shell may sit over
+            // a full-screen app or the lock screen
+            if !HIDDEN_FOR_PAUSE.swap(true, Ordering::SeqCst) {
+                unsafe {
+                    ShowWindow(hwnd, SW_HIDE);
+                    ShowWindow(element, SW_HIDE);
+                    ShowWindow(notify_el, SW_HIDE);
+                    ShowWindow(search_input, SW_HIDE);
+                    ShowWindow(selector, SW_HIDE);
+                    for h in &dock_elements {
+                        ShowWindow(*h, SW_HIDE);
+                    }
+                    for h in &start_elements {
+                        ShowWindow(*h, SW_HIDE);
+                    }
+                }
+            }
             std::thread::sleep(Duration::from_millis(250));
             continue;
         }
+        if HIDDEN_FOR_PAUSE.swap(false, Ordering::SeqCst) {
+            // back to normal: show the overlay, the dock and whatever is open
+            unsafe {
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                ShowWindow(element, SW_SHOWNOACTIVATE);
+                for h in &dock_elements {
+                    ShowWindow(*h, SW_SHOWNOACTIVATE);
+                }
+                if !notifications.items.is_empty() {
+                    sync_notify_element(notify_el, width as i32, notifications.items.len());
+                }
+                if SEARCH_OPEN.load(Ordering::SeqCst) {
+                    ShowWindow(search_input, SW_SHOWNOACTIVATE);
+                }
+                if START_OPEN.load(Ordering::SeqCst) {
+                    for h in &start_elements {
+                        ShowWindow(*h, SW_SHOWNOACTIVATE);
+                    }
+                }
+            }
+        }
+
+        // the OSD-triggered flyout closes after a few seconds
+        if poll_due {
+            if let Ok(mut until) = FLYOUT_UNTIL.lock() {
+                if let Some(t) = *until {
+                    if std::time::Instant::now() >= t {
+                        *until = None;
+                        FLYOUT_OPEN.store(false, Ordering::SeqCst);
+                        println!("[shell] volume flyout closed");
+                    }
+                }
+            }
+        }
 
         // the notification panel ages once a second
-        if std::time::Instant::now() >= next_poll {
+        if poll_due {
+            let before = notifications.items.len();
             notifications.tick(0.5);
+            if notifications.items.len() != before {
+                // a note expired: the card shrank, so does its click target
+                sync_notify_element(notify_el, width as i32, notifications.items.len());
+            }
         }
 
         // the menu bar text: the active app's title and the clock; the SDF is
         // rebuilt when the minute or the title changes
-        if std::time::Instant::now() >= next_poll {
+        if poll_due {
             if let Some(bytes) = &font_bytes {
                 let clock = local_clock_text();
                 if clock != clock_text {
@@ -2058,7 +2170,7 @@ fn main() {
         }
 
         // config live reload: an edited bilva.toml changes the glass
-        if std::time::Instant::now() >= next_poll {
+        if poll_due {
             if let Ok(mtime) = std::fs::metadata(config_path).and_then(|m| m.modified()) {
                 if config_mtime.map_or(true, |last| mtime > last) {
                     config_mtime = Some(mtime);
@@ -2078,8 +2190,7 @@ fn main() {
         }
 
         // hot reload: a saved shader file replaces the pipeline if it compiles
-        if std::time::Instant::now() >= next_poll {
-            next_poll = std::time::Instant::now() + Duration::from_millis(500);
+        if poll_due {
             if let Ok(mtime) = std::fs::metadata(&shader_path).and_then(|m| m.modified()) {
                 if shader_mtime.map_or(true, |last| mtime > last) {
                     shader_mtime = Some(mtime);
@@ -2096,7 +2207,7 @@ fn main() {
         unsafe { GetCursorPos(&mut pointer) };
         // Spike H: the live wallpaper from the host, and the dock refracts it
         let mut wallpaper_ready = false;
-        if std::time::Instant::now() >= next_poll {
+        if poll_due {
             if let Some((rgba, w, h)) = read_wallpaper() {
                 glass.set_wallpaper(&rgba, w, h);
                 wallpaper_ready = true;
@@ -2133,13 +2244,26 @@ fn main() {
         let mut pointer = Point { x: 0, y: 0 };
         unsafe { GetCursorPos(&mut pointer) };
         let dock_laid = bilva::dock::layout(&dock, Some(pointer.x as f32), 120.0, 1.6, 8.0);
-        for (i, &(cx, scale)) in dock_laid.iter().enumerate() {
-            if let Some(h) = dock_elements.get(i) {
-                if !h.is_null() {
-                    let size = (dock[i].width * scale) as i32;
-                    let x = (width as f32 / 2.0 + cx) as i32 - size / 2;
-                    let y = height as i32 - 80 - size / 2;
-                    unsafe { SetWindowPos(*h, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE) };
+        // move the dock element windows only when the layout actually changed
+        let dock_geom: Vec<(i32, i32, i32)> = dock_laid
+            .iter()
+            .enumerate()
+            .map(|(i, &(cx, scale))| {
+                let size = (dock[i].width * scale) as i32;
+                (
+                    (width as f32 / 2.0 + cx) as i32 - size / 2,
+                    height as i32 - 80 - size / 2,
+                    size,
+                )
+            })
+            .collect();
+        if dock_geom != last_dock_geom {
+            last_dock_geom = dock_geom.clone();
+            for (i, &(x, y, size)) in dock_geom.iter().enumerate() {
+                if let Some(h) = dock_elements.get(i) {
+                    if !h.is_null() {
+                        unsafe { SetWindowPos(*h, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE) };
+                    }
                 }
             }
         }
@@ -2323,7 +2447,8 @@ fn main() {
         }
         if FILES_OPEN.load(Ordering::SeqCst) {
             // the file panel: the current directory, one row per entry
-            let entries = dir_entries(&file_dir);
+            let cur_dir = FILE_DIR.lock().map(|d| d.clone()).unwrap_or_default();
+            let entries = dir_entries(&cur_dir);
             let n = entries.len().min(10);
             let card_rect = [width as i32 - 444, 120, 420, 40 + 44 * n as i32];
             let card = GlassParams::from_config(

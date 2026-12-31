@@ -200,3 +200,44 @@ The dirty-rect subtraction now has four unit tests in `bilva-shell/src/capture.r
 rects), and the pause decision moved into `bilva::pause`: `is_desktop_class`
 (Progman/WorkerW/SHELLDLL_DefView) and `covers_any_monitor` (a game on one
 monitor), 3 more tests — the host calls them.
+
+## Review 2 fixes (2026-12-31)
+
+A second review of the shell after the first fix batch. Fixed:
+
+- [x] **File panel navigation did nothing visible** — the panel drew a local
+  `file_dir` that Ctrl+Alt+B and the tabs never changed; it now locks `FILE_DIR`
+  every frame.
+- [x] **Live wallpaper almost never loaded** — `next_poll` was reset just
+  before the wallpaper check; one `poll_due` flag per loop now drives every
+  periodic check (clock, notifications, config, shader, pause, corners, wallpaper).
+- [x] **Clipboard copy would fail** — `OpenClipboard(NULL)` + `EmptyClipboard`
+  makes `SetClipboardData` fail; the shell window handle is passed now.
+- [x] **Clicking the pill opened search without its input window** — the pill
+  click now shows the `BilvaSearch` window and gives it the foreground.
+- [x] **Start menu rows 7 and 8 were invisible extras** — one row per app
+  (`APPS.len()`), not eight.
+- [x] **The OSD-triggered flyout never closed** — it closes itself after 3 s;
+  the hook now also requires a CoreWindow / XAML-island class, so a normal
+  window titled "Volume" is left alone.
+- [x] **Notification click window not resized when a note expires** —
+  `sync_notify_element` runs on expiry too (shared with the dismiss path).
+- [x] **Rounded corners: `GetWindowRgn(fg, null)`** — `GetWindowRgnBox` now
+  decides whether the window has a region. (Elevation is still not checked:
+  it needs a token query.)
+- [x] **Window and area screenshots could be the start-up desktop** — both take
+  a fresh frame first, like Ctrl+Alt+S.
+- [x] **The shell paused drawing but left its windows up** — the overlay, the
+  element windows, the dock and the start rows are hidden while paused and
+  restored after.
+- [x] **Dock element windows moved every frame** — moved only when the layout
+  changes.
+
+Checked and found **not** a bug: the published wallpaper frame is RGBA already
+(the host swaps BGRA → RGBA in `publish_frame`).
+
+Not done from the review: caching the folder listing, uploading only changed
+backdrop rectangles, moving/copying only changed capture regions, publishing
+only when a shell is listening, reusing the wallpaper texture, the CI for the
+three app crates, splitting `main.rs`, and the shared-frame sequence counter
+(a torn frame is possible).
