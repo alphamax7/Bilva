@@ -469,21 +469,6 @@ fn main() {
             }
         }
 
-        let frame = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                std::thread::sleep(Duration::from_millis(16));
-                continue;
-            }
-            other => {
-                eprintln!("[shell] get_current_texture: {other:?}");
-                break;
-            }
-        };
-        // No per-frame capture: the overlay is visible now, and an excluded
-        // window blacks out its area in the capture. The backdrop stays the
-        // one taken before the glass appeared.
-
         // live backdrop without hiding the window: present one fully
         // transparent frame (the desktop shows through it), drop the capture
         // exclusion while the glass is invisible, grab, and put the exclusion
@@ -521,6 +506,21 @@ fn main() {
                 unsafe { SetWindowDisplayAffinity(hwnd, 0x11) }; // back to excluded
             }
         }
+
+        let frame = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                std::thread::sleep(Duration::from_millis(16));
+                continue;
+            }
+            other => {
+                eprintln!("[shell] get_current_texture: {other:?}");
+                break;
+            }
+        };
+        // No per-frame capture: the overlay is visible now, and an excluded
+        // window blacks out its area in the capture. The backdrop stays the
+        // one taken before the glass appeared.
 
         // config live reload: an edited bilva.toml changes the glass
         if std::time::Instant::now() >= next_poll {
