@@ -111,7 +111,8 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 | `spike-b` (own crate, wgpu 31) | `DxgiFromVisual` surface below the icons: 47/54 desktop points magenta, Intel UHD, `Bgra8UnormSrgb`, alpha `PreMultiplied` |
 | `desktop_duplication_gives_a_frame_of_the_screen_size` | `DuplicateOutput1` + `AcquireNextFrame` → 1920×1080, format 87 (`B8G8R8A8_UNORM`) |
 | `an_excluded_window_is_absent_from_the_capture` | magenta in the frame 1.000 before `WDA_EXCLUDEFROMCAPTURE`, 0.000 after |
-| `bilva-glass` `cargo test` (wgpu 31) | 4/4: rounded-rect item, two items back to front, pill + speech bubble, empty list and off-screen item |
+| `bilva-glass` `cargo test` (wgpu 31) | 4/4 at first; now 7 render tests: rounded-rect item, two items back to front, pill + speech bubble, empty list and off-screen item, text shape from the SDF, hot reload, config → params |
+| `bilva-shell` on the desktop | overlay 1920×1080 excluded from capture, Intel UHD, surface `Bgra8Unorm` `PreMultiplied`, backdrop captured (mean 246.0 of 255), text SDF built (512×128), hot reload watching the shader, element window over the pill; glass items drawn (panel, pill, bubble, clock text) |
 | `bilva-wallpaper` host on the desktop | running: ~35 fps (render 9.3–11.1 ms, paint 1.4–2.2 ms), RTX 3050 (Vulkan), 1920×1080, 3223/12288 atlas texels |
 | `spike-b` `a_click_passes_through_a_dcomp_overlay_but_not_through_a_dcomp_element` | click over the DComp overlay → target; click over the DComp element → element |
 | `a_click_passes_through_the_glass_overlay_but_not_through_an_element` | both overlays pass the click to the target — layered+transparent **and** the DComp-style one with `WS_EX_NOREDIRECTIONBITMAP`; the element takes the click itself |
