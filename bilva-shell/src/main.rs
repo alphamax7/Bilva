@@ -58,6 +58,9 @@ static SCREENSHOT_REQUESTED: AtomicBool = AtomicBool::new(false);
 static WINDOW_SHOT_REQUESTED: AtomicBool = AtomicBool::new(false);
 const HOTKEY_SHOT_WINDOW: i32 = 9;
 const VK_W: u32 = 0x57;
+/// Ctrl+Alt+B: go up one directory in the file panel.
+const HOTKEY_DIR_UP: i32 = 14;
+const VK_B: u32 = 0x42;
 
 /// Ctrl+Alt+O toggles the window overview.
 const HOTKEY_OVERVIEW: i32 = 4;
@@ -657,6 +660,18 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         println!("[shell] overview {}", if open { "open" } else { "closed" });
         return 0;
     }
+    if msg == WM_HOTKEY && wparam == HOTKEY_DIR_UP as usize {
+        match std::env::set_current_dir("..") {
+            Ok(()) => {
+                let cwd = std::env::current_dir()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                println!("[shell] file panel: {cwd}");
+            }
+            Err(e) => println!("[shell] cannot go up: {e}"),
+        }
+        return 0;
+    }
     if msg == WM_HOTKEY && wparam == HOTKEY_SHOT_WINDOW as usize {
         WINDOW_SHOT_REQUESTED.store(true, Ordering::SeqCst);
         println!("[shell] window screenshot requested");
@@ -1062,6 +1077,13 @@ fn main() {
 
     // the screenshot hotkey: Ctrl+Alt+S is often taken by another program,
     // so try a few combinations and use the first one that registers
+    let dir_up = unsafe {
+        RegisterHotKey(hwnd, HOTKEY_DIR_UP, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_B)
+    };
+    println!(
+        "[shell] file panel up hotkey Ctrl+Alt+B: {}",
+        if dir_up != 0 { "registered" } else { "not available" }
+    );
     let win_shot = unsafe {
         RegisterHotKey(hwnd, HOTKEY_SHOT_WINDOW, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_W)
     };
