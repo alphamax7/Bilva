@@ -100,9 +100,38 @@ extern "system" {
     fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
     fn SetThreadDpiAwarenessContext(ctx: isize) -> isize;
     fn SetWindowDisplayAffinity(hwnd: Hwnd, affinity: u32) -> i32;
+    fn GetCursorPos(point: *mut Point) -> i32;
+    fn SetCursorPos(x: i32, y: i32) -> i32;
     fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
     fn TranslateMessage(msg: *const Msg) -> i32;
     fn DispatchMessageW(msg: *const Msg) -> isize;
+}
+
+/// Grab a backdrop that is not black.
+///
+/// The first frames after `DuplicateOutput1` can come back empty, and a
+/// still desktop produces no frame at all — so retry, and if it stays black
+/// nudge the cursor by a pixel to make the compositor produce a fresh frame.
+fn capture_backdrop(capture: &mut Capture, out: &mut Vec<u8>) -> Option<(u32, u32, f32)> {
+    for attempt in 0..40 {
+        if attempt == 20 {
+            unsafe {
+                let mut p = Point { x: 0, y: 0 };
+                if GetCursorPos(&mut p) != 0 {
+                    SetCursorPos(p.x + 1, p.y);
+                    SetCursorPos(p.x, p.y);
+                }
+            }
+        }
+        if let Some((w, h)) = capture.grab(out) {
+            let mean = mean_of(out);
+            if mean > 0.0 {
+                return Some((w, h, mean));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    None
 }
 
 /// The mean brightness of an RGBA frame, to tell a real capture from black.
@@ -252,16 +281,16 @@ fn main() {
     match &mut capture {
         Some(c) => {
             println!("[shell] Desktop Duplication open");
-            if let Some((w, h)) = c.grab(&mut backdrop) {
-                if (w, h) == (width, height) {
-                    let mean = mean_of(&backdrop);
-                    glass.set_backdrop(&backdrop);
-                    println!("[shell] backdrop captured ({w}x{h}), mean {mean:.1} of 255");
-                } else {
-                    println!("[shell] capture is {w}x{h}, the layer is {width}x{height} — skipped");
+            match capture_backdrop(c, &mut backdrop) {
+                Some((w, h, mean)) => {
+                    if (w, h) == (width, height) {
+                        glass.set_backdrop(&backdrop);
+                        println!("[shell] backdrop captured ({w}x{h}), mean {mean:.1} of 255");
+                    } else {
+                        println!("[shell] capture is {w}x{h}, the layer is {width}x{height} — skipped");
+                    }
                 }
-            } else {
-                println!("[shell] no frame yet (the loop will keep asking)");
+                None => println!("[shell] the capture stayed black — drawing without a backdrop"),
             }
         }
         None => {}
