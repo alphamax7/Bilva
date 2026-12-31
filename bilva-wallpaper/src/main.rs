@@ -254,6 +254,7 @@ const SM_REMOTESESSION: c_int = 0x1000;
 
 /// The escape hatch: Ctrl+Alt+Shift+Q quits (`TODO.md` Phase 5).
 const WM_HOTKEY: UINT = 0x0312;
+const WM_DISPLAYCHANGE: UINT = 0x007E;
 const HOTKEY_QUIT: i32 = 1;
 const MOD_ALT: UINT = 0x0001;
 const MOD_CONTROL: UINT = 0x0002;
@@ -364,6 +365,35 @@ fn place(hwnd: HWND, def_view: HWND, worker: HWND) {
 }
 
 // ------------------------------------------------------------------ painting
+/// A monitor was added, removed or resized: re-measure the virtual screen and
+/// move the window over it (multi-monitor, TODO Phase 2).
+fn on_display_change(hwnd: HWND) {
+    let (x, y, w, h) = unsafe {
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        )
+    };
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    STATE.with(|cell| {
+        if let Some(host) = cell.borrow_mut().as_mut() {
+            host.screen_x = x;
+            host.screen_y = y;
+            host.screen_w = w;
+            host.screen_h = h;
+        }
+    });
+    unsafe {
+        SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        InvalidateRect(hwnd, ptr::null(), 0);
+    }
+    println!("[wallpaper] display changed: virtual screen {w}x{h} at ({x},{y})");
+}
+
 fn draw_frame(hwnd: HWND) {
     if PAUSED.load(Ordering::SeqCst) {
         return; // a fullscreen app or the lock screen is in front
@@ -565,6 +595,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam:
         WM_ERASEBKGND => 1,
         WM_PAINT => {
             paint(hwnd);
+            0
+        }
+        WM_DISPLAYCHANGE => {
+            on_display_change(hwnd);
             0
         }
         WM_TIMER => {

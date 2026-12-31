@@ -753,7 +753,22 @@ fn main() {
         ..Default::default()
     }))
     .expect("no adapter for the surface");
-    println!("[shell] adapter {}", adapter.get_info().name);
+    let adapter_info = adapter.get_info();
+    println!("[shell] adapter {}", adapter_info.name);
+
+    // integrated GPUs get the lighter shader path: 8 blur taps instead of 20
+    // (PROBLEMS.md §11, bilva::quality)
+    let quality = bilva::quality::quality_for(match adapter_info.device_type {
+        wgpu::DeviceType::IntegratedGpu => bilva::quality::AdapterKind::Integrated,
+        _ => bilva::quality::AdapterKind::Discrete,
+    });
+    let performance_mode = quality == bilva::quality::Quality::Performance;
+    println!(
+        "[shell] quality {:?}: {} blur taps, {} fps cap",
+        quality,
+        bilva::quality::blur_taps(quality),
+        bilva::quality::frame_cap(quality)
+    );
 
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
         .expect("request_device");
@@ -1233,6 +1248,13 @@ fn main() {
             height as f32,
             &glass_config,
         ));
+
+        if performance_mode {
+            // u.k.w = 1: the shader's 8-tap performance path
+            for p in frame_items.iter_mut() {
+                p.k[3] = 1.0;
+            }
+        }
 
         let view = frame
             .texture
