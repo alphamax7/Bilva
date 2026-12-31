@@ -120,6 +120,7 @@ impl GlassRenderer {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let backdrop_view = backdrop.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -188,8 +189,8 @@ impl GlassRenderer {
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("glass pipeline layout"),
-            bind_group_layouts: &[&bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
         });
 
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -233,6 +234,7 @@ impl GlassRenderer {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -378,12 +380,20 @@ impl GlassRenderer {
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = tx.send(result.is_ok());
         });
-        let _ = self.device.poll(wgpu::PollType::Wait);
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
 
         if rx.recv().unwrap_or(false) {
-            let data = slice.get_mapped_range().to_vec();
-            self.readback.unmap();
-            data
+            match slice.get_mapped_range() {
+                Ok(view) => {
+                    let data = view.to_vec();
+                    self.readback.unmap();
+                    data
+                }
+                Err(e) => {
+                    eprintln!("[glass] get_mapped_range: {e}");
+                    Vec::new()
+                }
+            }
         } else {
             Vec::new()
         }
