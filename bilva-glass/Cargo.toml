@@ -1,0 +1,15 @@
+[package]
+name = "bilva-glass"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Bilva's glass shell layer: the glass shader (WGSL) rendered with wgpu 31"
+
+[dependencies]
+bytemuck = { version = "1.16", features = ["derive"] }
+pollster = "0.4"
+wgpu = "31"
+bilva = { path = ".." }
+
+# Its own workspace root, like spike-b and bilva-wallpaper.
+[workspace]

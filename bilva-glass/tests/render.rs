@@ -1,0 +1,63 @@
+//! One rounded-rect glass item over a backdrop, drawn by the WGSL shader
+//! (`TODO.md` Phase 3: "Done when one rounded-rect glass item draws over the
+//! wallpaper").
+//!
+//! Needs a GPU adapter; without one the test prints that it was skipped.
+
+use bilva_glass::{GlassParams, GlassRenderer};
+
+const W: u32 = 400;
+const H: u32 = 300;
+
+/// A checker of two colours, so the refraction has something to bend.
+fn backdrop() -> Vec<u8> {
+    let mut v = vec![0u8; (W * H * 4) as usize];
+    for y in 0..H {
+        for x in 0..W {
+            let i = ((y * W + x) * 4) as usize;
+            let on = ((x / 20) + (y / 20)) % 2 == 0;
+            v[i] = if on { 220 } else { 40 };
+            v[i + 1] = if on { 120 } else { 60 };
+            v[i + 2] = if on { 60 } else { 200 };
+            v[i + 3] = 255;
+        }
+    }
+    v
+}
+
+#[test]
+fn one_rounded_rect_glass_item_draws() {
+    let mut glass = match GlassRenderer::new(W, H) {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("no GPU adapter, skipping the glass test: {e}");
+            return;
+        }
+    };
+    glass.set_backdrop(&backdrop());
+
+    // a 200 x 120 glass item in the middle of the 400 x 300 layer
+    let params = GlassParams::rounded_rect([W as f32, H as f32], [200.0, 150.0], [200.0, 120.0]);
+    let frame = glass.render(&params);
+    assert_eq!(frame.len(), (W * H * 4) as usize, "the layer is not full size");
+
+    let at = |x: u32, y: u32| -> [u8; 4] {
+        let i = ((y * W + x) * 4) as usize;
+        [frame[i], frame[i + 1], frame[i + 2], frame[i + 3]]
+    };
+
+    // the middle of the glass is opaque (premultiplied alpha ~ 1)
+    let mid = at(200, 150);
+    assert!(mid[3] > 200, "the glass centre is not opaque: {mid:?}");
+
+    // far from the glass there is nothing
+    let corner = at(5, 5);
+    assert_eq!(corner[3], 0, "the layer is not transparent outside: {corner:?}");
+
+    // just under the glass the drop shadow shows: faint, not opaque
+    let shadow = at(200, 212);
+    assert!(
+        shadow[3] > 0 && shadow[3] < 200,
+        "no drop shadow under the glass: {shadow:?}"
+    );
+}
