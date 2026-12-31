@@ -262,11 +262,47 @@ fn main() {
     let mut glass = GlassRenderer::from_device(device.clone(), queue.clone(), width, height, config.format)
         .expect("glass renderer");
 
-    let params = GlassParams::rounded_rect(
-        [width as f32, height as f32],
-        [width as f32 / 2.0, height as f32 / 2.0],
-        [600.0, 220.0],
-    );
+    // one config file for the glass numbers (TODO Phase 3): bilva.toml next
+    // to where the shell is started, or defaults
+    let window = [width as f32, height as f32];
+    let centre = [width as f32 / 2.0, height as f32 / 2.0];
+    let size = [600.0, 220.0];
+    let config_path = std::path::Path::new("bilva.toml");
+    let glass_config = if config_path.exists() {
+        match std::fs::read_to_string(config_path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| bilva::config::parse(&text).map_err(|e| e.to_string()))
+        {
+            Ok(config) => {
+                println!("[shell] config: {} ({} widgets)", config_path.display(), config.widgets.len());
+                config.glass
+            }
+            Err(e) => {
+                println!("[shell] config error: {e} — using the defaults");
+                Default::default()
+            }
+        }
+    } else {
+        Default::default()
+    };
+    let mut params = GlassParams::from_config(&glass_config, window, centre, size);
+
+    // shader hot reload (TODO Phase 3, PROBLEMS.md §13): poll a WGSL file
+    let shader_path = match std::env::var("BILVA_SHADER") {
+        Ok(p) => std::path::PathBuf::from(p),
+        Err(_) => ["src/shaders/glass.wgsl", "../src/shaders/glass.wgsl"]
+            .iter()
+            .map(std::path::PathBuf::from)
+            .find(|p| p.exists())
+            .unwrap_or_else(|| std::path::PathBuf::from("src/shaders/glass.wgsl")),
+    };
+    let mut shader_mtime = std::fs::metadata(&shader_path)
+        .and_then(|m| m.modified())
+        .ok();
+    if shader_mtime.is_some() {
+        println!("[shell] watching {} for hot reload", shader_path.display());
+    }
+    let mut next_poll = std::time::Instant::now() + Duration::from_millis(500);
 
     // the backdrop: the desktop behind the glass, via Desktop Duplication
     let mut capture = match Capture::new() {
@@ -329,6 +365,20 @@ fn main() {
         // No per-frame capture: the overlay is visible now, and an excluded
         // window blacks out its area in the capture. The backdrop stays the
         // one taken before the glass appeared.
+
+        // hot reload: a saved shader file replaces the pipeline if it compiles
+        if std::time::Instant::now() >= next_poll {
+            next_poll = std::time::Instant::now() + Duration::from_millis(500);
+            if let Ok(mtime) = std::fs::metadata(&shader_path).and_then(|m| m.modified()) {
+                if shader_mtime.map_or(true, |last| mtime > last) {
+                    shader_mtime = Some(mtime);
+                    match glass.reload_file(&shader_path) {
+                        Ok(version) => println!("[shell] shader reloaded, version {version}"),
+                        Err(e) => println!("[shell] shader reload refused: {e}"),
+                    }
+                }
+            }
+        }
 
         let view = frame
             .texture

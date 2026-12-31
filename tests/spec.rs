@@ -64,3 +64,14 @@ fn problem_3_the_glass_overlay_passes_clicks_and_the_element_does_not() {
     assert!(is_click_through(ex_style(WindowRole::GlassOverlay)));
     assert!(!is_click_through(ex_style(WindowRole::GlassElement)));
 }
+
+#[test]
+fn the_example_config_parses_and_is_in_range() {
+    let text = include_str!("../bilva.toml.example");
+    let config = bilva::config::parse(text).expect("the example config must parse");
+    assert_eq!(config.glass.refraction_strength, 2.15);
+    assert_eq!(config.glass.corner_radius, 24.0);
+    assert_eq!(config.glass.tint, [0.92, 0.96, 1.0]);
+    assert_eq!(config.wallpaper.cols, 240);
+    assert_eq!(config.widgets.len(), 2);
+}

@@ -1,0 +1,24 @@
+# Bilva config — copy to bilva.toml next to where bilva-shell is started.
+# Unknown keys are ignored; a bad line is reported with its line number and
+# the defaults are used instead.
+
+[glass]
+refraction_strength = 2.15   # 0..8: how hard the rim bends what is behind it
+edge_thickness = 5.0         # 0.5..60 px: how far in the bend reaches
+chromatic_aberration = 0.02  # 0..0.2: red/blue split at the rim
+frosted_opacity = 0.25       # 0..1: how much of the tint hides the backdrop
+grain_opacity = 0.0          # 0..1
+corner_radius = 24.0         # 0..200 px (the squircle corners)
+shadow_opacity = 0.30        # 0..1
+shadow_softness = 18.0       # 0.5..200 px
+opacity = 1.0                # 0..1: the whole item
+blur_radius = 12.0           # 0..80 px: the frosted blur
+tint = [0.92, 0.96, 1.0]
+
+[wallpaper]
+cols = 240
+rows = 90
+period = 14.0
+
+[widgets]
+list = ["clock", "calendar"]
