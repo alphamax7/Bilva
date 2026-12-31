@@ -19,6 +19,9 @@ use std::time::Duration;
 use bilva::window::{ex_style, WindowRole};
 use bilva_glass::{GlassParams, GlassRenderer};
 
+mod capture;
+use capture::Capture;
+
 type Hwnd = *mut c_void;
 
 const WS_POPUP: u32 = 0x8000_0000;
@@ -96,6 +99,7 @@ extern "system" {
     fn GetSystemMetrics(index: i32) -> i32;
     fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
     fn SetThreadDpiAwarenessContext(ctx: isize) -> isize;
+    fn SetWindowDisplayAffinity(hwnd: Hwnd, affinity: u32) -> i32;
     fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
     fn TranslateMessage(msg: *const Msg) -> i32;
     fn DispatchMessageW(msg: *const Msg) -> isize;
@@ -159,7 +163,12 @@ fn main() {
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         hwnd
     };
-    println!("[shell] overlay window {hwnd:p}, {width}x{height}");
+    // never capture our own glass: the backdrop must not contain it
+    let excluded = unsafe { SetWindowDisplayAffinity(hwnd, 0x11) }; // WDA_EXCLUDEFROMCAPTURE
+    println!(
+        "[shell] overlay window {hwnd:p}, {width}x{height}, excluded from capture: {}",
+        excluded != 0
+    );
 
     // the wgpu surface: DX12 + DirectComposition (Spike B)
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -218,6 +227,23 @@ fn main() {
         [600.0, 220.0],
     );
 
+    // the backdrop: the desktop behind the glass, via Desktop Duplication
+    let mut capture = Capture::new();
+    let mut backdrop: Vec<u8> = Vec::new();
+    match &mut capture {
+        Some(c) => {
+            if let Some((w, h)) = c.grab(&mut backdrop) {
+                if (w, h) == (width, height) {
+                    glass.set_backdrop(&backdrop);
+                    println!("[shell] backdrop captured ({w}x{h})");
+                } else {
+                    println!("[shell] capture is {w}x{h}, the layer is {width}x{height} — skipped");
+                }
+            }
+        }
+        None => println!("[shell] no Desktop Duplication — drawing without a backdrop"),
+    }
+
     println!("[shell] drawing; Ctrl+C to stop");
 
     loop {
@@ -241,6 +267,15 @@ fn main() {
                 break;
             }
         };
+        // refresh the backdrop when the desktop changed
+        if let Some(c) = capture.as_mut() {
+            if let Some((w, h)) = c.grab(&mut backdrop) {
+                if (w, h) == (width, height) {
+                    glass.set_backdrop(&backdrop);
+                }
+            }
+        }
+
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());

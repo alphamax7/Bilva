@@ -1,0 +1,341 @@
+//! The backdrop for the glass: Desktop Duplication (PROBLEMS.md §4, §5).
+//!
+//! The same D3D11/DXGI recipe the Windows tests prove
+//! (`tests/windows.rs::desktop_duplication_gives_a_frame_of_the_screen_size`):
+//! `IDXGIOutput5::DuplicateOutput1` for `B8G8R8A8_UNORM`,
+//! `AcquireNextFrame`, a staging copy, `Map`, and a BGRA→RGBA swap for
+//! `bilva_glass::GlassRenderer::set_backdrop`.
+
+use std::ffi::c_void;
+use std::ptr::{null, null_mut};
+
+#[derive(Clone, Copy)]
+struct Guid {
+    data1: u32,
+    data2: u16,
+    data3: u16,
+    data4: [u8; 8],
+}
+
+const IID_IDXGIDEVICE: Guid = Guid {
+    data1: 0x54ec_77fa,
+    data2: 0x1377,
+    data3: 0x44e6,
+    data4: [0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c],
+};
+const IID_IDXGI_OUTPUT5: Guid = Guid {
+    data1: 0x80a0_7424,
+    data2: 0xab52,
+    data3: 0x42eb,
+    data4: [0x83, 0x3c, 0x0c, 0x42, 0xfd, 0x28, 0x2d, 0x98],
+};
+const IID_ID3D11_TEXTURE2D: Guid = Guid {
+    data1: 0x6f15_aaf2,
+    data2: 0xd208,
+    data3: 0x4e89,
+    data4: [0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c],
+};
+
+const D3D11_SDK_VERSION: u32 = 7;
+const D3D_DRIVER_TYPE_HARDWARE: u32 = 1;
+const D3D11_CREATE_DEVICE_BGRA_SUPPORT: u32 = 0x20;
+const DXGI_FORMAT_B8G8R8A8_UNORM: u32 = 87;
+const DXGI_ERROR_WAIT_TIMEOUT: u32 = 0x887A_0027;
+const D3D11_USAGE_STAGING: u32 = 3;
+const D3D11_CPU_ACCESS_READ: u32 = 0x20000;
+const D3D11_MAP_READ: u32 = 1;
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct TextureDesc {
+    width: u32,
+    height: u32,
+    mip_levels: u32,
+    array_size: u32,
+    format: u32,
+    sample_count: u32,
+    sample_quality: u32,
+    usage: u32,
+    bind_flags: u32,
+    cpu_access_flags: u32,
+    misc_flags: u32,
+}
+
+#[repr(C)]
+struct MappedSubresource {
+    data: *mut c_void,
+    row_pitch: u32,
+    depth_pitch: u32,
+}
+
+#[link(name = "d3d11")]
+extern "system" {
+    fn D3D11CreateDevice(
+        adapter: *mut c_void,
+        driver_type: u32,
+        software: *mut c_void,
+        flags: u32,
+        feature_levels: *const u32,
+        feature_level_count: u32,
+        sdk_version: u32,
+        device: *mut *mut c_void,
+        feature_level: *mut u32,
+        immediate_context: *mut *mut c_void,
+    ) -> i32;
+}
+
+unsafe fn slot(this: *mut c_void, index: usize) -> *const c_void {
+    let vtable = *(this as *const *const *const c_void);
+    *vtable.add(index)
+}
+
+unsafe fn qi(this: *mut c_void, iid: &Guid) -> Option<*mut c_void> {
+    let f: extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32 =
+        std::mem::transmute(slot(this, 0));
+    let mut out: *mut c_void = null_mut();
+    let hr = f(this, iid, &mut out);
+    if hr == 0 && !out.is_null() {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+unsafe fn release(this: *mut c_void) {
+    let f: extern "system" fn(*mut c_void) -> u32 = std::mem::transmute(slot(this, 2));
+    f(this);
+}
+
+struct Gpu {
+    device: *mut c_void,
+    context: *mut c_void,
+}
+
+unsafe fn create_device() -> Option<Gpu> {
+    let mut device: *mut c_void = null_mut();
+    let hr = D3D11CreateDevice(
+        null_mut(),
+        D3D_DRIVER_TYPE_HARDWARE,
+        null_mut(),
+        D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+        null(),
+        0,
+        D3D11_SDK_VERSION,
+        &mut device,
+        null_mut(),
+        null_mut(),
+    );
+    if hr != 0 || device.is_null() {
+        return None;
+    }
+    let get_context: extern "system" fn(*mut c_void, *mut *mut c_void) =
+        std::mem::transmute(slot(device, 40));
+    let mut context: *mut c_void = null_mut();
+    get_context(device, &mut context);
+    if context.is_null() {
+        return None;
+    }
+    Some(Gpu { device, context })
+}
+
+unsafe fn open_duplication(gpu: &Gpu) -> Option<*mut c_void> {
+    let dxgi_device = qi(gpu.device, &IID_IDXGIDEVICE)?;
+    let get_adapter: extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+        std::mem::transmute(slot(dxgi_device, 7));
+    let mut adapter: *mut c_void = null_mut();
+    if get_adapter(dxgi_device, &mut adapter) != 0 || adapter.is_null() {
+        release(dxgi_device);
+        return None;
+    }
+    let enum_outputs: extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
+        std::mem::transmute(slot(adapter, 7));
+    let mut output: *mut c_void = null_mut();
+    if enum_outputs(adapter, 0, &mut output) != 0 || output.is_null() {
+        release(adapter);
+        release(dxgi_device);
+        return None;
+    }
+    let output5 = match qi(output, &IID_IDXGI_OUTPUT5) {
+        Some(o) => o,
+        None => {
+            release(output);
+            release(adapter);
+            release(dxgi_device);
+            return None;
+        }
+    };
+    let duplicate_output1: extern "system" fn(
+        *mut c_void,
+        *mut c_void,
+        u32,
+        u32,
+        *const u32,
+        *mut *mut c_void,
+    ) -> i32 = std::mem::transmute(slot(output5, 26));
+
+    let formats = [DXGI_FORMAT_B8G8R8A8_UNORM];
+    let mut duplication: *mut c_void = null_mut();
+    let hr = duplicate_output1(
+        output5,
+        gpu.device,
+        0,
+        formats.len() as u32,
+        formats.as_ptr(),
+        &mut duplication,
+    );
+    release(output5);
+    release(output);
+    release(adapter);
+    release(dxgi_device);
+    if hr != 0 || duplication.is_null() {
+        None
+    } else {
+        Some(duplication)
+    }
+}
+
+/// An open Desktop Duplication on the primary output.
+pub struct Capture {
+    gpu: Gpu,
+    duplication: *mut c_void,
+    staging: *mut c_void,
+    desc: TextureDesc,
+}
+
+impl Capture {
+    pub fn new() -> Option<Capture> {
+        unsafe {
+            let gpu = create_device()?;
+            let duplication = open_duplication(&gpu)?;
+            Some(Capture {
+                gpu,
+                duplication,
+                staging: null_mut(),
+                desc: TextureDesc::default(),
+            })
+        }
+    }
+
+    /// Grab the next frame into `out` as RGBA8 (`width` x `height`).
+    /// Returns the frame size when a new frame arrived; `None` on a timeout
+    /// (a still desktop produces no frame) or on an unexpected format.
+    pub fn grab(&mut self, out: &mut Vec<u8>) -> Option<(u32, u32)> {
+        unsafe {
+            let acquire: extern "system" fn(*mut c_void, u32, *mut u8, *mut *mut c_void) -> i32 =
+                std::mem::transmute(slot(self.duplication, 8));
+            let mut info = [0u64; 16];
+            let mut resource: *mut c_void = null_mut();
+            let hr = acquire(
+                self.duplication,
+                16,
+                info.as_mut_ptr() as *mut u8,
+                &mut resource,
+            );
+            if hr as u32 == DXGI_ERROR_WAIT_TIMEOUT || hr != 0 || resource.is_null() {
+                return None;
+            }
+
+            let texture = match qi(resource, &IID_ID3D11_TEXTURE2D) {
+                Some(t) => t,
+                None => {
+                    release(resource);
+                    return None;
+                }
+            };
+            let get_desc: extern "system" fn(*mut c_void, *mut TextureDesc) =
+                std::mem::transmute(slot(texture, 10));
+            let mut desc = TextureDesc::default();
+            get_desc(texture, &mut desc);
+
+            if desc.format != DXGI_FORMAT_B8G8R8A8_UNORM {
+                release(texture);
+                release(resource);
+                return None;
+            }
+
+            if self.staging.is_null()
+                || self.desc.width != desc.width
+                || self.desc.height != desc.height
+            {
+                if !self.staging.is_null() {
+                    release(self.staging);
+                }
+                let staging_desc = TextureDesc {
+                    width: desc.width,
+                    height: desc.height,
+                    mip_levels: 1,
+                    array_size: 1,
+                    format: desc.format,
+                    sample_count: 1,
+                    sample_quality: 0,
+                    usage: D3D11_USAGE_STAGING,
+                    bind_flags: 0,
+                    cpu_access_flags: D3D11_CPU_ACCESS_READ,
+                    misc_flags: 0,
+                };
+                let create_texture: extern "system" fn(
+                    *mut c_void,
+                    *const TextureDesc,
+                    *const c_void,
+                    *mut *mut c_void,
+                ) -> i32 = std::mem::transmute(slot(self.gpu.device, 5));
+                let mut staging: *mut c_void = null_mut();
+                if create_texture(self.gpu.device, &staging_desc, null(), &mut staging) != 0
+                    || staging.is_null()
+                {
+                    release(texture);
+                    release(resource);
+                    return None;
+                }
+                self.staging = staging;
+                self.desc = staging_desc;
+            }
+
+            let copy: extern "system" fn(*mut c_void, *mut c_void, *mut c_void) =
+                std::mem::transmute(slot(self.gpu.context, 47));
+            copy(self.gpu.context, self.staging, texture);
+
+            let map: extern "system" fn(
+                *mut c_void,
+                *mut c_void,
+                u32,
+                u32,
+                u32,
+                *mut MappedSubresource,
+            ) -> i32 = std::mem::transmute(slot(self.gpu.context, 14));
+            let mut mapped: MappedSubresource = std::mem::zeroed();
+            let hr = map(self.gpu.context, self.staging, 0, D3D11_MAP_READ, 0, &mut mapped);
+            if hr != 0 || mapped.data.is_null() {
+                release(texture);
+                release(resource);
+                return None;
+            }
+
+            let (w, h) = (desc.width, desc.height);
+            out.clear();
+            out.reserve((w * h * 4) as usize);
+            for y in 0..h {
+                let row = (mapped.data as *const u8).add((y * mapped.row_pitch) as usize);
+                for x in 0..w {
+                    let p = row.add((x * 4) as usize);
+                    out.push(*p.add(2)); // R
+                    out.push(*p.add(1)); // G
+                    out.push(*p); // B
+                    out.push(255);
+                }
+            }
+
+            let unmap: extern "system" fn(*mut c_void, *mut c_void, u32) =
+                std::mem::transmute(slot(self.gpu.context, 15));
+            unmap(self.gpu.context, self.staging, 0);
+
+            let release_frame: extern "system" fn(*mut c_void) -> i32 =
+                std::mem::transmute(slot(self.duplication, 14));
+            let _ = release_frame(self.duplication);
+            release(texture);
+            release(resource);
+
+            Some((w, h))
+        }
+    }
+}
