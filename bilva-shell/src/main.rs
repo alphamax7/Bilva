@@ -484,14 +484,24 @@ fn main() {
         // window blacks out its area in the capture. The backdrop stays the
         // one taken before the glass appeared.
 
-        // live backdrop: hide, capture, show again
+        // live backdrop without hiding the window: present one fully
+        // transparent frame (the desktop shows through it), drop the capture
+        // exclusion while the glass is invisible, grab, and put the exclusion
+        // back. Hiding the window made the whole screen blink; this only
+        // makes the glass vanish for a moment.
         if refresh_ms > 0 && std::time::Instant::now() >= next_refresh {
             next_refresh = std::time::Instant::now() + Duration::from_millis(refresh_ms);
             if let Some(c) = capture.as_mut() {
-                unsafe { ShowWindow(hwnd, SW_HIDE) };
+                if let wgpu::CurrentSurfaceTexture::Success(t)
+                | wgpu::CurrentSurfaceTexture::Suboptimal(t) = surface.get_current_texture()
+                {
+                    let v = t.texture.create_view(&wgpu::TextureViewDescriptor::default());
+                    glass.draw_items_to(&v, &[], true); // clear to transparent
+                    queue.present(t);
+                }
+                unsafe { SetWindowDisplayAffinity(hwnd, 0) }; // WDA_NONE
                 std::thread::sleep(Duration::from_millis(30));
-                // the compositor needs a moment to drop the window from the
-                // screen: retry the grab a few times while it is hidden
+
                 let mut refreshed = false;
                 for _ in 0..12 {
                     if let Some((w, h)) = c.grab(&mut backdrop) {
@@ -508,18 +518,7 @@ fn main() {
                 if !refreshed {
                     println!("[shell] backdrop refresh: no frame arrived");
                 }
-                unsafe {
-                    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-                    SetWindowPos(
-                        hwnd,
-                        HWND_TOPMOST,
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                    );
-                }
+                unsafe { SetWindowDisplayAffinity(hwnd, 0x11) }; // back to excluded
             }
         }
 
