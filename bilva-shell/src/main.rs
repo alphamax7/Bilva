@@ -1348,7 +1348,9 @@ fn main() {
         glass.draw_items_to(&view, &frame_items, true);
         queue.present(frame);
 
-        std::thread::sleep(Duration::from_millis(16));
+        // the frame cap: 30 fps on the performance path, 60 otherwise
+        let frame_ms = 1000 / bilva::quality::frame_cap(quality) as u64;
+        std::thread::sleep(Duration::from_millis(frame_ms));
     }
 
     // save the widget position for the next start
