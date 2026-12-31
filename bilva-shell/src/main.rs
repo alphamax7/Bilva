@@ -328,6 +328,17 @@ fn make_items(
 
     let mut items = vec![panel, pill, bubble, menu_bar];
 
+    // a widget card at the top left, snapped to a 20 px grid
+    let (wx, wy) = bilva::widgets::snap(40, 40, 20, [window[0] as i32, window[1] as i32], [220, 140]);
+    let mut widget = GlassParams::from_config(
+        glass_config,
+        window,
+        [wx as f32 + 110.0, wy as f32 + 70.0],
+        [220.0, 140.0],
+    );
+    widget.e[1] = 20.0;
+    items.push(widget);
+
     if has_text {
         let mut text_item = GlassParams::from_config(glass_config, window, centre, size);
         text_item.b = [256.0, 64.0, 0.0, 0.0];
