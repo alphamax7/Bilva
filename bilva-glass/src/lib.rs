@@ -558,6 +558,94 @@ impl GlassRenderer {
         self.queue.submit(std::iter::once(encoder.finish()));
     }
 
+    /// Draw a list of glass items back to front into `view` — the shell's
+    /// swap-chain image — clearing first when `clear` is true. Each item is
+    /// scissored to its box plus the shadow, like `render_items`.
+    pub fn draw_items_to(&mut self, view: &wgpu::TextureView, items: &[GlassParams], clear: bool) {
+        let screen = [self.width, self.height];
+        let mut cleared = !clear;
+
+        for params in items {
+            let rect = [
+                params.a[2] - params.b[0] * 0.5,
+                params.a[3] - params.b[1] * 0.5,
+                params.b[0],
+                params.b[1],
+            ];
+            let Some([x, y, w, h]) =
+                bilva::items::scissor_rect(rect, screen, params.e[3] * 3.0)
+            else {
+                continue;
+            };
+            let mut p = *params;
+            p.g = [x as f32, y as f32, (x + w) as f32, (y + h) as f32];
+            self.queue
+                .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
+
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("glass draw"),
+                });
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("glass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: if cleared {
+                                wgpu::LoadOp::Load
+                            } else {
+                                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                            },
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_scissor_rect(x, y, w, h);
+                pass.draw(0..3, 0..1);
+            }
+            self.queue.submit(std::iter::once(encoder.finish()));
+            cleared = true;
+        }
+
+        if !cleared {
+            // nothing drew: clear anyway so a stale frame never comes back
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("glass clear"),
+                });
+            {
+                let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("glass clear"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+            }
+            self.queue.submit(std::iter::once(encoder.finish()));
+        }
+    }
+
     /// Draw one glass item and read the layer back, in the renderer's own
     /// format (RGBA8 for `new`, the surface format for `from_device`).
     pub fn render(&mut self, params: &GlassParams) -> Vec<u8> {

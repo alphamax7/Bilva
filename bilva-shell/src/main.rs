@@ -285,7 +285,23 @@ fn main() {
     } else {
         Default::default()
     };
-    let mut params = GlassParams::from_config(&glass_config, window, centre, size);
+    let params = GlassParams::from_config(&glass_config, window, centre, size);
+
+    // the item list: the rounded-rect panel, a pill and a speech bubble
+    let mut pill = GlassParams::from_config(&glass_config, window, centre, size);
+    pill.b = [160.0, 60.0, 0.0, 0.0];
+    pill.a[2] = centre[0] - 320.0;
+    pill.a[3] = centre[1] + 220.0;
+    pill.i[0] = 1.0; // the pill shape
+
+    let mut bubble = GlassParams::from_config(&glass_config, window, centre, size);
+    bubble.b = [260.0, 80.0, 0.0, 0.0];
+    bubble.a[2] = centre[0] + 320.0;
+    bubble.a[3] = centre[1] + 220.0;
+    bubble.i[0] = 3.0; // the speech bubble
+    bubble.j = [0.0, 16.0, 1.0, 0.0];
+
+    let items = vec![params, pill, bubble];
 
     // shader hot reload (TODO Phase 3, PROBLEMS.md §13): poll a WGSL file
     let shader_path = match std::env::var("BILVA_SHADER") {
@@ -383,7 +399,7 @@ fn main() {
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        glass.draw_to(&view, &params, true);
+        glass.draw_items_to(&view, &items, true);
         queue.present(frame);
 
         std::thread::sleep(Duration::from_millis(16));
