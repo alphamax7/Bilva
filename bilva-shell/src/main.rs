@@ -29,6 +29,7 @@ const WS_POPUP: u32 = 0x8000_0000;
 const WS_EX_TOPMOST: u32 = 0x0000_0008;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 
+const SW_HIDE: i32 = 0;
 const SW_SHOWNOACTIVATE: i32 = 4;
 const HWND_TOPMOST: Hwnd = -1isize as Hwnd;
 const SWP_NOSIZE: u32 = 0x0001;
@@ -379,6 +380,20 @@ fn main() {
     }
     let mut next_poll = std::time::Instant::now() + Duration::from_millis(500);
 
+    // Optional live backdrop: every `BILVA_REFRESH_MS` milliseconds the overlay
+    // is hidden for a moment, the desktop is captured again, and the overlay
+    // is shown. Hiding is needed because an excluded window blacks out its
+    // area in the capture. Off by default (0): the backdrop stays the frame
+    // taken at start-up.
+    let refresh_ms: u64 = std::env::var("BILVA_REFRESH_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let mut next_refresh = std::time::Instant::now() + Duration::from_millis(refresh_ms.max(1));
+    if refresh_ms > 0 {
+        println!("[shell] backdrop refresh every {refresh_ms} ms");
+    }
+
     // the backdrop: the desktop behind the glass, via Desktop Duplication
     let mut capture = match Capture::new() {
         Ok(c) => Some(c),
@@ -440,6 +455,32 @@ fn main() {
         // No per-frame capture: the overlay is visible now, and an excluded
         // window blacks out its area in the capture. The backdrop stays the
         // one taken before the glass appeared.
+
+        // live backdrop: hide, capture, show again
+        if refresh_ms > 0 && std::time::Instant::now() >= next_refresh {
+            next_refresh = std::time::Instant::now() + Duration::from_millis(refresh_ms);
+            if let Some(c) = capture.as_mut() {
+                unsafe { ShowWindow(hwnd, SW_HIDE) };
+                std::thread::sleep(Duration::from_millis(30));
+                if let Some((w, h)) = c.grab(&mut backdrop) {
+                    if (w, h) == (width, height) && mean_of(&backdrop) > 0.0 {
+                        glass.set_backdrop(&backdrop);
+                    }
+                }
+                unsafe {
+                    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                    SetWindowPos(
+                        hwnd,
+                        HWND_TOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                }
+            }
+        }
 
         // hot reload: a saved shader file replaces the pipeline if it compiles
         if std::time::Instant::now() >= next_poll {
