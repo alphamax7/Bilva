@@ -36,6 +36,12 @@ const HOTKEY_SEARCH: i32 = 2;
 const MOD_ALT: u32 = 0x0001;
 const MOD_NOREPEAT: u32 = 0x4000;
 const VK_SPACE: u32 = 0x20;
+const HOTKEY_SHOT: i32 = 3;
+const MOD_CONTROL: u32 = 0x0002;
+const VK_S: u32 = 0x53;
+
+/// Ctrl+Alt+S asks for a screenshot of the last captured desktop.
+static SCREENSHOT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// Alt+Space toggles the quick search panel.
 static SEARCH_OPEN: AtomicBool = AtomicBool::new(false);
@@ -369,6 +375,19 @@ fn text_sdf(font_bytes: &[u8], text: &str, px: f32, w: usize, h: usize) -> Vec<f
         .collect()
 }
 
+/// Write an RGBA frame as a binary PPM (P6), the simplest image file there is.
+fn write_ppm(path: &str, rgba: &[u8], width: u32, height: u32) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut out = Vec::with_capacity(rgba.len() / 4 * 3 + 32);
+    out.extend_from_slice(format!("P6\n{width} {height}\n255\n").as_bytes());
+    for p in rgba.chunks_exact(4) {
+        out.push(p[0]);
+        out.push(p[1]);
+        out.push(p[2]);
+    }
+    std::fs::File::create(path)?.write_all(&out)
+}
+
 /// The mean brightness of an RGBA frame, to tell a real capture from black.
 fn mean_of(rgba: &[u8]) -> f32 {
     if rgba.is_empty() {
@@ -388,6 +407,11 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+    if msg == WM_HOTKEY && wparam == HOTKEY_SHOT as usize {
+        SCREENSHOT_REQUESTED.store(true, Ordering::SeqCst);
+        println!("[shell] screenshot requested");
+        return 0;
+    }
     if msg == WM_HOTKEY && wparam == HOTKEY_SEARCH as usize {
         let open = !SEARCH_OPEN.load(Ordering::SeqCst);
         SEARCH_OPEN.store(open, Ordering::SeqCst);
@@ -708,6 +732,13 @@ fn main() {
     }
 
     // Alt+Space opens the quick search panel
+    let shot_hotkey = unsafe {
+        RegisterHotKey(hwnd, HOTKEY_SHOT, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_S)
+    };
+    println!(
+        "[shell] screenshot hotkey Ctrl+Alt+S: {}",
+        if shot_hotkey != 0 { "registered" } else { "not available" }
+    );
     let hotkey = unsafe { RegisterHotKey(hwnd, HOTKEY_SEARCH, MOD_ALT | MOD_NOREPEAT, VK_SPACE) };
     println!(
         "[shell] quick search hotkey Alt+Space: {}",
@@ -771,6 +802,18 @@ fn main() {
         // rounded corners on the foreground window
         if std::time::Instant::now() >= next_poll {
             round_foreground(&[hwnd, element]);
+        }
+
+        // screenshot: Ctrl+Alt+S wrote the last captured desktop to a PPM
+        if SCREENSHOT_REQUESTED.swap(false, Ordering::SeqCst) {
+            if backdrop.len() == (width * height * 4) as usize {
+                match write_ppm("screenshot.ppm", &backdrop, width, height) {
+                    Ok(()) => println!("[shell] screenshot.ppm written ({width}x{height})"),
+                    Err(e) => println!("[shell] screenshot failed: {e}"),
+                }
+            } else {
+                println!("[shell] screenshot: no backdrop yet");
+            }
         }
 
         // the notification panel ages once a second
