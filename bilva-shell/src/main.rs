@@ -417,6 +417,7 @@ fn make_items(
     centre: [f32; 2],
     size: [f32; 2],
     has_text: bool,
+    widget: [i32; 2],
 ) -> Vec<GlassParams> {
     let panel = GlassParams::from_config(glass_config, window, centre, size);
 
@@ -441,8 +442,14 @@ fn make_items(
 
     let mut items = vec![panel, pill, bubble, menu_bar];
 
-    // a widget card at the top left, snapped to a 20 px grid
-    let (wx, wy) = bilva::widgets::snap(40, 40, 20, [window[0] as i32, window[1] as i32], [220, 140]);
+    // a widget card, snapped to a 20 px grid and persisted in widgets.toml
+    let (wx, wy) = bilva::widgets::snap(
+        widget[0],
+        widget[1],
+        20,
+        [window[0] as i32, window[1] as i32],
+        [220, 140],
+    );
     let mut widget = GlassParams::from_config(
         glass_config,
         window,
@@ -843,7 +850,27 @@ fn main() {
     } else {
         Default::default()
     };
-    let mut items = make_items(&glass_config, window, centre, size, false);
+    // the widget position survives restarts (bilva::widgets)
+    let widget_path = std::path::Path::new("widgets.toml");
+    let mut widgets_now = std::fs::read_to_string(widget_path)
+        .map(|text| bilva::widgets::from_toml(&text))
+        .unwrap_or_default();
+    if widgets_now.is_empty() {
+        widgets_now.push(bilva::widgets::Widget {
+            kind: "clock".into(),
+            x: 40,
+            y: 40,
+        });
+    }
+    let mut widget_pos = [widgets_now[0].x, widgets_now[0].y];
+    println!(
+        "[shell] widget at ({},{}) from {}",
+        widget_pos[0],
+        widget_pos[1],
+        if widget_path.exists() { "widgets.toml" } else { "defaults" }
+    );
+
+    let mut items = make_items(&glass_config, window, centre, size, false, widget_pos);
     let mut has_text = false;
 
     // the notification panel: two notes that expire after a while
@@ -882,7 +909,7 @@ fn main() {
             if values.len() == tw * th {
                 glass.set_sdf(&values, tw as u32, th as u32);
                 has_text = true;
-                items = make_items(&glass_config, window, centre, size, has_text);
+                items = make_items(&glass_config, window, centre, size, has_text, widget_pos);
                 println!("[shell] text SDF built ({tw}x{th}) for {clock_text}");
             }
         }
@@ -1132,7 +1159,7 @@ fn main() {
                     {
                         Ok(config) => {
                             glass_config = config.glass.clone();
-                            items = make_items(&glass_config, window, centre, size, has_text);
+                            items = make_items(&glass_config, window, centre, size, has_text, widget_pos);
                             println!("[shell] config reloaded from {}", config_path.display());
                         }
                         Err(e) => println!("[shell] config error: {e} — keeping the last one"),
@@ -1322,6 +1349,14 @@ fn main() {
         queue.present(frame);
 
         std::thread::sleep(Duration::from_millis(16));
+    }
+
+    // save the widget position for the next start
+    widgets_now[0].x = widget_pos[0];
+    widgets_now[0].y = widget_pos[1];
+    match std::fs::write(widget_path, bilva::widgets::to_toml(&widgets_now)) {
+        Ok(()) => println!("[shell] widgets saved to widgets.toml"),
+        Err(e) => println!("[shell] widgets not saved: {e}"),
     }
 
     unsafe { DestroyWindow(hwnd) };
