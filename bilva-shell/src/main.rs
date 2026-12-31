@@ -155,11 +155,12 @@ fn main() {
             class_name: class.as_ptr(),
         };
         RegisterClassW(&wc);
+        // hidden for now: the backdrop is captured before the glass is shown
         let hwnd = CreateWindowExW(
             ex,
             class.as_ptr(),
             title.as_ptr(),
-            WS_POPUP | WS_VISIBLE,
+            WS_POPUP,
             0,
             0,
             width as i32,
@@ -173,8 +174,6 @@ fn main() {
             eprintln!("[shell] CreateWindowExW failed");
             std::process::exit(1);
         }
-        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         hwnd
     };
     // never capture our own glass: the backdrop must not contain it
@@ -268,6 +267,14 @@ fn main() {
         None => {}
     }
 
+    // The capture must be taken while the overlay is hidden: an excluded
+    // window (WDA_EXCLUDEFROMCAPTURE) covers its area with BLACK in the
+    // capture, so a visible full-screen overlay gives a black backdrop.
+    unsafe {
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
     println!("[shell] drawing; Ctrl+C to stop");
 
     loop {
@@ -291,14 +298,9 @@ fn main() {
                 break;
             }
         };
-        // refresh the backdrop when the desktop changed
-        if let Some(c) = capture.as_mut() {
-            if let Some((w, h)) = c.grab(&mut backdrop) {
-                if (w, h) == (width, height) {
-                    glass.set_backdrop(&backdrop);
-                }
-            }
-        }
+        // No per-frame capture: the overlay is visible now, and an excluded
+        // window blacks out its area in the capture. The backdrop stays the
+        // one taken before the glass appeared.
 
         let view = frame
             .texture
