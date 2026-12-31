@@ -117,7 +117,9 @@ arrangement has been measured **not** to produce click-through.
 **Confirmed on a real desktop** (2026-12-31, `tests/windows.rs`): a synthetic
 click over a layered + transparent overlay — and over the same window with
 `WS_EX_NOREDIRECTIONBITMAP` added — reaches the window below, while a
-`GlassElement` window takes the click. The `WS_EX_TRANSPARENT` bit does the
+`GlassElement` window takes the click. Confirmed again on a window with a real
+DirectComposition surface (`spike-b/tests/click.rs`, wgpu `DxgiFromVisual`):
+the DComp overlay passes the click through, the DComp element takes it. The `WS_EX_TRANSPARENT` bit does the
 work; the `WM_NCHITTEST` route below is what fails on a DComp window.
 
 **Sources.**
