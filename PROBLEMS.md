@@ -75,6 +75,11 @@ wallpaper plus a glass layer; a CPU readback per frame will not do.
 7. Each frame: run the wallpaper passes into the swap chain's back buffer, then present.
 8. Keep the CPU-readback + `StretchDIBits` path behind a flag as the fallback for machines where the composition path fails.
 
+**Confirmed on a real desktop** (2026-12-31, `spike-b/`): a wgpu 31 DX12 surface with
+`Dx12SwapchainKind::DxgiFromVisual` presents below the icons — 47/54 desktop points
+magenta, on an Intel UHD (integrated) adapter, `Bgra8UnormSrgb`, alpha
+`PreMultiplied`.
+
 **Sources.**
 - wgpu's swap-chain kinds:
   https://docs.rs/wgpu/latest/wgpu/enum.Dx12SwapchainKind.html
