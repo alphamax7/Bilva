@@ -840,14 +840,24 @@ unsafe fn magenta_fraction(gpu: &Gpu, texture: *mut c_void, desc: &TextureDesc) 
         *const c_void,
         *mut *mut c_void,
     ) -> i32 = std::mem::transmute(slot(gpu.device, 5));
+    eprintln!(
+        "  staging: {}x{} format {} usage {} cpu {}",
+        staging_desc.width,
+        staging_desc.height,
+        staging_desc.format,
+        staging_desc.usage,
+        staging_desc.cpu_access_flags
+    );
     let mut staging: *mut c_void = null_mut();
     let hr = create_texture(gpu.device, &staging_desc, null(), &mut staging);
+    eprintln!("  CreateTexture2D -> {hr:#x}");
     assert_eq!(hr, 0, "CreateTexture2D(staging) failed: {hr:#x}");
 
     // ID3D11DeviceContext::CopyResource — slot 47
     let copy: extern "system" fn(*mut c_void, *mut c_void, *mut c_void) =
         std::mem::transmute(slot(gpu.context, 47));
     copy(gpu.context, staging, texture);
+    eprintln!("  CopyResource done");
 
     // ID3D11DeviceContext::Map — slot 14
     let map: extern "system" fn(
@@ -860,7 +870,12 @@ unsafe fn magenta_fraction(gpu: &Gpu, texture: *mut c_void, desc: &TextureDesc) 
     ) -> i32 = std::mem::transmute(slot(gpu.context, 14));
     let mut mapped: MappedSubresource = std::mem::zeroed();
     let hr = map(gpu.context, staging, 0, D3D11_MAP_READ, 0, &mut mapped);
+    eprintln!(
+        "  Map -> {hr:#x}, row_pitch {}, data {:p}",
+        mapped.row_pitch, mapped.data
+    );
     assert_eq!(hr, 0, "Map failed: {hr:#x}");
+    assert!(!mapped.data.is_null(), "Map returned a null pointer");
 
     let mut hits = 0u32;
     let mut total = 0u32;
@@ -881,8 +896,10 @@ unsafe fn magenta_fraction(gpu: &Gpu, texture: *mut c_void, desc: &TextureDesc) 
     // ID3D11DeviceContext::Unmap — slot 15
     let unmap: extern "system" fn(*mut c_void, *mut c_void, u32) =
         std::mem::transmute(slot(gpu.context, 15));
+    eprintln!("  scanned {hits}/{total} magenta");
     unmap(gpu.context, staging, 0);
     release(staging);
+    eprintln!("  staging released");
 
     if total == 0 {
         0.0
@@ -1001,8 +1018,10 @@ fn an_excluded_window_is_absent_from_the_capture() {
         let _ = SetProcessDpiAwarenessContext(-4isize);
         let _ = SetThreadDpiAwarenessContext(-4isize);
 
+        eprintln!("exclusion: creating the device");
         let gpu = create_device().expect("D3D11CreateDevice failed");
         let duplication = open_duplication(&gpu).expect("DuplicateOutput1 failed");
+        eprintln!("exclusion: duplication open");
 
         let width = GetSystemMetrics(0);
         let height = GetSystemMetrics(1);
@@ -1016,12 +1035,14 @@ fn an_excluded_window_is_absent_from_the_capture() {
         );
         assert!(!hwnd.is_null(), "CreateWindowExW failed");
         paint_magenta(hwnd, width, height);
+        eprintln!("exclusion: window painted {width}x{height}");
         std::thread::sleep(Duration::from_millis(300));
 
         // nudge the window so the compositor produces a fresh frame
         SetWindowPos(hwnd, HWND_TOPMOST, 1, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        eprintln!("exclusion: capturing (before)");
         let before = capture_fraction_retry(&gpu, duplication).unwrap_or(-1.0);
-        println!("magenta in the capture before exclusion: {before:.3}");
+        eprintln!("magenta in the capture before exclusion: {before:.3}");
 
         assert!(
             SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) != 0,
@@ -1031,8 +1052,9 @@ fn an_excluded_window_is_absent_from_the_capture() {
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
         std::thread::sleep(Duration::from_millis(300));
 
+        eprintln!("exclusion: capturing (after)");
         let after = capture_fraction_retry(&gpu, duplication).unwrap_or(-1.0);
-        println!("magenta in the capture after exclusion:  {after:.3}");
+        eprintln!("magenta in the capture after exclusion:  {after:.3}");
 
         DestroyWindow(hwnd);
         release(duplication);
