@@ -135,6 +135,7 @@ extern "system" {
     fn RegisterWindowMessageW(name: *const u16) -> u32;
     fn GetSystemMetrics(index: i32) -> i32;
     fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
+    fn SetThreadDpiAwarenessContext(ctx: isize) -> isize;
 }
 
 #[link(name = "gdi32")]
@@ -543,5 +544,235 @@ fn per_monitor_dpi_awareness_can_be_set() {
             err, ERROR_ACCESS_DENIED,
             "SetProcessDpiAwarenessContext failed: {err}"
         );
+    }
+}
+
+// ---- Desktop Duplication (PROBLEMS.md §4) ---------------------------------
+//
+// COM is called through the vtable by hand: no crate dependency. Each call
+// names the interface method and its vtable slot.
+
+const D3D11_SDK_VERSION: u32 = 7;
+const D3D_DRIVER_TYPE_HARDWARE: u32 = 1;
+const D3D11_CREATE_DEVICE_BGRA_SUPPORT: u32 = 0x20;
+const DXGI_FORMAT_B8G8R8A8_UNORM: u32 = 87;
+const DXGI_FORMAT_R16G16B16A16_FLOAT: u32 = 10;
+const DXGI_ERROR_WAIT_TIMEOUT: u32 = 0x887A_0027;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Guid {
+    data1: u32,
+    data2: u16,
+    data3: u16,
+    data4: [u8; 8],
+}
+
+const IID_IDXGIDEVICE: Guid = Guid {
+    data1: 0x77db_970f,
+    data2: 0x6276,
+    data3: 0x48ba,
+    data4: [0xba, 0x28, 0x07, 0x01, 0x46, 0xb3, 0xa6, 0xa5],
+};
+const IID_IDXGI_OUTPUT5: Guid = Guid {
+    data1: 0x80a0_7424,
+    data2: 0xab52,
+    data3: 0x42eb,
+    data4: [0x83, 0x3c, 0x0c, 0x42, 0xfc, 0x32, 0xa5, 0x65],
+};
+const IID_ID3D11_TEXTURE2D: Guid = Guid {
+    data1: 0x6f15_aaf2,
+    data2: 0xd208,
+    data3: 0x4e89,
+    data4: [0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c],
+};
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct TextureDesc {
+    width: u32,
+    height: u32,
+    mip_levels: u32,
+    array_size: u32,
+    format: u32,
+    sample_count: u32,
+    sample_quality: u32,
+    usage: u32,
+    bind_flags: u32,
+    cpu_access_flags: u32,
+    misc_flags: u32,
+}
+
+#[link(name = "d3d11")]
+extern "system" {
+    fn D3D11CreateDevice(
+        adapter: *mut c_void,
+        driver_type: u32,
+        software: *mut c_void,
+        flags: u32,
+        feature_levels: *const u32,
+        feature_level_count: u32,
+        sdk_version: u32,
+        device: *mut *mut c_void,
+        feature_level: *mut u32,
+        immediate_context: *mut *mut c_void,
+    ) -> i32;
+}
+
+/// The vtable of a COM object.
+unsafe fn vtable_of(this: *mut c_void) -> *const *const c_void {
+    *(this as *const *const *const c_void)
+}
+
+/// One vtable slot as a raw pointer, to be `transmute`d into a function.
+unsafe fn slot(this: *mut c_void, index: usize) -> *const c_void {
+    *vtable_of(this).add(index)
+}
+
+/// `IUnknown::QueryInterface`, slot 0.
+unsafe fn qi(this: *mut c_void, iid: &Guid) -> Option<*mut c_void> {
+    let f: extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32 =
+        std::mem::transmute(slot(this, 0));
+    let mut out: *mut c_void = null_mut();
+    let hr = f(this, iid, &mut out);
+    if hr == 0 && !out.is_null() {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+/// `IUnknown::Release`, slot 2.
+unsafe fn release(this: *mut c_void) {
+    let f: extern "system" fn(*mut c_void) -> u32 = std::mem::transmute(slot(this, 2));
+    f(this);
+}
+
+#[test]
+fn desktop_duplication_gives_a_frame_of_the_screen_size() {
+    unsafe {
+        // DuplicateOutput1 needs a DPI awareness context on the calling thread
+        // (PROBLEMS.md §4); without one it returns DXGI_ERROR_UNSUPPORTED.
+        // The process one may already be set (another test), so set the
+        // thread's too — that is the ShareX fix.
+        let _ = SetProcessDpiAwarenessContext(-4isize);
+        let _ = SetThreadDpiAwarenessContext(-4isize);
+
+        let mut device: *mut c_void = null_mut();
+        let hr = D3D11CreateDevice(
+            null_mut(),
+            D3D_DRIVER_TYPE_HARDWARE,
+            null_mut(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            null(),
+            0,
+            D3D11_SDK_VERSION,
+            &mut device,
+            null_mut(),
+            null_mut(),
+        );
+        assert_eq!(hr, 0, "D3D11CreateDevice failed: {hr:#x}");
+        assert!(!device.is_null());
+
+        let dxgi_device = qi(device, &IID_IDXGIDEVICE).expect("no IDXGIDevice");
+
+        // IDXGIDevice::GetAdapter — slot 7
+        let get_adapter: extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+            std::mem::transmute(slot(dxgi_device, 7));
+        let mut adapter: *mut c_void = null_mut();
+        let hr = get_adapter(dxgi_device, &mut adapter);
+        assert_eq!(hr, 0, "IDXGIDevice::GetAdapter failed: {hr:#x}");
+
+        // IDXGIAdapter::EnumOutputs — slot 7
+        let enum_outputs: extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
+            std::mem::transmute(slot(adapter, 7));
+        let mut output: *mut c_void = null_mut();
+        let hr = enum_outputs(adapter, 0, &mut output);
+        assert_eq!(hr, 0, "IDXGIAdapter::EnumOutputs failed: {hr:#x}");
+
+        let output5 = qi(output, &IID_IDXGI_OUTPUT5).expect("no IDXGIOutput5");
+
+        // IDXGIOutput5::DuplicateOutput1 — slot 26
+        let duplicate_output1: extern "system" fn(
+            *mut c_void,
+            *mut c_void,
+            u32,
+            u32,
+            *const u32,
+            *mut *mut c_void,
+        ) -> i32 = std::mem::transmute(slot(output5, 26));
+        let formats = [DXGI_FORMAT_B8G8R8A8_UNORM];
+        let mut duplication: *mut c_void = null_mut();
+        let hr = duplicate_output1(
+            output5,
+            device,
+            0,
+            formats.len() as u32,
+            formats.as_ptr(),
+            &mut duplication,
+        );
+        assert_eq!(hr, 0, "IDXGIOutput5::DuplicateOutput1 failed: {hr:#x}");
+        assert!(!duplication.is_null());
+
+        // IDXGIOutputDuplication::AcquireNextFrame — slot 4
+        let acquire_next_frame: extern "system" fn(
+            *mut c_void,
+            u32,
+            *mut u8,
+            *mut *mut c_void,
+        ) -> i32 = std::mem::transmute(slot(duplication, 4));
+        let mut frame_info = [0u64; 16]; // DXGI_OUTDUPL_FRAME_INFO, 8-aligned
+        let mut resource: *mut c_void = null_mut();
+        let hr = acquire_next_frame(
+            duplication,
+            1000,
+            frame_info.as_mut_ptr() as *mut u8,
+            &mut resource,
+        );
+        assert!(
+            hr == 0 || hr as u32 == DXGI_ERROR_WAIT_TIMEOUT,
+            "AcquireNextFrame failed: {hr:#x}"
+        );
+
+        if hr == 0 {
+            let texture = qi(resource, &IID_ID3D11_TEXTURE2D).expect("no ID3D11Texture2D");
+
+            // ID3D11Texture2D::GetDesc — slot 10
+            let get_desc: extern "system" fn(*mut c_void, *mut TextureDesc) =
+                std::mem::transmute(slot(texture, 10));
+            let mut desc = TextureDesc::default();
+            get_desc(texture, &mut desc);
+
+            println!(
+                "captured frame: {}x{}, format {}",
+                desc.width, desc.height, desc.format
+            );
+
+            let width = GetSystemMetrics(0) as u32;
+            let height = GetSystemMetrics(1) as u32;
+            assert_eq!(desc.width, width, "frame width");
+            assert_eq!(desc.height, height, "frame height");
+            assert!(
+                desc.format == DXGI_FORMAT_B8G8R8A8_UNORM
+                    || desc.format == DXGI_FORMAT_R16G16B16A16_FLOAT,
+                "unexpected frame format {}",
+                desc.format
+            );
+
+            release(texture);
+            release(resource);
+
+            // IDXGIOutputDuplication::ReleaseFrame — slot 10
+            let release_frame: extern "system" fn(*mut c_void) -> i32 =
+                std::mem::transmute(slot(duplication, 10));
+            let _ = release_frame(duplication);
+        }
+
+        release(duplication);
+        release(output5);
+        release(output);
+        release(adapter);
+        release(dxgi_device);
+        release(device);
     }
 }

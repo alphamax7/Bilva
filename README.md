@@ -70,7 +70,7 @@ calls the real Win32 API:
 
 ```sh
 cargo test                   # 53 pure-logic tests, any OS
-cargo test --test windows    # on Windows: the slot recipe, capture exclusion, DWM, DPI, ...
+cargo test --test windows    # on Windows: the slot recipe, Desktop Duplication, capture exclusion, DWM, DPI, ...
 ```
 
 The slot test parents a magenta window behind the desktop icons for a moment
