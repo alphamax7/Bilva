@@ -86,6 +86,9 @@ pub struct GlassRenderer {
 impl GlassRenderer {
     /// A headless renderer: a `width` x `height` layer, no surface.
     pub fn new(width: u32, height: u32) -> Result<Self, String> {
+        if width == 0 || height == 0 {
+            return Err(format!("a glass layer cannot be {width}x{height}"));
+        }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             compatible_surface: None,
@@ -303,18 +306,29 @@ impl GlassRenderer {
     /// premultiplied blend does the "over".
     pub fn render_items(&mut self, items: &[GlassParams]) -> Vec<u8> {
         let screen = [self.width, self.height];
+        let mut cleared = false;
 
-        for (index, params) in items.iter().enumerate() {
-            self.queue
-                .write_buffer(&self.params, 0, bytemuck::bytes_of(params));
-
+        for params in items {
             let rect = [
                 params.a[2] - params.b[0] * 0.5,
                 params.a[3] - params.b[1] * 0.5,
                 params.b[0],
                 params.b[1],
             ];
-            let scissor = bilva::items::scissor_rect(rect, screen, params.e[3]);
+            // the shadow reaches a few softness lengths out; scissor there and
+            // skip an item that is wholly off screen
+            let Some([x, y, w, h]) =
+                bilva::items::scissor_rect(rect, screen, params.e[3] * 3.0)
+            else {
+                continue;
+            };
+
+            // the shader fades the shadow to zero at the clip rect (u.g): keep
+            // the clip rect on the scissor so the scissor never cuts it hard
+            let mut p = *params;
+            p.g = [x as f32, y as f32, (x + w) as f32, (y + h) as f32];
+            self.queue
+                .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
 
             let mut encoder = self
                 .device
@@ -329,10 +343,10 @@ impl GlassRenderer {
                         depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
-                            load: if index == 0 {
-                                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
-                            } else {
+                            load: if cleared {
                                 wgpu::LoadOp::Load
+                            } else {
+                                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
                             },
                             store: wgpu::StoreOp::Store,
                         },
@@ -344,10 +358,37 @@ impl GlassRenderer {
                 });
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[]);
-                if let Some([x, y, w, h]) = scissor {
-                    pass.set_scissor_rect(x, y, w, h);
-                }
+                pass.set_scissor_rect(x, y, w, h);
                 pass.draw(0..3, 0..1);
+            }
+            self.queue.submit(std::iter::once(encoder.finish()));
+            cleared = true;
+        }
+
+        if !cleared {
+            // nothing drew: clear anyway, so a stale frame never comes back
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("glass clear"),
+                });
+            {
+                let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("glass clear"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.target_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
             }
             self.queue.submit(std::iter::once(encoder.finish()));
         }
