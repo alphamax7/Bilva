@@ -2,8 +2,8 @@
 
 Compiled 2026-12-31 from the findings in this repo (FINDINGS.md, FINDINGS/) and
 from the public sources linked under each problem. Each entry says what goes
-wrong, why Bilva will hit it, the fix, and where the fix is documented or
-already implemented.
+wrong, why Bilva will hit it, the fix as ordered steps, and where the fix is
+documented or already implemented.
 
 **Read this first:** three problems decide whether Bilva works at all — the
 desktop slot (1), presenting pixels to it (2), and click-through input (3).
@@ -23,16 +23,22 @@ The old lookup returns NULL or an unrelated WorkerW, and a non-layered child
 parented into Progman is clipped or invisible. ascii_wave's 7-step sequence is
 a Windows 10 recipe; on 24H2 it needs the new branch.
 
-**Fix.**
-- Detect the raised desktop: `GetWindowLong(progman, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP`.
-- Raised: create your own `WS_EX_LAYERED` child of Progman, z-ordered directly
-  below `SHELLDLL_DefView` and above the WorkerW child, and call
-  `SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)` (alpha 255) so DXGI can
-  present to it without the GDI path.
-- Classic: keep the `0x052C` + top-level WorkerW enumeration.
-- Handle both layouts in one function; never assume `FindWindowEx(NULL, …)`
-  finds the wallpaper.
-- Re-check the slot on `WM_DISPLAYCHANGE` and when Explorer restarts (see 7).
+**Solution — steps.**
+
+1. At process start, set per-monitor DPI awareness v2 (`SetProcessDpiAwarenessContext`) before creating any window.
+2. Find `Progman` with `FindWindowW("Progman", NULL)`.
+3. Read its extended style. `WS_EX_NOREDIRECTIONBITMAP` set means raised desktop (24H2+); unset means classic (Win10–23H2).
+4. Send the wallpaper message anyway: `SendMessageTimeout(progman, 0x052C, 0xD, 1, SMTO_NORMAL, 1000 ms)`. It raises the desktop on 24H2 and spawns the WorkerW on classic.
+5. Locate `SHELLDLL_DefView` by enumerating top-level windows for a child of that class.
+   - Classic: the wallpaper WorkerW is the next `WorkerW` sibling after the window that owns DefView.
+   - Raised: the WorkerW is a child of Progman — `FindWindowEx(progman, NULL, "WorkerW", NULL)`.
+6. Create the wallpaper window first as a **top-level** `WS_POPUP | WS_EX_LAYERED` window; creating a layered child directly fails.
+7. Change the style to `WS_CHILD | WS_VISIBLE`, then `SetParent` to the WorkerW (classic) or to Progman (raised).
+8. Only after parenting, call `SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)` — alpha 255, so DXGI presents to it without the GDI path.
+9. `ShowWindow` with `SW_SHOWNOACTIVATE`, then `SetWindowPos(hwnd, SHELLDLL_DefView, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)` to slot directly below the icons.
+10. On the raised desktop, also push the WorkerW child to `HWND_BOTTOM` so it stays under the wallpaper window.
+11. Verify the slot with a pixel count: fill magenta, grab the screen, count magenta pixels. 0 % means the slot failed — log it rather than shipping silently.
+12. Re-run steps 2–10 on `WM_DISPLAYCHANGE` and whenever the WorkerW is destroyed (see 7).
 
 **Sources.**
 - Lively's `WinDesktopCore.cs` quotes Microsoft's own description of the raised
@@ -53,19 +59,16 @@ a Windows 10 recipe; on 24H2 it needs the new branch.
 (8 MB), and blits it with `StretchDIBits` — about 24 fps. Bilva wants a live
 wallpaper plus a glass layer; a CPU readback per frame will not do.
 
-**Fix.** Present through **DirectComposition** instead: create a swap chain
-with `CreateSwapChainForComposition` (premultiplied alpha, flip-sequential) and
-bind it to an `IDCompositionVisual` set as the content of a visual in the
-window's DComp target. wgpu's DX12 backend does this itself now:
+**Solution — steps.**
 
-- `wgpu::Dx12SwapchainKind::DxgiFromVisual` makes a DComp swap chain from the
-  window HWND automatically; `SurfaceTargetUnsafe::CompositionVisual` lets you
-  pass your own visual if you manage the tree.
-- The window then needs `WS_EX_NOREDIRECTIONBITMAP` (no GDI surface) — the
-  combination used by every modern overlay.
-- Caveats: `CreateSwapChainForComposition` only supports flip-sequential and
-  `DXGI_SCALING_STRETCH`; a HWND swap chain cannot give per-pixel alpha, which
-  is why DComp is required for the transparent glass layer.
+1. Build with a wgpu version that has the built-in DirectComposition swap chain (`Dx12SwapchainKind::DxgiFromVisual`, added by wgpu PR #7550).
+2. Create the window with `WS_EX_NOREDIRECTIONBITMAP` (no GDI surface), plus `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` so it never appears in Alt+Tab.
+3. Configure the wgpu surface with the `DxgiFromVisual` swap-chain kind. If you need to manage the composition tree yourself, create the `IDCompositionDevice`, target and visual and pass the visual through `SurfaceTargetUnsafe::CompositionVisual`.
+4. Create the swap chain with premultiplied alpha, flip-sequential, `DXGI_SCALING_STRETCH`, two or three buffers, sized to the monitor in physical pixels.
+5. After configuring the surface, call `IDCompositionDevice::Commit()` — the visual tree only becomes live after the commit.
+6. Keep the DComp device, target and visual alive for the window's lifetime (store them in the window state).
+7. Each frame: run the wallpaper passes into the swap chain's back buffer, then present.
+8. Keep the CPU-readback + `StretchDIBits` path behind a flag as the fallback for machines where the composition path fails.
 
 **Sources.**
 - wgpu's swap-chain kinds:
@@ -90,16 +93,16 @@ processes Windows wants the layered bit too. And on a `WS_EX_NOREDIRECTIONBITMAP
 window composed by DComp, the documented `WM_NCHITTEST` → `HTTRANSPARENT`
 arrangement has been measured **not** to produce click-through.
 
-**Fix.** Two workable designs, pick one per layer:
-- **One window per interactive element** (a dock icon, a widget), each exactly
-  the size of the element, with `WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST |
-  WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` plus `WS_EX_LAYERED | WS_EX_TRANSPARENT`
-  only on the non-interactive parts. This is what the klip overlay does.
-- **A window region** (`SetWindowRgn`) to cut the click-through holes — the
-  region clips drawing and input together, so anything drawn is also clickable.
-- For a click-through panel keep `WS_EX_LAYERED | WS_EX_TRANSPARENT` and set
-  `SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)` — the alpha-255 layered
-  bit is what makes `WS_EX_TRANSPARENT` work across processes.
+**Solution — steps.**
+
+1. List every glass element and mark it interactive (dock icon, widget, button) or decorative (background slab, glow, shadow).
+2. Give each **interactive** element its own child window sized exactly to the element; style it `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`, with no `WS_EX_TRANSPARENT`, so it receives clicks.
+3. Give every **decorative** window `WS_EX_LAYERED | WS_EX_TRANSPARENT` and `WS_EX_NOREDIRECTIONBITMAP`; call `SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)` so the layered bit exists (it is what makes `WS_EX_TRANSPARENT` work across processes).
+4. Do not rely on `WM_NCHITTEST` returning `HTTRANSPARENT` on a DComp window — it was measured not to pass clicks.
+5. If one big window is wanted instead, cut the holes with `SetWindowRgn` — the region clips drawing and input together, so anything drawn there is also clickable.
+6. Return `MA_NOACTIVATE` from `WM_MOUSEACTIVATE` so clicking the glass does not take focus from the app below.
+7. Handle `WM_NCHITTEST` only for Bilva's own drag and resize areas.
+8. Test with a real click, not a hit-test call: `WindowFromPoint` reports pass-through even when clicks do not.
 
 **Sources.**
 - The measured failure of `WM_NCHITTEST` on a DComp window, with the
@@ -132,18 +135,19 @@ arrangement has been measured **not** to produce click-through.
 - Duplication cannot see the secure desktop unless running as SYSTEM, and
   cannot capture a window with another window in front of it.
 
-**Fix.**
-- `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` before creating any
-  device; set it on capture threads too.
-- `DuplicateOutput1` with `{R16G16B16A16_FLOAT, B8G8R8A8_UNORM}`; do your own
-  HDR→SDR tone map in a shader if needed (DXGI's built-in conversion is poor).
-- Recreate the duplicator on `ACCESS_LOST` and on `WM_DISPLAYCHANGE`.
-- Use the dirty rects (`GetFrameDirtyRects`) and move rects
-  (`GetFrameMoveRects`) so the glass only re-shades what changed.
-- If per-window capture is ever needed, `Windows.Graphics.Capture` can capture
-  one HWND without occlusion — but it draws a yellow border, needs a picker or
-  `IGraphicsCaptureItemInterop` (Win10 1903+), and cannot capture exclusive
-  fullscreen.
+**Solution — steps.**
+
+1. Enumerate the outputs with `EnumDisplayMonitors`, and for each one find the adapter that owns it (`IDXGIFactory1::EnumAdapters1` + `IDXGIOutput1`).
+2. Create the D3D device on that adapter — a device on another adapter cannot duplicate the output.
+3. Set the calling thread's DPI context to `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2` around the duplication call, and restore it afterwards.
+4. Call `IDXGIOutput5::DuplicateOutput1` with a format list `{ R16G16B16A16_FLOAT, B8G8R8A8_UNORM }`; if the interface is missing, fall back to `DuplicateOutput`.
+5. Call `AcquireNextFrame` with a timeout (about 100 ms). On `DXGI_ERROR_WAIT_TIMEOUT` keep the previous texture — there is no new frame.
+6. On `DXGI_ERROR_ACCESS_LOST`: release the duplication object and recreate it from step 3. This is the normal path after a mode change, UAC prompt or display change.
+7. Read `GetFrameDirtyRects` and `GetFrameMoveRects` and re-shade only the changed rectangles.
+8. Call `ReleaseFrame` before the next `AcquireNextFrame`.
+9. Tone-map HDR frames yourself in a shader — DXGI's built-in conversion to 8-bit is poor.
+10. On `WM_DISPLAYCHANGE`, tear down every duplication object and re-run from step 1.
+11. If per-window capture is ever needed, use `Windows.Graphics.Capture` with `IGraphicsCaptureItemInterop` (Windows 10 1903+); know that it draws a yellow border and cannot capture exclusive fullscreen.
 
 **Sources.**
 - Desktop Duplication API reference (formats, dirty/move rects):
@@ -165,11 +169,13 @@ arrangement has been measured **not** to produce click-through.
 **What goes wrong.** The glass samples the captured desktop; if the capture
 includes the glass window, the image bends into itself and smears.
 
-**Fix.** `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` on every
-top-level Bilva window (Windows 10 2004+, build 19041+). On older builds the
-same call behaves as `WDA_MONITOR`, which shows a **black rectangle** in the
-capture instead of nothing — so check the build. Only the owning process can
-exclude its own top-level window; it works while DWM is composing.
+**Solution — steps.**
+
+1. After each top-level Bilva window is created, call `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)`.
+2. Check the build first: the flag exists on Windows 10 2004 (build 19041) and later. On older builds the same call falls back to `WDA_MONITOR`, which paints a **black rectangle** into the capture — skip it there.
+3. Apply it to the top-level window only; children are covered by their parent.
+4. Verify by capturing a frame: the glass must be **absent**, not black.
+5. Re-apply whenever a window is recreated (display change, Explorer restart, slot re-parenting).
 
 **Sources.**
 - `SetWindowDisplayAffinity` reference:
@@ -187,18 +193,16 @@ big as the monitor" is not enough; a `QUNS_BUSY` reading can be an NVIDIA
 overlay, and fullscreen-optimised games report `QUNS_BUSY` rather than
 `QUNS_RUNNING_D3D_FULL_SCREEN`.
 
-**Fix.**
-- `SHQueryUserNotificationState()` → `QUNS_RUNNING_D3D_FULL_SCREEN`,
-  `QUNS_PRESENTATION_MODE`, `QUNS_BUSY`, `QUNS_NOT_PRESENT` (locked /
-  screensaver).
-- Split the guard: treat `QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE`
-  as "really fullscreen" and `QUNS_BUSY` as a separate, optional heuristic —
-  that is exactly what PowerToys' CmdPal PR did (and it polls every 2 s).
-- Add the geometric check as a fallback: foreground window rectangle equals the
-  monitor rectangle and the window has no `WS_THICKFRAME`/`WS_DLGFRAME`/
-  `WS_EX_WINDOWEDGE`/`WS_EX_TOOLWINDOW` (Chromium's `IsFullScreenWindowMode`).
-- Also pause on `WM_SETTINGCHANGE`, session lock, and remote desktop sessions
-  (Lively's `Playback.cs` does all of these).
+**Solution — steps.**
+
+1. On a timer of 1–2 seconds (not per frame), call `SHQueryUserNotificationState`.
+2. Treat `QUNS_RUNNING_D3D_FULL_SCREEN` and `QUNS_PRESENTATION_MODE` as "fullscreen — pause".
+3. Treat `QUNS_BUSY` as a separate, optional heuristic, off by default — it fires for overlays and for fullscreen-optimised games.
+4. Add the geometric fallback: the foreground window's rectangle equals the monitor's rectangle, and the window has none of `WS_THICKFRAME`, `WS_DLGFRAME`, `WS_EX_WINDOWEDGE`, `WS_EX_TOOLWINDOW`.
+5. Also pause on `QUNS_NOT_PRESENT` (locked screen, screensaver) and on session lock / remote desktop.
+6. Run the check on a worker thread and never block the render loop.
+7. While paused: stop the wallpaper passes, stop the capture, hide the glass layer. Resume on the next unpaused reading.
+8. Expose each rule as its own setting (fullscreen, presentation mode, busy) so a false positive can be turned off.
 
 **Sources.**
 - `SHQueryUserNotificationState`:
@@ -223,18 +227,15 @@ when `explorer.exe` restarts. Lively's WorkerW hook re-runs the whole setup
 when the WorkerW is destroyed; TranslucentTB, Open-Shell and TaskbarX all have
 issue reports about the taskbar coming back wrong after an Explorer restart.
 
-**Fix.**
-- Listen for the registered **`TaskbarCreated`** broadcast message
-  (`RegisterWindowMessage("TaskbarCreated")`) and re-add tray icons and
-  re-attach hooks when it arrives. On Windows 10 it is also broadcast when the
-  primary display DPI changes.
-- Hook `EVENT_OBJECT_DESTROY` on the WorkerW and re-run the slotting (Lively).
-- Retry with a deadline instead of failing once (Open-Shell retries the Start
-  button hook for up to a minute, 120 iterations of 1 s).
-- Run a tiny **watchdog process** that restarts the main process and restores
-  the taskbar if Bilva is the one replacing it (BubuOS and Lively both ship one).
-- The z-order watchdog (ascii_wave re-applies the z-order every second) is the
-  cheap version of the same idea.
+**Solution — steps.**
+
+1. At startup, register the `TaskbarCreated` message with `RegisterWindowMessage` and handle it in every top-level window procedure.
+2. When it arrives: re-add tray icons, re-create hooks, re-run the desktop slot setup (problem 1).
+3. Install a `SetWinEventHook` for `EVENT_OBJECT_DESTROY` on the WorkerW and re-run the slotting when it dies.
+4. Retry with a deadline instead of failing once — Open-Shell retries the Start button hook for up to a minute (120 attempts, 1 s apart).
+5. Keep a watchdog process that restarts Bilva if it crashes and restores the taskbar if Bilva replaced it.
+6. Re-apply the z-order on a one-second timer as a cheap safety net.
+7. Note that Windows 10 also broadcasts `TaskbarCreated` when the primary display DPI changes — the same handler should re-check the slot.
 
 **Sources.**
 - The TaskbarCreated notification:
@@ -257,17 +258,15 @@ XAML, and the old `SetWindowCompositionAttribute` accent path no longer reaches
 it — TranslucentTB had to add a COM "Taskbar Appearance Provider" injected into
 Explorer.
 
-**Fix.**
-- Prefer **not** replacing the taskbar in the first version; a dock (BubuOS) and
-  a menu bar are independent windows and do not touch Explorer.
-- If a taskbar effect is added: keep the injected DLL tiny, forward with
-  `SendMessageTimeout(..., SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 100 ms)`
-  so a frozen Bilva cannot freeze Explorer, and fall back to "no effect" on
-  failure.
-- Feature-detect by build number and test per Windows build; treat every
-  Windows update as a regression risk.
-- For Bilva's **own** windows, use the supported DWM attributes instead of
-  custom drawing: `DWMWA_WINDOW_CORNER_PREFERENCE` for corners (see 9).
+**Solution — steps.**
+
+1. Do not replace the taskbar in the first version; ship the dock and menu bar first — they are independent windows and do not touch Explorer.
+2. If a taskbar effect is added, put the injected part in a tiny DLL that only forwards; keep all policy in the main process.
+3. Forward `SetWindowCompositionAttribute` calls to the worker with `SendMessageTimeout(..., SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 100 ms)` and return true only if the worker answered — a frozen Bilva must never freeze Explorer.
+4. On Windows 11, the accent path no longer reaches the XAML taskbar; reaching it needs a Taskbar Appearance Provider COM object injected into Explorer. Treat that as phase-5 work.
+5. Feature-detect by Windows build and switch the effect off gracefully when the call fails.
+6. Keep a restore path: a "restore taskbar" action in the watchdog and a script.
+7. Test on every Windows build you claim to support, and re-test after each Windows update.
 
 **Sources.**
 - TranslucentTB's detour and the "avoid freezing Explorer" comment:
@@ -285,11 +284,14 @@ Explorer.
 `PSFrame`. That is a lot of code and a lot of per-window tracking, for
 something Windows 11 now does natively.
 
-**Fix.** Call `DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ...)`
-with `DWMWCP_ROUND` (8 px) or `DWMWCP_ROUNDSMALL` (4 px) on Windows 11 build
-22000+. It is a hint, and apps with per-pixel alpha layering or window regions
-cannot be rounded at all. Only the same privilege level can change another
-app's window.
+**Solution — steps.**
+
+1. At startup check the build is 22000 or later; the attribute does not exist on Windows 10.
+2. For each window Bilva owns, call `DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ...)` with `DWMWCP_ROUND` (8 px) for normal windows and `DWMWCP_ROUNDSMALL` (4 px) for menus and popups.
+3. For other apps' windows the same call works only at the same privilege level — skip elevated windows.
+4. Skip windows that use per-pixel alpha layering or window regions; they cannot be rounded.
+5. Treat the attribute as a hint: if the window still looks square, do not draw corners yourself unless the app opts in.
+6. Re-apply after a DPI or display change if the window is recreated.
 
 **Sources.**
 - "Apply rounded corners in desktop apps":
@@ -307,15 +309,16 @@ after RDP", and "old snapshot files deleted while other desktops use them".
 Rainmeter's tracker has "skin positions stay clamped after display topology
 changes". TaskbarX has "breaks when a KVM switches the display".
 
-**Fix.**
-- One window and one capture per output, enumerated with `EnumDisplayMonitors`.
-- `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` at startup — also
-  required for `DuplicateOutput1` (see 4).
-- Listen to `WM_DISPLAYCHANGE` and re-enumerate; never cache a monitor handle
-  across a topology change.
-- Taskbar per monitor is a different class: `Shell_TrayWnd` for the primary and
-  `Shell_SecondaryTrayWnd` for the others (TaskbarX).
-- Store window positions per monitor and restore them when a monitor returns.
+**Solution — steps.**
+
+1. Call `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` at startup, before any window or device.
+2. Enumerate monitors with `EnumDisplayMonitors`; create one wallpaper window and one capture per monitor.
+3. Size every window in physical pixels, converting from the monitor's DPI (`GetDpiForMonitor`).
+4. Handle `WM_DISPLAYCHANGE`: destroy the per-monitor windows and captures, re-enumerate, and re-run the slotting.
+5. Taskbar per monitor is a different class: `Shell_TrayWnd` for the primary and `Shell_SecondaryTrayWnd` for the others.
+6. Persist window positions per monitor (store the monitor's device name and rectangle) and restore them when a monitor returns.
+7. Never cache an `HMONITOR` across a topology change.
+8. Re-verify the slot after a monitor is plugged in or unplugged.
 
 **Sources.**
 - Lively's issues: https://github.com/lively-community/lively/issues
@@ -330,12 +333,14 @@ changes". TaskbarX has "breaks when a KVM switches the display".
 a laptop iGPU. BubuOS already ships a lighter shader for iGPUs and only redraws
 changed regions; Lively pauses playback by policy.
 
-**Fix.**
-- Pause both layers when fullscreen or locked (see 6).
-- Only re-shade the dirty rects the capture reports.
-- Ship the 8-tap "performance mode" of the glass shader (it exists in
-  `glass.hlsl` as `uK.w`) and pick it automatically.
-- Drop the wallpaper to half resolution on battery / on iGPUs.
+**Solution — steps.**
+
+1. Pause the wallpaper passes and the capture when fullscreen, locked or covered (see 6).
+2. Re-shade only the dirty rectangles the capture reports.
+3. Detect the adapter type at startup and pick the 8-tap performance path of the glass shader (`uK.w` in `glass.hlsl`) automatically on integrated graphics.
+4. Drop the wallpaper to half resolution on battery or on an iGPU.
+5. Cap the wallpaper frame rate (about 30 fps) and let it idle when the desktop is covered.
+6. Log GPU time per pass behind a flag so the cost can be measured rather than guessed.
 
 **Sources.** FINDINGS.md §1 (glass.hlsl performance mode), FINDINGS/lively.md
 (pause policy), FINDINGS/translucenttb.md.
@@ -347,9 +352,12 @@ changed regions; Lively pauses playback by policy.
 **What goes wrong.** Lively's WebView2 wallpapers left 1,073 temporary profiles
 and 10.3 GiB after repeated display reconnects, plus constant SSD read/write.
 
-**Fix.** Do not host wallpapers in a WebView2/CEF process: Bilva renders with
-wgpu. If a web view is ever added (a widget using HTML), use one shared user
-data folder, cap its size, and clean up on exit.
+**Solution — steps.**
+
+1. Do not host wallpapers in a WebView2 or CEF process — Bilva renders with wgpu.
+2. If a web view is ever added for a widget, use one shared user-data folder, cap its size, and delete it on exit.
+3. Sweep the temp folder on startup and remove folders older than a set number of days.
+4. Warn at startup if the folder grows past a threshold.
 
 **Sources.**
 - Lively #3368: https://github.com/lively-community/lively/issues/3368
@@ -363,9 +371,14 @@ data folder, cap its size, and clean up on exit.
 (BubuOS hot-reloads `glass.hlsl` from next to the exe). Without hot reload
 every tweak is a rebuild.
 
-**Fix.** Watch the `.wgsl` files with the `notify` crate (or poll mtime), parse
-and validate with `naga` before swapping the pipeline, and keep the last good
-pipeline on a compile error. Several small crates do exactly this.
+**Solution — steps.**
+
+1. Watch the `.wgsl` files with the `notify` crate, or poll the file modification time each frame.
+2. On a change: read the file, parse and validate it with `naga`, and only then rebuild the pipeline.
+3. On a compile error: keep the last good pipeline and log the error.
+4. Ignore temporary files (names ending in `~` or `.tmp`) and wait for the write to finish before reloading.
+5. Gate it behind a debug flag or environment variable so release builds do not watch files.
+6. Use the same mechanism for the config file, as BubuOS does with `glass.hlsl`.
 
 **Sources.**
 - https://wgmath.rs/docs/user_guides/wgcore/hot_reloading/
@@ -379,15 +392,14 @@ pipeline on a compile error. Several small crates do exactly this.
 **What goes wrong.** The sources Bilva studies are a mix of MIT, GPL and
 proprietary. Copying a file from the wrong one poisons an Apache-2.0 repo.
 
-**Fix.**
-- Never copy from: Rainmeter, Lively, TranslucentTB, ModernFlyouts (GPL);
-  Themia, Nimi Places, 8GadgetPack (proprietary); FancyWM (PolyForm Perimeter —
-  not open source); Open-Shell's `StartMenu.cpp` (the file header says
-  "confidential … not for disclosure or distribution" despite the MIT repo
-  licence).
-- Copy with attribution: BubuOS shader, ascii_wave, PowerToys, TaskbarX,
-  Files — and keep a `NOTICE` file.
-- Add a `NOTICE` entry the moment a file is borrowed.
+**Solution — steps.**
+
+1. Create a `NOTICE` file at the repo root.
+2. On every borrowed file, add an entry: source repo, file path, licence, date.
+3. Never copy from: Rainmeter, Lively, TranslucentTB, ModernFlyouts (GPL); Themia, Nimi Places, 8GadgetPack (proprietary); FancyWM (PolyForm Perimeter — not open source); Open-Shell's `StartMenu.cpp` (its header says "confidential … not for disclosure or distribution" despite the MIT repo licence).
+4. Reimplement the ideas instead, and keep a note of what was learned from where (FINDINGS/).
+5. Before a release, grep the tree for copied code and check each file's origin.
+6. Ship the DejaVu font licence alongside the font.
 
 **Sources.** FINDINGS/README.md (the licence column), FINDINGS/*.md.
 
@@ -400,8 +412,12 @@ protected your PC, choose More info, then Run anyway — the installer isn't
 signed yet". Rainmeter has an issue about its installer not working with
 Windows Smart App Control.
 
-**Fix.** Sign the binary (or document the More-info path), keep the SHA-256 on
-the release page, and do not depend on an installer for the first version.
+**Solution — steps.**
+
+1. Sign the binary; if signing is not possible yet, put the SHA-256 on the release page and say "More info → Run anyway" in the README.
+2. Ship a zip with the exe for v1 — no installer.
+3. Keep a restore script for the taskbar.
+4. Mention Smart App Control in the README, since it blocks unsigned installers outright.
 
 **Sources.** FINDINGS.md §1 (BubuOS README), FINDINGS/rainmeter.md (#490).
 
