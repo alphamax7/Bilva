@@ -34,3 +34,7 @@ Centres the Windows taskbar icons, with optional animation and per-monitor handl
 ## Licence note
 
 MIT — the easing table and the tray-window enumeration can be reused with attribution. The project is archived; the technique is simple enough to reimplement.
+
+---
+
+See also: [`PROBLEMS.md`](../PROBLEMS.md) — PROBLEMS.md §10 (multi-monitor) and §14 (licence).

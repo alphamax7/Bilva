@@ -7,8 +7,9 @@ animated wallpaper **behind** the desktop icons, and draw a refractive glass UI
 **above** the windows. One process, one GPU stack, one look.
 
 > **Status: design stage.** Nothing is built yet. What the program should be,
-> what it borrows and in what order it gets built are in
-> [`FINDINGS.md`](FINDINGS.md) and [`TODO.md`](TODO.md).
+> what it borrows, what will break and in what order it gets built are in
+> [`FINDINGS.md`](FINDINGS.md), [`FINDINGS/`](FINDINGS/README.md),
+> [`PROBLEMS.md`](PROBLEMS.md) and [`TODO.md`](TODO.md).
 
 ## The idea
 
@@ -43,7 +44,8 @@ Bilva is a combination of three studied sources, credited in
   shoreline wallpaper and, more importantly, the measured Win32 window sequence
   that puts a layered window behind the desktop icons on Windows 11.
 - **Themia's free-tools survey** — the feature checklist and the licence map of
-  the free Windows customisation tools.
+  the free Windows customisation tools. All twelve tools on that list were read
+  repo by repo (issues included) and written up in [`FINDINGS/`](FINDINGS/README.md).
 
 ## What is in this repository
 
@@ -52,12 +54,13 @@ Bilva is a combination of three studied sources, credited in
 | [`FINDINGS.md`](FINDINGS.md) | study of the three sources: what each does, what is worth borrowing, the combined architecture, risks |
 | [`TODO.md`](TODO.md) | the phased plan: decide → spikes → wallpaper core → glass core → shell features → ship |
 | [`FINDINGS/`](FINDINGS/README.md) | one file per tool from the Themia list: what its repo and issues say is worth using |
-| [`PROBLEMS.md`](PROBLEMS.md) | the problems Bilva will hit, with the fix and the source for each |
+| [`PROBLEMS.md`](PROBLEMS.md) | the 15 problems Bilva will hit, each with ordered solution steps and its sources |
 | `LICENSE` | Apache-2.0 |
 
 There is no code yet. Phase 0 of [`TODO.md`](TODO.md) is the decisions (target
-Windows build, GPU stack, how the wallpaper is presented) and Phase 1 is the
-spikes that settle them.
+Windows build, GPU stack, how the wallpaper is presented); Phase 1 is the
+spikes that settle them — the first is the Windows 11 24H2 desktop slot
+([`PROBLEMS.md`](PROBLEMS.md) §1).
 
 ## Building
 

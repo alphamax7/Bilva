@@ -33,3 +33,7 @@ A replacement for the Windows volume / brightness / airplane-mode / lock-keys fl
 ## Licence note
 
 MIT — code may be reused with attribution, but the app is archived and its stack (WPF + WinRT) does not match Bilva's wgpu plan. Take the design, not the code.
+
+---
+
+See also: [`PROBLEMS.md`](../PROBLEMS.md) — PROBLEMS.md §8 (shell hooks) and §14 (licence).

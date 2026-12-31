@@ -39,3 +39,7 @@ The issue list is a checklist of file-manager edge cases Bilva should decide on 
 ## Licence note
 
 MIT + MPL. Code is reusable with attribution, but this is a large C#/WinUI app — Bilva would borrow the Actions architecture and the edge-case checklist, not the code.
+
+---
+
+See also: [`PROBLEMS.md`](../PROBLEMS.md) — PROBLEMS.md §14 (licence).

@@ -34,3 +34,7 @@ The Classic Shell successor: a Windows 7-style Start menu for Windows 10/11 — 
 ## Licence note
 
 The repository LICENSE is MIT, **but the header of `Src/StartMenu/StartMenu.cpp` reads "Confidential information of Ivo Beltchev. Not for disclosure or distribution without prior written consent from the author"**. Treat the code as do-not-copy; the design and the retry/hook pattern are safe to reimplement.
+
+---
+
+See also: [`PROBLEMS.md`](../PROBLEMS.md) — PROBLEMS.md §7 (Explorer restarts) and §14 (licence).

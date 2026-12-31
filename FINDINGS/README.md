@@ -34,11 +34,18 @@ file records is **what is worth using in Bilva** and **what breaks in practice**
    archived; Open-Shell crashes Explorer on the latest build; FancyWM's virtual
    desktop COM class fails. Any Bilva feature that hooks the shell needs a
    graceful fallback and a per-build test.
-3. **Licence map.** Only PowerToys, ModernFlyouts, TaskbarX, Open-Shell (with a
-   caveat), Files and TranslucentTB's *ideas* are safe to draw on; FancyWM's
-   PolyForm Perimeter is not open source at all; Rainmeter, Lively and
-   TranslucentTB are GPL (ideas only); Themia, Nimi Places and 8GadgetPack are
+3. **Licence map.** PowerToys, ModernFlyouts, TaskbarX and Files are MIT and can be reused with
+   attribution; Open-Shell is MIT in the repo but its `StartMenu.cpp` header says "confidential",
+   so treat the code as do-not-copy. Rainmeter, Lively and TranslucentTB are GPL — ideas only.
+   FancyWM is PolyForm Perimeter (not open source). Themia, Nimi Places and 8GadgetPack are
    proprietary.
+
+## Where this leads
+
+The problems these repos exposed, and their fixes, are collected in
+[`../PROBLEMS.md`](../PROBLEMS.md) — Lively's raised-desktop recipe is §1–§2
+there, TranslucentTB's breakage is §8, FancyWM's virtual-desktop failures are
+§10.
 
 ## Method
 

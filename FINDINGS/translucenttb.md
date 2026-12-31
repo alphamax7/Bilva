@@ -36,3 +36,7 @@ The issue tracker is dominated by one thing: **Windows updates break the taskbar
 ## Licence note
 
 GPL-3.0. **Ideas only — no code.** And the issue list is the warning: any taskbar hook is one Windows build away from breaking, and the fallback has to be graceful.
+
+---
+
+See also: [`PROBLEMS.md`](../PROBLEMS.md) — PROBLEMS.md §8 (taskbar hooks) and §14 (licence).

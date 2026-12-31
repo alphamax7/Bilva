@@ -34,3 +34,7 @@ A dynamic tiling window manager for Windows 10/11: windows flow into vertical, h
 ## Licence note
 
 **PolyForm Perimeter 1.0.1 is not an open-source licence**: it forbids distributing software that competes with it. Bilva must not copy code from this repository. The layout tree design and the test structure are ideas only.
+
+---
+
+See also: [`PROBLEMS.md`](../PROBLEMS.md) — PROBLEMS.md §10 (multi-monitor) and §14 (licence).

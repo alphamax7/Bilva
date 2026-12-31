@@ -36,3 +36,7 @@ Microsoft's own toolbox, 30+ utilities in one installer. Relevant modules: `fanc
 ## Licence note
 
 MIT — code can be reused with attribution. The Windows-specific parts are C++/WinRT and WinUI 3; a Rust port is a rewrite, not a copy.
+
+---
+
+See also: [`PROBLEMS.md`](../PROBLEMS.md) — PROBLEMS.md §6 (fullscreen detection) and §14 (licence).

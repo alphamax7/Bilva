@@ -29,3 +29,7 @@ None — no public tracker.
 ## Licence note
 
 Proprietary donationware. **No code.** Feature ideas only.
+
+---
+
+See also: [`PROBLEMS.md`](../PROBLEMS.md) — PROBLEMS.md §14 (licence).

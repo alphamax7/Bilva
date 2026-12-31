@@ -29,3 +29,7 @@ None — closed source, no public issue tracker. The only public signals are the
 ## Licence note
 
 Proprietary. **No code.** Feature list and pricing model only.
+
+---
+
+See also: [`PROBLEMS.md`](../PROBLEMS.md) — PROBLEMS.md §14 (licence).

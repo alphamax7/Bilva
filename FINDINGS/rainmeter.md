@@ -38,3 +38,7 @@ The classic desktop widget engine: a skin is an INI file with sections; each sec
 ## Licence note
 
 GPL-2.0. **Ideas only — no code can go into Apache-2.0 Bilva.** The file format and the measure/meter concept are not copyrightable; the implementation is.
+
+---
+
+See also: [`PROBLEMS.md`](../PROBLEMS.md) — PROBLEMS.md §10 (display topology) and §14 (licence).

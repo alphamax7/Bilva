@@ -8,6 +8,12 @@ Sources:
 3. `https://github.com/unknown-xenon-star/ascii_wave` — wgpu ASCII shoreline wallpaper for the Windows desktop
 4. `https://themia.app/blog/best-free-windows-desktop-customization-tools/` (Themia, 21 Apr 2026) — a survey of 10 free Windows customisation tools
 
+Companion documents:
+
+- [`FINDINGS/`](FINDINGS/README.md) — one file per tool in the Themia list, read repo by repo, issues included
+- [`PROBLEMS.md`](PROBLEMS.md) — the 15 problems this design will hit, each with ordered solution steps
+- [`TODO.md`](TODO.md) — the phased plan
+
 ---
 
 ## 1. BubuOS
@@ -101,13 +107,13 @@ This is the single most valuable artifact in the three sources: it is a measured
 | 3 | Themia | proprietary, free tier (10 widgets / 2 screens) | modern native (Tauri, <10 MB) widgets, visual editor, connected calendar/mail/stocks |
 | 4 | Lively Wallpaper | GPL-3.0 | animated wallpapers: video, HTML/JS, GLSL shaders; per-monitor; auto-pause on fullscreen |
 | 5 | TranslucentTB | GPLv3 | taskbar clear / blurred / acrylic / opaque, per state (desktop, maximised, Start) |
-| 6 | ModernFlyouts | GPLv3 | replaces the volume/brightness flyouts, adds media session info |
+| 6 | ModernFlyouts | MIT (the article says GPLv3; the repo says MIT) | replaces the volume/brightness flyouts, adds media session info — archived |
 | 7 | Open-Shell | MIT | classic (Win7-style) Start menu, skinnable |
 | 8 | Nimi Places | donationware, proprietary | icon containers on the desktop (a free Fences), auto-sort rules, folder mirroring |
 | 9 | 8GadgetPack | free proprietary | revives the deprecated Win7 gadget platform, 50+ gadgets |
 | 10 | Files | MIT | Explorer replacement: tabs, columns, tags, dual-pane |
 
-Honourable mentions: FancyWM (MIT, keyboard tiling WM), TaskbarX (donationware, centres taskbar icons).
+Honourable mentions: FancyWM (PolyForm Perimeter — source-available, **not** open source; keyboard tiling WM), TaskbarX (MIT, archived; centres taskbar icons).
 
 ### What the list tells us
 
@@ -155,7 +161,7 @@ Bilva = **one Rust binary that is both the wallpaper renderer and the glass shel
 **b) How to present the wallpaper without the 24 fps CPU readback.** Three paths, in order of risk:
 1. `StretchDIBits` from a readback buffer (ascii_wave, proven, ~24 fps).
 2. Double-buffered readback (ascii_wave's own suggested fix) — likely 40–60 fps.
-3. **GPU-only**: render to a D3D11/D3D12 shared texture and present through DirectComposition, as BubuOS does for the glass. The open question is whether a DComp visual can be attached to a child window *below* `SHELLDLL_DefView` — nobody in these sources has tried it. This is the single most valuable experiment to run.
+3. **GPU-only**: present through DirectComposition, as BubuOS does for the glass. Lively's `WinDesktopCore.cs` quotes Microsoft on the "raised desktop" and gives the shape: a **layered child HWND under `SHELLDLL_DefView`**, with `SetLayeredWindowAttributes(bAlpha = 0xFF)` so DXGI can present to it — and wgpu's DX12 backend now has a built-in DComp swap chain (`Dx12SwapchainKind::DxgiFromVisual`). The pieces exist; it is still the first experiment to run (`PROBLEMS.md` §2).
 
 **c) Backdrop source.** Desktop Duplication (BubuOS) gives changed rects and a monitor-sized texture, which matches the "only redraw what changed" design, but it is per-output and the app must exclude its own window. `Windows.Graphics.Capture` is the modern alternative but adds WinRT and a consent path.
 
@@ -174,8 +180,12 @@ Bilva = **one Rust binary that is both the wallpaper renderer and the glass shel
 - BubuOS's app code — it is not published. Only the MIT shader, the web example, the translator script and the site.
 - Apple's design-kit values are the author's own measurements of macOS visuals (`uK` presets); copying them is a design choice, not a licence question, but they should not be presented as Apple assets.
 - `docs/BubuOS-Setup.exe`, the background video and the screenshots are explicitly outside the MIT grant.
+- FancyWM's code (PolyForm Perimeter forbids distributing competing software) and Open-Shell's `StartMenu.cpp` (its file header says "confidential … not for disclosure or distribution" despite the MIT repo licence).
+- Details per tool: [`FINDINGS/`](FINDINGS/README.md).
 
 ### Risks
+
+Full list with fixes: [`PROBLEMS.md`](PROBLEMS.md) (15 problems). The short form:
 
 - **Undocumented Win32 surfaces.** The Progman/WorkerW/DefView slotting, `SetWindowCompositionAttribute`, layered child windows and DirectComposition attachment all break between Windows builds; ascii_wave's manifest note and BubuOS's "Windows 10 2004+" are evidence of that. Budget for a per-build test.
 - **Layered + composed.** `WS_EX_LAYERED` and DirectComposition are alternative presentation paths; the wallpaper slot that works for a layered child may not accept a DComp visual. Test before designing around it.
@@ -185,6 +195,8 @@ Bilva = **one Rust binary that is both the wallpaper renderer and the glass shel
 - **Licence hygiene.** Bilva is Apache-2.0; MIT code (BubuOS shader, ascii_wave, PowerToys, Open-Shell, Files) is compatible but needs attribution and a NOTICE entry. ascii_wave has no LICENSE file, so attribution must name the repo explicitly.
 
 ### Open questions
+
+These four are still open — they are Phase 0 of [`TODO.md`](TODO.md).
 
 1. Is Bilva the wallpaper, the shell, or both? (The three sources only make sense together if it is both.)
 2. Target: Windows 11 24H2+ only, or Windows 10 too?

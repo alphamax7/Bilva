@@ -45,3 +45,7 @@ That paragraph is the answer to Bilva's Spike A/B: the supported way to draw beh
 ## Licence note
 
 GPL-3.0. **Ideas and the quoted Microsoft text only — no code.** The raised-desktop mechanism is a documented Win32 contract, not Lively's invention.
+
+---
+
+See also: [`PROBLEMS.md`](../PROBLEMS.md) — PROBLEMS.md §1–§2 (raised desktop, presentation), §4 (capture), §6 (pause policy), §7 (Explorer restarts), §12 (WebView2 leaks).

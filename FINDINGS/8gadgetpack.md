@@ -29,3 +29,7 @@ None — no public tracker.
 ## Licence note
 
 Free proprietary. **No code.** Feature ideas only; and the deprecated platform it revives is a warning, not a template.
+
+---
+
+See also: [`PROBLEMS.md`](../PROBLEMS.md) — PROBLEMS.md §14 (licence).
