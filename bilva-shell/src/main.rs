@@ -1563,3 +1563,106 @@ fn main() {
 
     unsafe { DestroyWindow(hwnd) };
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_mean_brightness_separates_black_from_white() {
+        let black = vec![0u8; 4 * 16];
+        assert_eq!(mean_of(&black), 0.0);
+        let mut white = vec![0u8; 4 * 16];
+        for p in white.chunks_exact_mut(4) {
+            p[0] = 255;
+            p[1] = 255;
+            p[2] = 255;
+            p[3] = 255;
+        }
+        assert!((mean_of(&white) - 255.0).abs() < 0.01);
+        assert_eq!(mean_of(&[]), 0.0);
+    }
+
+    #[test]
+    fn a_crop_takes_the_right_pixels() {
+        // a 4x4 frame: the red channel is the x, the green channel the y
+        let (w, h) = (4u32, 4u32);
+        let mut rgba = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                rgba.extend_from_slice(&[x as u8, y as u8, 0, 255]);
+            }
+        }
+        let crop = crop_rgba(&rgba, w, h, [1, 2, 2, 2]).expect("a 2x2 crop");
+        assert_eq!(crop.len(), 2 * 2 * 4);
+        assert_eq!(&crop[0..4], &[1, 2, 0, 255]); // (1,2)
+        assert_eq!(&crop[4..8], &[2, 2, 0, 255]); // (2,2)
+        assert_eq!(&crop[8..12], &[1, 3, 0, 255]); // (1,3)
+    }
+
+    #[test]
+    fn a_crop_is_clamped_to_the_frame() {
+        let rgba = vec![9u8; 4 * 16];
+        let crop = crop_rgba(&rgba, 4, 4, [-2, -2, 3, 3]).expect("clamped crop");
+        assert_eq!(crop.len(), 1 * 1 * 4);
+        assert!(crop_rgba(&rgba, 4, 4, [10, 10, 4, 4]).is_none());
+        assert!(crop_rgba(&rgba, 4, 4, [1, 1, 0, 0]).is_none());
+    }
+
+    #[test]
+    fn a_ppm_starts_with_the_p6_header() {
+        let path = std::env::temp_dir().join("bilva_test_frame.ppm");
+        let path_str = path.to_string_lossy().to_string();
+        let rgba = [255u8, 0, 0, 255, 0, 255, 0, 255]; // red, green
+        write_ppm(&path_str, &rgba, 2, 1).expect("write the ppm");
+        let bytes = std::fs::read(&path).expect("read it back");
+        assert_eq!(&bytes[..11], b"P6\n2 1\n255\n");
+        assert_eq!(&bytes[11..], &[255, 0, 0, 0, 255, 0]);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn the_glass_rects_grow_by_the_margin() {
+        let mut p = GlassParams::rounded_rect([1920.0, 1080.0], [500.0, 300.0], [200.0, 100.0]);
+        p.b = [200.0, 100.0, 0.0, 0.0];
+        let rects = glass_rects(&[p], 70);
+        assert_eq!(rects.len(), 1);
+        // half size 100 x 50, margin 70 → 400..600 x 250..350, grown to 330..670 x 180..420
+        assert_eq!(rects[0], (330, 180, 670, 420));
+    }
+
+    #[test]
+    fn card_rows_sit_inside_the_card() {
+        let cfg = bilva::config::GlassParams::default();
+        let rows = card_rows([100, 200, 400, 20 + 44 * 3], 3, &cfg, [1920.0, 1080.0]);
+        assert_eq!(rows.len(), 3);
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row.b[0], 376.0); // 400 - 24
+            let expect_y = 200.0 + 16.0 + 44.0 * (i as f32 + 0.5);
+            assert!((row.a[3] - expect_y).abs() < 0.01);
+            assert_eq!(row.i[0], 1.0); // a pill
+        }
+    }
+
+    #[test]
+    fn the_local_clock_reads_hh_mm() {
+        let text = local_clock_text();
+        assert_eq!(text.len(), 5, "{text}");
+        assert_eq!(&text[2..3], ":");
+        assert!(text[..2].chars().all(|c| c.is_ascii_digit()), "{text}");
+        assert!(text[3..].chars().all(|c| c.is_ascii_digit()), "{text}");
+    }
+
+    #[test]
+    fn the_text_sdf_is_negative_inside_the_glyph_and_positive_outside() {
+        let bytes = std::fs::read("../bilva-wallpaper/assets/DejaVuSansMono.ttf")
+            .or_else(|_| std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf"))
+            .expect("the font");
+        let values = text_sdf(&bytes, "12:30", 96.0, 512, 128);
+        assert_eq!(values.len(), 512 * 128);
+        let inside = values.iter().filter(|v| **v < 0.0).count();
+        let outside = values.iter().filter(|v| **v > 0.0).count();
+        assert!(inside > 500, "the glyphs should have ink: {inside} negative texels");
+        assert!(outside > 1000, "and air around them: {outside} positive texels");
+    }
+}
