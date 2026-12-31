@@ -20,7 +20,7 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::os::raw::c_int;
 use std::ptr;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use bilva_wallpaper::{Renderer, HEIGHT, WIDTH};
@@ -119,6 +119,7 @@ struct BITMAPINFOHEADER {
 #[link(name = "user32")]
 extern "system" {
     fn FindWindowW(class: LPCWSTR, name: LPCWSTR) -> HWND;
+    fn RegisterWindowMessageW(name: LPCWSTR) -> UINT;
     fn FindWindowExW(parent: HWND, after: HWND, class: LPCWSTR, name: LPCWSTR) -> HWND;
     fn EnumChildWindows(
         parent: HWND,
@@ -239,6 +240,10 @@ const SRCCOPY: DWORD = 0x00CC_0020;
 // -------------------------------------------------------------------- state
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 
+/// The id of the shell's `TaskbarCreated` message — Explorer broadcasts it
+/// whenever it restarts (`PROBLEMS.md` §7). 0 until it is registered.
+static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+
 thread_local! {
     static STATE: RefCell<Option<Host>> = RefCell::new(None);
 }
@@ -317,6 +322,9 @@ fn place(hwnd: HWND, def_view: HWND, worker: HWND) {
 
 // ------------------------------------------------------------------ painting
 fn draw_frame(hwnd: HWND) {
+    if PAUSED.load(Ordering::SeqCst) {
+        return; // a fullscreen app or the lock screen is in front
+    }
     STATE.with(|cell| {
         let mut borrow = cell.borrow_mut();
         let host = match borrow.as_mut() {
@@ -400,8 +408,61 @@ fn paint(hwnd: HWND) {
     }
 }
 
+/// Re-find the shell's desktop and put the window back in its slot. Called by
+/// the 1 s watchdog and whenever Explorer restarts (`TaskbarCreated`).
+///
+/// If Explorer is between shells there is no Progman yet: the watchdog runs
+/// again in a second, so this is the retry with a deadline (`PROBLEMS.md` §7).
+fn reslot(hwnd: HWND) {
+    let progman = unsafe { FindWindowW(wide("Progman").as_ptr(), ptr::null()) };
+    if progman == 0 {
+        return;
+    }
+    unsafe {
+        if GetParent(hwnd) != progman {
+            SetParent(hwnd, progman);
+        }
+        place(
+            hwnd,
+            desktop_defview(progman),
+            FindWindowExW(progman, 0, wide("WorkerW").as_ptr(), ptr::null()),
+        );
+    }
+}
+
+// ----------------------------------------------------------------- pause rule
+// PROBLEMS.md §6: pause on a D3D fullscreen app or presentation mode (and on
+// the locked screen); the QUNS_BUSY heuristic stays off.
+
+#[link(name = "shell32")]
+extern "system" {
+    fn SHQueryUserNotificationState(state: *mut u32) -> i32;
+}
+
+static PAUSED: AtomicBool = AtomicBool::new(false);
+
+/// Ask Windows whether something fullscreen is in front, and remember it.
+/// Runs on the 1 s watchdog timer.
+fn update_pause() {
+    let mut raw: u32 = 0;
+    let hr = unsafe { SHQueryUserNotificationState(&mut raw) };
+    let paused = hr == 0
+        && match bilva::pause::NotificationState::from_raw(raw) {
+            Some(state) => bilva::pause::should_pause(state, bilva::pause::PauseRules::default()),
+            None => false,
+        };
+    PAUSED.store(paused, Ordering::SeqCst);
+}
+
 // -------------------------------------------------------------- window proc
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // Explorer restarted: the old Progman, DefView and WorkerW are gone, so
+    // re-slot into the new shell as soon as it has one.
+    let taskbar_created = TASKBAR_CREATED.load(Ordering::SeqCst);
+    if taskbar_created != 0 && msg == taskbar_created {
+        reslot(hwnd);
+        return 0;
+    }
     match msg {
         WM_NCCREATE => 1,
         WM_CREATE => 0,
@@ -414,16 +475,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam:
             if wparam == 1 {
                 draw_frame(hwnd);
             } else {
-                // watchdog: keep the slot if the shell rebuilt its layers
-                let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
-                if GetParent(hwnd) != progman {
-                    SetParent(hwnd, progman);
-                }
-                place(
-                    hwnd,
-                    desktop_defview(progman),
-                    FindWindowExW(progman, 0, wide("WorkerW").as_ptr(), ptr::null()),
-                );
+                // watchdog: keep the slot if the shell rebuilt its layers,
+                // and pause the wallpaper while a fullscreen app is in front
+                reslot(hwnd);
+                update_pause();
             }
             0
         }
@@ -512,6 +567,11 @@ fn main() {
     println!(
         "[wallpaper] progman={progman:#x} defview={def_view:#x} worker={worker:#x} screen {screen_w}x{screen_h}"
     );
+
+    // Explorer broadcasts TaskbarCreated when it restarts; the wndproc
+    // re-slots on it (PROBLEMS.md §7).
+    let taskbar_created = unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) };
+    TASKBAR_CREATED.store(taskbar_created, Ordering::SeqCst);
 
     let class = wide("MiniWP");
     let empty = wide("");
