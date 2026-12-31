@@ -482,10 +482,23 @@ fn main() {
             if let Some(c) = capture.as_mut() {
                 unsafe { ShowWindow(hwnd, SW_HIDE) };
                 std::thread::sleep(Duration::from_millis(30));
-                if let Some((w, h)) = c.grab(&mut backdrop) {
-                    if (w, h) == (width, height) && mean_of(&backdrop) > 0.0 {
-                        glass.set_backdrop(&backdrop);
+                // the compositor needs a moment to drop the window from the
+                // screen: retry the grab a few times while it is hidden
+                let mut refreshed = false;
+                for _ in 0..12 {
+                    if let Some((w, h)) = c.grab(&mut backdrop) {
+                        let mean = mean_of(&backdrop);
+                        if (w, h) == (width, height) && mean > 0.0 {
+                            glass.set_backdrop(&backdrop);
+                            println!("[shell] backdrop refreshed (mean {mean:.1})");
+                            refreshed = true;
+                            break;
+                        }
                     }
+                    std::thread::sleep(Duration::from_millis(16));
+                }
+                if !refreshed {
+                    println!("[shell] backdrop refresh: no frame arrived");
                 }
                 unsafe {
                     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
