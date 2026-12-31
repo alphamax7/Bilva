@@ -81,7 +81,7 @@ fn two_items_composite_back_to_front() {
     let mut front = GlassParams::rounded_rect([W as f32, H as f32], [240.0, 150.0], [200.0, 120.0]);
     front.f = [0.2, 0.2, 1.0, 1.0];
 
-    let frame = glass.render_items(&[&back, &front]);
+    let frame = glass.render_items(&[back, front]);
     assert_eq!(frame.len(), (W * H * 4) as usize);
 
     // the overlap (x = 200) is opaque and shows the front item's blue tint

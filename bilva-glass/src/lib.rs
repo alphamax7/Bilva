@@ -285,7 +285,7 @@ impl GlassRenderer {
 
     /// Draw one glass item and read the layer back: premultiplied RGBA8.
     pub fn render(&mut self, params: &GlassParams) -> Vec<u8> {
-        self.render_items(&[params])
+        self.render_items(&[*params])
     }
 
     /// Draw a list of glass items back to front and read the layer back.
