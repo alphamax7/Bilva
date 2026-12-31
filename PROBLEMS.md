@@ -40,6 +40,10 @@ a Windows 10 recipe; on 24H2 it needs the new branch.
 11. Verify the slot with a pixel count: fill magenta, grab the screen, count magenta pixels. 0 % means the slot failed — log it rather than shipping silently.
 12. Re-run steps 2–10 on `WM_DISPLAYCHANGE` and whenever the WorkerW is destroyed (see 7).
 
+**Confirmed on a real desktop** (2026-12-31, `tests/windows.rs`): Progman extended
+style `0x00200080` → raised desktop; the tree lookup returned `Progman`; the
+slot recipe put a magenta window behind the icons.
+
 **Sources.**
 - Lively's `WinDesktopCore.cs` quotes Microsoft's own description of the raised
   desktop and implements both branches:

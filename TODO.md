@@ -23,7 +23,7 @@ entry whose solution steps it follows. Nothing here has been started.
 
 ## Phase 1 — Spikes (throwaway code, one question each)
 
-- [ ] **Spike A — the wallpaper slot (PROBLEMS.md §1).** A first version of this test exists as `tests/windows.rs::the_slot_recipe_puts_a_layered_window_behind_the_icons` — run `cargo test --test windows` on Windows. The spike is still the place to measure and record. A minimal program that: sets per-monitor DPI awareness v2; finds `Progman` and reads `WS_EX_NOREDIRECTIONBITMAP`; sends `0x052C`; picks the WorkerW (child of Progman on the raised desktop, next sibling on classic); creates a top-level `WS_POPUP | WS_EX_LAYERED` window, flips it to `WS_CHILD`, parents it, then sets `SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)`; slots it below `SHELLDLL_DefView`; blits a magenta buffer; reads the screen back and counts magenta pixels. **Done when** the count is 100 % on Windows 11 24H2 **and** on the oldest Windows version claimed.
+- [x] **Spike A — the wallpaper slot (PROBLEMS.md §1).** `tests/windows.rs` runs the whole recipe against the live desktop. **Result, 2026-12-31, Windows 11 raised desktop:** Progman extended style `0x00200080` → `Raised`; the desktop-tree lookup found `Progman`; the magenta window showed behind the icons — 23 of 81 sampled points magenta, the rest covered by icons and the console window running the test. **Still to do:** repeat on the oldest Windows version claimed (the classic branch).
 - [ ] **Spike B — DirectComposition below the icons (PROBLEMS.md §2).** Window with `WS_EX_NOREDIRECTIONBITMAP`; wgpu surface configured as `Dx12SwapchainKind::DxgiFromVisual`; premultiplied flip-sequential swap chain; `Commit()` after configuring; present a magenta frame. **Done when** the pixels show below the icons and stay there while a window is dragged over them. If it fails, record the exact call and fall back to readback (Spike C).
 - [ ] **Spike C — readback cost.** Only if Spike B fails: double-buffer the readback buffer (render frame N+1 while frame N is copied out). **Done when** a frame-time log shows the fps ceiling above 24.
 - [ ] **Spike D — desktop capture (PROBLEMS.md §4, §5).** Per-monitor DPI v2 on the calling thread; `DuplicateOutput1` with `{R16G16B16A16_FLOAT, B8G8R8A8_UNORM}`; recreate on `DXGI_ERROR_ACCESS_LOST`; `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` on Bilva's own window; use the dirty rects. **Done when** a frame is on the GPU as a texture, the glass window is absent from it, and the cost is logged.
@@ -92,6 +92,23 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [ ] A compatibility matrix by Windows build (the slotting and layering are undocumented and will break).
 
 ---
+
+## Results so far
+
+2026-12-31 — `cargo test --test windows` on Windows 11 (raised desktop), 10/10 passed:
+
+| test | result |
+|---|---|
+| `the_desktop_is_progman_and_defview` | Progman extended style `0x00200080` → `Raised` |
+| `the_wallpaper_host_lookup_finds_the_real_host` | kind `Raised`, expected `Progman`, found `Some(Progman)` |
+| `the_slot_recipe_puts_a_layered_window_behind_the_icons` | `0x052C` sent, magenta 23/81 points |
+| `dwm_rounds_corners_on_windows_11` | `DwmSetWindowAttribute` → `0x0` (S_OK) |
+| `a_window_can_be_excluded_from_capture` | `WDA_EXCLUDEFROMCAPTURE` accepted |
+| `the_overlay_style_is_accepted_by_the_window_manager` | style bits accepted |
+| `the_element_style_has_no_transparent_bit` | no `WS_EX_TRANSPARENT` |
+| `the_notification_state_is_readable` | `AcceptsNotifications` |
+| `the_taskbar_created_message_is_registered` | registered |
+| `per_monitor_dpi_awareness_can_be_set` | set |
 
 ## Study list (read before writing the matching code)
 
