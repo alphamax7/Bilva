@@ -206,3 +206,55 @@ These four were the open questions; they are now settled — Phase 0 of [`TODO.m
 2. **Windows 11 24H2+ only.** The raised desktop is the layout that was tested; the classic branch (Windows 10 / pre-24H2) stays in the code but is not supported — no matrix row, no testing budget.
 3. **Rust + wgpu only.** No D3D11 island: Spike B proved wgpu 31's `Dx12SwapchainKind::DxgiFromVisual` presents below the icons on the Intel UHD, so the glass and the wallpaper share one GPU stack.
 4. **A theme system.** The wallpaper is a WGSL shader theme; the ASCII shoreline is the first theme, not the only one.
+
+## 5. What the build taught (2026-12-31)
+
+Everything below was measured on the Windows 11 24H2 machine (RTX 3050 +
+Intel UHD, 1920x1080 at 125% scaling), not read in a document.
+
+### The wallpaper host
+
+- The ascii_wave pipeline runs as a library: `bilva-wallpaper` renders the
+  1920x1080 shoreline at **~35 fps** (render 9.3–11.1 ms, paint 1.4–2.2 ms) on
+  the RTX 3050 (Vulkan, DiscreteGpu), glyph atlas 3223 of 12288 texels inked.
+- The host's Win32 recipe (slot, 16 ms timer, StretchDIBits paint, cursor
+  glow, 1 s watchdog) works unchanged once the geometry constants come from
+  `bilva::geometry` via a build script.
+
+### The glass layer
+
+- `bilva-glass` (wgpu 31) draws a rounded-rect item, two items composited
+  back to front, a pill, a speech bubble, an SDF text item, an empty list and
+  an off-screen item — 5 render tests, all passing on the RTX 3050.
+- **wgpu 31 API changes that bit** (all found by compiling, not by reading):
+  `TextureDescriptor` has `texture_binding_view_dimension`;
+  `PipelineLayoutDescriptor.bind_group_layouts` is `&[Option<&BindGroupLayout>]`
+  and `push_constant_ranges` became `immediate_size`;
+  `PollType::Wait` is a struct variant (`PollType::wait_indefinitely()`);
+  `get_mapped_range()` returns a `Result`, and the view must be dropped before
+  `unmap()`; `copy_texture_to_buffer` needs the row stride to be a multiple of
+  256 bytes (pad and strip).
+- **An excluded window is BLACK in Desktop Duplication.** With
+  `WDA_EXCLUDEFROMCAPTURE` on the full-screen overlay the capture's mean
+  brightness was 0.0 — not "absent, with the desktop showing". The backdrop is
+  therefore captured while the overlay is transparent (or hidden).
+- The **first** `AcquireNextFrame` after `DuplicateOutput1` can come back
+  black, and a still desktop produces no further frames: retry, and nudge the
+  cursor a pixel to force a fresh frame.
+- On a hybrid laptop `D3D11CreateDevice(null, …)` can pick an adapter with no
+  outputs; enumerate adapters and take the first whose `EnumOutputs(0)`
+  succeeds.
+- `ReleaseFrame` must be called on **every** path after a successful
+  `AcquireNextFrame`, or the next acquire fails.
+- Without `SetProcessDpiAwarenessContext(-4)` `GetSystemMetrics` reports the
+  virtualised size: 1920x1080 at 125% came back as 1536x864.
+- The glass shell runs on the **Intel UHD** adapter (DX12), the wallpaper host
+  on the **RTX 3050** (Vulkan) — two adapters until the layers share a device.
+
+### The shell
+
+- A click-through overlay (`WS_EX_LAYERED | WS_EX_TRANSPARENT |
+  WS_EX_NOREDIRECTIONBITMAP`, topmost) plus one `GlassElement` window per
+  button works: the overlay passes clicks through, the element takes them.
+- Hot reload (wgpu error scope + `Reloader`) and live config reload (mtime
+  polling) both work in the running shell.

@@ -6,7 +6,7 @@ by `cargo test --test windows` / `spike-b` on 2026-12-31 on **Windows 11
 
 | Windows build | desktop layout | status |
 |---|---|---|
-| 11 24H2+ (build 26100, the test machine) | raised: Progman has `WS_EX_NOREDIRECTIONBITMAP`, DefView is a child of Progman, the wallpaper WorkerW is a child of Progman | **verified** — slot recipe, DComp presentation, capture, exclusion, click-through, DWM corners |
+| 11 24H2+ (build 26100, the test machine) | raised: Progman has `WS_EX_NOREDIRECTIONBITMAP`, DefView is a child of Progman, the wallpaper WorkerW is a child of Progman | **verified** — slot recipe, DComp presentation, capture, exclusion, click-through, DWM corners; the wallpaper host (~35 fps) and the glass shell both run |
 | 11 22000–23H2 | classic: top-level WorkerW sibling after the DefView owner | **untested** — the classic branch of `slot::desktop_kind` / `window::find_wallpaper_host` is written and unit-tested, never run on a real machine |
 | 10 2004–22H2 (19041+) | classic | **untested** — `WDA_EXCLUDEFROMCAPTURE` needs 19041; everything else should behave as the classic branch |
 | 10 before 19041 | classic | **not supported** — `SetWindowDisplayAffinity` only has `WDA_MONITOR` there, which paints a black box into the capture |

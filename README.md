@@ -16,10 +16,16 @@ no WebView2, no HTML, no JavaScript, no browser process. (Lively's WebView2
 host is also where its biggest leaks came from — `FINDINGS/lively.md`.) The
 whole UI is drawn by the one GPU process.
 
-> **Status: design stage.** Nothing is built yet. What the program should be,
-> what it borrows, what will break and in what order it gets built are in
-> [`FINDINGS.md`](FINDINGS.md), [`FINDINGS/`](FINDINGS/README.md),
-> [`PROBLEMS.md`](PROBLEMS.md) and [`TODO.md`](TODO.md).
+> **Status (2026-12-31): the core runs.** The wallpaper host puts the 7-pass
+> ASCII shoreline behind the desktop icons at ~35 fps; the glass shell draws
+> glass items (panel, pill, speech bubble, clock text) on a click-through
+> DirectComposition window over the desktop, refracting a captured backdrop;
+> the Win32 spikes (slot, capture, exclusion, click-through, DWM, DPI) pass on
+> Windows 11. The shell features (dock, widgets, …) are maths in `src/` and
+> not yet UI. What the program should be, what it borrows, what will break and
+> in what order it gets built are in [`FINDINGS.md`](FINDINGS.md),
+> [`FINDINGS/`](FINDINGS/README.md), [`PROBLEMS.md`](PROBLEMS.md) and
+> [`TODO.md`](TODO.md).
 
 ## The idea
 
@@ -85,7 +91,7 @@ The crate is a library of pure logic, plus one Windows-only test file that
 calls the real Win32 API:
 
 ```sh
-cargo test                   # 207 pure-logic tests, any OS (198 lib + 6 spec + 3 geometry WGSL)
+cargo test                   # 213 pure-logic tests, any OS (203 lib + 7 spec + 3 geometry WGSL)
 cargo test --test windows    # on Windows: the slot recipe, Desktop Duplication, capture exclusion, click-through input, DWM, DPI, ...
 cargo test --test windows -- --test-threads=1   # the same, one at a time (they share the desktop)
 ```
@@ -94,12 +100,22 @@ The Windows tests also take a lock inside the binary, so they never overlap
 even when the harness runs them in parallel; `--test-threads=1` is still the
 safest way to run them.
 
-Spike B — a wgpu DirectComposition surface in the wallpaper slot — is its own
-crate in `spike-b/` (wgpu 31), so the main crate never builds it:
+The GPU crates are their own workspaces, so the main crate never builds wgpu:
 
 ```sh
-cd spike-b && cargo run --release     # the spike
-cd spike-b && cargo test              # the click test on a DComp window
+cd bilva-wallpaper && cargo test                  # one 1920x1080 frame of the shoreline
+cd bilva-wallpaper && cargo run --bin frame -- out.ppm 3.0
+cd bilva-wallpaper && cargo run --release --bin bilva-wallpaper   # the wallpaper on the desktop
+
+cd bilva-glass && cargo test                      # 5 render tests: glass items, shapes, text, hot reload
+
+cd bilva-shell && cargo run --release             # the glass shell over the desktop
+#   $env:BILVA_REFRESH_MS = "1000"  (PowerShell) refreshes the backdrop every second
+#   bilva.toml (see bilva.toml.example) sets the glass numbers; edit it while running
+#   editing src/shaders/glass.wgsl hot-reloads the shader
+
+cd spike-b && cargo run --release                 # the Spike B proof (DComp below the icons)
+cd spike-b && cargo test                          # the click test on a DComp window
 ```
 
 Two tests touch the desktop for a moment — the slot test parents a magenta

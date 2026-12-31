@@ -193,6 +193,9 @@ includes the glass window, the image bends into itself and smears.
 2. Check the build first: the flag exists on Windows 10 2004 (build 19041) and later. On older builds the same call falls back to `WDA_MONITOR`, which paints a **black rectangle** into the capture — skip it there.
 3. Apply it to the top-level window only; children are covered by their parent.
 4. Verify by capturing a frame: the glass must be **absent**, not black.
+   (Measured 2026-12-31: an excluded window's area comes back **black** in
+   Desktop Duplication — capture while the window is hidden or fully
+   transparent, not while it is on screen.)
 5. Re-apply whenever a window is recreated (display change, Explorer restart, slot re-parenting).
 
 **Confirmed on a real desktop** (2026-12-31, `tests/windows.rs`): a full-screen

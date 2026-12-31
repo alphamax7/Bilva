@@ -9,7 +9,7 @@ release, no installer and no signature.
 |---|---|
 | `bilva-wallpaper` (wallpaper host, wgpu 0.19) | builds on Windows; runs at ~35 fps on the RTX 3050 |
 | `spike-b` (wgpu 31 DComp spike) | throwaway — not shipped |
-| the glass layer (wgpu 31, Phase 3) | not built yet |
+| `bilva-shell` + `bilva-glass` (glass layer, wgpu 31) | runs: glass items over a captured backdrop, click-through, hot reload |
 
 The release is one folder:
 
@@ -54,7 +54,7 @@ off (it cannot be turned back on without a reset) or run from source with
 
 ## 6. Before publishing
 
-- [ ] `cargo test` green on the release commit (root: 119 pure-logic tests).
+- [ ] `cargo test` green on the release commit (root: 213 pure-logic tests; `bilva-glass`: 5 render tests).
 - [ ] `cargo test --test windows -- --test-threads=1` green on Windows 11.
 - [ ] `cargo run --release --bin bilva-wallpaper` shows the wallpaper behind
       the icons, and Ctrl+Alt+Shift+Q / Ctrl+C restores the desktop.
