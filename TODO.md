@@ -3,7 +3,8 @@
 Derived from [`FINDINGS.md`](FINDINGS.md), [`FINDINGS/`](FINDINGS/README.md) and
 [`PROBLEMS.md`](PROBLEMS.md) (2026-12-31). Ordered: decide → prove → build →
 polish. Each item has a way to tell it is done, and a pointer to the problem
-entry whose solution steps it follows. Nothing here has been started.
+entry whose solution steps it follows. Phase 1 has started: the first tests
+pass on Windows 11 (see "Results so far").
 
 ---
 
@@ -95,7 +96,7 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 
 ## Results so far
 
-2026-12-31 — `cargo test --test windows` on Windows 11 (raised desktop), 10/10 passed:
+2026-12-31 — `cargo test --test windows -- --nocapture` on Windows 11 (raised desktop), 13/13 passed:
 
 | test | result |
 |---|---|

@@ -1,0 +1,31 @@
+Bilva
+Copyright 2026 alphamax7
+
+This product includes material from the projects below.
+
+--------------------------------------------------------------------------
+BubuOS — https://github.com/Hellomyfriend19/BubuOS
+Licence: MIT (shader/, examples/, tools/, docs/glass.js, docs/index.html only)
+
+  The glass shader maths in src/glass.rs is ported from shader/glass.hlsl
+  (sdRoundRect, the exponential lens profile, Cdf) and from the WebGL build's
+  FlowSd / FlowOwn (docs/glass.js).
+
+--------------------------------------------------------------------------
+ascii_wave (wgpu-shoreline) — https://github.com/unknown-xenon-star/ascii_wave
+Licence: MIT OR Apache-2.0 (declared in its Cargo.toml; the repository has no
+LICENSE file)
+
+  The frame geometry in src/geometry.rs (1920x1080, 8x12 cells, 240x90, 14 s
+  period) and the desktop window sequence described in PROBLEMS.md come from
+  this project.
+
+--------------------------------------------------------------------------
+DejaVuSansMono — https://dejavu-fonts.github.io/
+Licence: Bitstream Vera / DejaVu font licence (see assets/DejaVu-LICENSE.txt
+when the font is added)
+
+--------------------------------------------------------------------------
+No code was taken from Rainmeter, Lively Wallpaper, TranslucentTB or
+ModernFlyouts (GPL), from Themia, Nimi Places or 8GadgetPack (proprietary),
+from FancyWM (PolyForm Perimeter), or from Open-Shell's StartMenu.cpp.

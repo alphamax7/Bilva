@@ -20,8 +20,9 @@ Progman. On **Windows 11 24H2 (build 26100+)** Progman is created with
 `WS_EX_NOREDIRECTIONBITMAP`, `SHELLDLL_DefView` is a layered child of Progman,
 and the wallpaper `WorkerW` is a **child of Progman**, not a top-level sibling.
 The old lookup returns NULL or an unrelated WorkerW, and a non-layered child
-parented into Progman is clipped or invisible. ascii_wave's 7-step sequence is
-a Windows 10 recipe; on 24H2 it needs the new branch.
+parented into Progman is clipped or invisible. ascii_wave's 7-step sequence
+was measured on Windows 11 24H2 and parents its window to Progman, which is the
+raised-desktop branch; the top-level WorkerW sibling is the pre-24H2 layout.
 
 **Solution — steps.**
 

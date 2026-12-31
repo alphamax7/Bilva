@@ -58,10 +58,12 @@ Bilva is a combination of three studied sources, credited in
 | `src/`, `tests/` | the first code: the glass shader's maths, the desktop-slot decision, the window styles and desktop-tree lookup, the pause rules and the frame grid, with tests; `tests/windows.rs` checks the Win32 side |
 | `LICENSE` | Apache-2.0 |
 
-There is no code yet. Phase 0 of [`TODO.md`](TODO.md) is the decisions (target
-Windows build, GPU stack, how the wallpaper is presented); Phase 1 is the
-spikes that settle them — the first is the Windows 11 24H2 desktop slot
-([`PROBLEMS.md`](PROBLEMS.md) §1).
+The code so far is the pure logic the documents pin down (glass maths, the
+desktop slot, window styles, pause rules, the frame grid) plus the Windows
+tests that check the Win32 side on a real desktop. Phase 0 of [`TODO.md`](TODO.md)
+is the open decisions (target Windows build, GPU stack, how the wallpaper is
+presented); Phase 1 is the spikes — the slot recipe, Desktop Duplication,
+capture exclusion and click-through have passed on Windows 11.
 
 ## Building
 
@@ -71,7 +73,12 @@ calls the real Win32 API:
 ```sh
 cargo test                   # 53 pure-logic tests, any OS
 cargo test --test windows    # on Windows: the slot recipe, Desktop Duplication, capture exclusion, click-through input, DWM, DPI, ...
+cargo test --test windows -- --test-threads=1   # the same, one at a time (they share the desktop)
 ```
+
+The Windows tests also take a lock inside the binary, so they never overlap
+even when the harness runs them in parallel; `--test-threads=1` is still the
+safest way to run them.
 
 Two tests touch the desktop for a moment — the slot test parents a magenta
 window behind the icons, the exclusion test shows a full-screen magenta window

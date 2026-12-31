@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn flow_sd_of_two_touching_shapes_is_less_than_the_minimum() {
         // two shapes at the same distance, k = 1: 0 - ln(2)
-        near(flow_sd(0.0, &[0.0], 1.0), -0.693147);
+        near(flow_sd(0.0, &[0.0], 1.0), -std::f32::consts::LN_2);
         near(flow_sd(0.0, &[0.0, 0.0], 1.0), -1.098612);
         assert!(flow_sd(0.0, &[0.0], 1.0) <= 0.0);
     }

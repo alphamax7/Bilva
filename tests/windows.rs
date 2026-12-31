@@ -19,6 +19,7 @@
 #![cfg(windows)]
 
 use std::ffi::c_void;
+use std::process::{Child, Command, Stdio};
 use std::ptr::{null, null_mut};
 use std::sync::Once;
 use std::time::Duration;
@@ -68,6 +69,73 @@ struct Rect {
     top: i32,
     right: i32,
     bottom: i32,
+}
+
+const GW_HWNDNEXT: u32 = 2;
+const GW_HWNDPREV: u32 = 3;
+const GA_ROOT: u32 = 2;
+
+/// The desktop-touching tests take this lock, so they never run on top of
+/// each other (one opens a full-screen window, another samples pixels).
+static DESKTOP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn desktop_lock() -> std::sync::MutexGuard<'static, ()> {
+    DESKTOP.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether `upper` sits above `lower` in the z-order. Siblings are compared
+/// directly; windows under different parents are compared through their
+/// top-level ancestors.
+unsafe fn is_above(upper: Hwnd, lower: Hwnd) -> bool {
+    let up_root = GetAncestor(upper, GA_ROOT);
+    let low_root = GetAncestor(lower, GA_ROOT);
+    if up_root == low_root {
+        let mut cur = GetWindow(lower, GW_HWNDPREV);
+        while !cur.is_null() {
+            if cur == upper {
+                return true;
+            }
+            cur = GetWindow(cur, GW_HWNDPREV);
+        }
+        return false;
+    }
+    let mut cur = GetTopWindow(null_mut());
+    while !cur.is_null() {
+        if cur == up_root {
+            return true;
+        }
+        if cur == low_root {
+            return false;
+        }
+        cur = GetWindow(cur, GW_HWNDNEXT);
+    }
+    false
+}
+
+/// The part of the screen not covered by another visible window above
+/// `hwnd` — how much of the wallpaper window should be on show.
+unsafe fn expected_visible_fraction(hwnd: Hwnd, sw: i32, sh: i32) -> f32 {
+    let my_root = GetAncestor(hwnd, GA_ROOT);
+    let mut covered = 0.0f64;
+    let mut cur = GetTopWindow(null_mut());
+    while !cur.is_null() && cur != my_root {
+        if IsWindowVisible(cur) != 0 && IsIconic(cur) == 0 {
+            let mut r = Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            if GetWindowRect(cur, &mut r) != 0 {
+                let w = (r.right - r.left).clamp(0, sw);
+                let h = (r.bottom - r.top).clamp(0, sh);
+                covered += (w as f64) * (h as f64);
+            }
+        }
+        cur = GetWindow(cur, GW_HWNDNEXT);
+    }
+    let screen = (sw as f64) * (sh as f64);
+    (1.0 - covered / screen).max(0.0) as f32
 }
 
 #[repr(C)]
@@ -138,6 +206,12 @@ extern "system" {
     fn GetWindowDisplayAffinity(hwnd: Hwnd, affinity: *mut u32) -> i32;
     fn RegisterWindowMessageW(name: *const u16) -> u32;
     fn GetSystemMetrics(index: i32) -> i32;
+    fn GetTopWindow(hwnd: Hwnd) -> Hwnd;
+    fn GetWindow(hwnd: Hwnd, cmd: u32) -> Hwnd;
+    fn GetAncestor(hwnd: Hwnd, flags: u32) -> Hwnd;
+    fn IsWindowVisible(hwnd: Hwnd) -> i32;
+    fn IsIconic(hwnd: Hwnd) -> i32;
+    fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
     fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
     fn SetThreadDpiAwarenessContext(ctx: isize) -> isize;
 }
@@ -355,6 +429,7 @@ fn the_wallpaper_host_lookup_finds_the_real_host() {
 
 #[test]
 fn the_slot_recipe_puts_a_layered_window_behind_the_icons() {
+    let _guard = desktop_lock();
     unsafe {
         let progman = FindWindowW(wide("Progman").as_ptr(), null());
         assert!(!progman.is_null(), "no Progman window");
@@ -405,6 +480,13 @@ fn the_slot_recipe_puts_a_layered_window_behind_the_icons() {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         );
 
+        // the icons must be above the window in the z-order
+        let icons_above = is_above(defview, hwnd);
+        assert!(
+            icons_above,
+            "SHELLDLL_DefView is not above the wallpaper window"
+        );
+
         // paint it magenta
         let dc = GetDC(hwnd);
         let brush = CreateSolidBrush(COLOR_MAGENTA);
@@ -436,12 +518,18 @@ fn the_slot_recipe_puts_a_layered_window_behind_the_icons() {
         }
         ReleaseDC(null_mut(), screen);
 
+        let expected = expected_visible_fraction(hwnd, width, height);
         DestroyWindow(hwnd);
 
-        println!("magenta points: {hits}/{total}");
+        let fraction = hits as f32 / total as f32;
+        println!("magenta points: {hits}/{total} ({fraction:.2}), expected visible about {expected:.2}");
         assert!(
-            hits * 5 >= total,
-            "the window is not visible behind the icons: {hits}/{total} magenta points"
+            expected > 0.15,
+            "another window covers the desktop ({expected:.2} visible) — close it and re-run"
+        );
+        assert!(
+            fraction >= 0.6 * expected,
+            "the window is not visible behind the icons: {hits}/{total} magenta points, expected about {expected:.2} of the screen"
         );
     }
 }
@@ -813,9 +901,16 @@ unsafe fn texture_desc(texture: *mut c_void) -> TextureDesc {
     desc
 }
 
-/// Copy the frame to a staging texture and count magenta pixels in it,
-/// sampling every 8th pixel in each direction. Returns the fraction.
-unsafe fn magenta_fraction(gpu: &Gpu, texture: *mut c_void, desc: &TextureDesc) -> f32 {
+/// What a frame looks like: the fraction of sampled pixels that are magenta,
+/// and the fraction that are not black.
+struct Scan {
+    magenta: f32,
+    nonblack: f32,
+}
+
+/// Copy the frame to a staging texture and scan it, sampling every 8th pixel
+/// in each direction.
+unsafe fn scan_frame(gpu: &Gpu, texture: *mut c_void, desc: &TextureDesc) -> Scan {
     assert_eq!(
         desc.format, DXGI_FORMAT_B8G8R8A8_UNORM,
         "the scan only reads BGRA8"
@@ -880,6 +975,7 @@ unsafe fn magenta_fraction(gpu: &Gpu, texture: *mut c_void, desc: &TextureDesc) 
     assert!(!mapped.data.is_null(), "Map returned a null pointer");
 
     let mut hits = 0u32;
+    let mut lit = 0u32;
     let mut total = 0u32;
     for y in (0..desc.height).step_by(8) {
         let row = (mapped.data as *const u8).add((y * mapped.row_pitch) as usize);
@@ -891,6 +987,9 @@ unsafe fn magenta_fraction(gpu: &Gpu, texture: *mut c_void, desc: &TextureDesc) 
             if r > 200 && g < 60 && b > 200 {
                 hits += 1;
             }
+            if r > 8 || g > 8 || b > 8 {
+                lit += 1;
+            }
             total += 1;
         }
     }
@@ -898,20 +997,27 @@ unsafe fn magenta_fraction(gpu: &Gpu, texture: *mut c_void, desc: &TextureDesc) 
     // ID3D11DeviceContext::Unmap — slot 15
     let unmap: extern "system" fn(*mut c_void, *mut c_void, u32) =
         std::mem::transmute(slot(gpu.context, 15));
-    eprintln!("  scanned {hits}/{total} magenta");
+    eprintln!("  scanned {hits}/{total} magenta, {lit}/{total} not black");
     unmap(gpu.context, staging, 0);
     release(staging);
     eprintln!("  staging released");
 
     if total == 0 {
-        0.0
+        Scan {
+            magenta: 0.0,
+            nonblack: 0.0,
+        }
     } else {
-        hits as f32 / total as f32
+        Scan {
+            magenta: hits as f32 / total as f32,
+            nonblack: lit as f32 / total as f32,
+        }
     }
 }
 
 #[test]
 fn desktop_duplication_gives_a_frame_of_the_screen_size() {
+    let _guard = desktop_lock();
     unsafe {
         // DuplicateOutput1 needs a DPI awareness context on the calling thread
         // (PROBLEMS.md §4); without one it returns DXGI_ERROR_UNSUPPORTED.
@@ -993,18 +1099,18 @@ unsafe fn paint_magenta(hwnd: Hwnd, w: i32, h: i32) {
 }
 
 /// The frame the duplication returns after a change; `None` if none arrived.
-unsafe fn capture_fraction(gpu: &Gpu, duplication: *mut c_void) -> Option<f32> {
+unsafe fn capture_fraction(gpu: &Gpu, duplication: *mut c_void) -> Option<Scan> {
     let frame = acquire_frame(duplication, 1000)?;
     let desc = texture_desc(frame.texture);
-    let fraction = magenta_fraction(gpu, frame.texture, &desc);
+    let scan = scan_frame(gpu, frame.texture, &desc);
     release(frame.texture);
     release(frame.resource);
     release_frame(duplication);
-    Some(fraction)
+    Some(scan)
 }
 
 /// Try a few times: a static desktop may hand back no frame at all.
-unsafe fn capture_fraction_retry(gpu: &Gpu, duplication: *mut c_void) -> Option<f32> {
+unsafe fn capture_fraction_retry(gpu: &Gpu, duplication: *mut c_void) -> Option<Scan> {
     for _ in 0..10 {
         if let Some(f) = capture_fraction(gpu, duplication) {
             return Some(f);
@@ -1016,6 +1122,7 @@ unsafe fn capture_fraction_retry(gpu: &Gpu, duplication: *mut c_void) -> Option<
 
 #[test]
 fn an_excluded_window_is_absent_from_the_capture() {
+    let _guard = desktop_lock();
     unsafe {
         let _ = SetProcessDpiAwarenessContext(-4isize);
         let _ = SetThreadDpiAwarenessContext(-4isize);
@@ -1043,8 +1150,12 @@ fn an_excluded_window_is_absent_from_the_capture() {
         // nudge the window so the compositor produces a fresh frame
         SetWindowPos(hwnd, HWND_TOPMOST, 1, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
         eprintln!("exclusion: capturing (before)");
-        let before = capture_fraction_retry(&gpu, duplication).unwrap_or(-1.0);
-        eprintln!("magenta in the capture before exclusion: {before:.3}");
+        let before = capture_fraction_retry(&gpu, duplication)
+            .expect("no frame arrived before the exclusion");
+        eprintln!(
+            "magenta in the capture before exclusion: {:.3} (not black {:.3})",
+            before.magenta, before.nonblack
+        );
 
         assert!(
             SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) != 0,
@@ -1055,18 +1166,32 @@ fn an_excluded_window_is_absent_from_the_capture() {
         std::thread::sleep(Duration::from_millis(300));
 
         eprintln!("exclusion: capturing (after)");
-        let after = capture_fraction_retry(&gpu, duplication).unwrap_or(-1.0);
-        eprintln!("magenta in the capture after exclusion:  {after:.3}");
+        let after = capture_fraction_retry(&gpu, duplication)
+            .expect("no frame arrived after the exclusion");
+        eprintln!(
+            "magenta in the capture after exclusion:  {:.3} (not black {:.3})",
+            after.magenta, after.nonblack
+        );
 
         DestroyWindow(hwnd);
         release(duplication);
         release(gpu.context);
         release(gpu.device);
 
-        assert!(before > 0.5, "the window was not in the capture: {before:.3}");
         assert!(
-            after < 0.05,
-            "the excluded window is still in the capture: {after:.3}"
+            before.magenta > 0.5,
+            "the window was not in the capture: {:.3}",
+            before.magenta
+        );
+        assert!(
+            after.magenta < 0.05,
+            "the excluded window is still in the capture: {:.3}",
+            after.magenta
+        );
+        assert!(
+            after.nonblack > 0.05,
+            "the frame is black, not the desktop behind the window: {:.3}",
+            after.nonblack
         );
     }
 }
@@ -1190,6 +1315,7 @@ unsafe fn click_and_who(x: i32, y: i32) -> Hwnd {
 
 #[test]
 fn a_click_passes_through_the_glass_overlay_but_not_through_an_element() {
+    let _guard = desktop_lock();
     unsafe {
         let _ = SetProcessDpiAwarenessContext(-4isize);
         let _ = SetThreadDpiAwarenessContext(-4isize);
@@ -1264,8 +1390,110 @@ fn a_click_passes_through_the_glass_overlay_but_not_through_an_element() {
             "a click did not pass through the layered + transparent overlay"
         );
         assert_eq!(
+            hit_dcomp, target,
+            "a click did not pass through the NOREDIRECTIONBITMAP overlay"
+        );
+        assert_eq!(
             hit_element, element,
             "a click went through the glass element instead of landing on it"
         );
+    }
+}
+
+
+/// Read the window handle the helper process prints on its first line.
+fn read_child_hwnd(child: &mut Child) -> Hwnd {
+    let out = child.stdout.as_mut().expect("the helper's stdout");
+    let mut reader = std::io::BufReader::new(out);
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut reader, &mut line).expect("read the hwnd line");
+    line.trim().parse::<usize>().expect("parse the hwnd") as Hwnd
+}
+
+/// The same click-through check, but the window under the overlay belongs to
+/// another process: `WS_EX_TRANSPARENT` alone only passes clicks inside one
+/// thread, so this is the case that matters (PROBLEMS.md §3).
+#[test]
+fn a_click_passes_through_the_overlay_across_processes() {
+    let _guard = desktop_lock();
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(-4isize);
+        let _ = SetThreadDpiAwarenessContext(-4isize);
+
+        let mut old_cursor = Point { x: 0, y: 0 };
+        GetCursorPos(&mut old_cursor);
+
+        let x = 200;
+        let y = 200;
+        let size = 240;
+        let cx = x + size / 2;
+        let cy = y + size / 2;
+        let exe = env!("CARGO_BIN_EXE_click_target");
+        let args = |timeout: &str| {
+            [
+                x.to_string(),
+                y.to_string(),
+                size.to_string(),
+                size.to_string(),
+                timeout.to_string(),
+            ]
+        };
+
+        // 1. the glass overlay over a window owned by another process
+        let mut child = Command::new(exe)
+            .args(args("2500"))
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn click_target");
+        let child_hwnd = read_child_hwnd(&mut child);
+
+        let overlay = create_test_window(
+            ex_style(WindowRole::GlassOverlay) | WS_EX_TOPMOST,
+            WS_POPUP | WS_VISIBLE,
+            size,
+            size,
+        );
+        assert!(!overlay.is_null(), "the overlay window failed");
+        SetWindowPos(overlay, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE);
+        SetLayeredWindowAttributes(overlay, 0, 255, LWA_ALPHA);
+        std::thread::sleep(Duration::from_millis(200));
+
+        click_and_who(cx, cy);
+        let status = child.wait().expect("wait for the helper");
+        DestroyWindow(overlay);
+        println!("cross-process click through the overlay: {status:?} (helper hwnd {child_hwnd:p})");
+        assert!(
+            status.success(),
+            "the other process did not receive the click through the overlay"
+        );
+
+        // 2. a glass element blocks it
+        let mut child = Command::new(exe)
+            .args(args("2500"))
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn click_target");
+        let child_hwnd2 = read_child_hwnd(&mut child);
+
+        let element = create_test_window(
+            ex_style(WindowRole::GlassElement) | WS_EX_TOPMOST,
+            WS_POPUP | WS_VISIBLE,
+            size,
+            size,
+        );
+        assert!(!element.is_null(), "the element window failed");
+        SetWindowPos(element, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE);
+        std::thread::sleep(Duration::from_millis(200));
+
+        click_and_who(cx, cy);
+        let status = child.wait().expect("wait for the helper");
+        DestroyWindow(element);
+        println!("cross-process click through the element: {status:?} (helper hwnd {child_hwnd2:p})");
+        assert!(
+            !status.success(),
+            "the click went through the element into the other process"
+        );
+
+        SetCursorPos(old_cursor.x, old_cursor.y);
     }
 }
