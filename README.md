@@ -1,1 +1,67 @@
 # Bilva
+
+A Windows desktop shell made of glass, over a wallpaper that is alive.
+
+Bilva is a single Rust binary that aims to do two things at once: draw an
+animated wallpaper **behind** the desktop icons, and draw a refractive glass UI
+**above** the windows. One process, one GPU stack, one look.
+
+> **Status: design stage.** Nothing is built yet. What the program should be,
+> what it borrows and in what order it gets built are in
+> [`FINDINGS.md`](FINDINGS.md) and [`TODO.md`](TODO.md).
+
+## The idea
+
+Three layers, drawn by one program:
+
+| layer | what it does |
+|---|---|
+| **wallpaper** | GPU compute passes draw an animated ASCII shoreline into a window parented under the desktop icons |
+| **backdrop** | the screen is captured (Desktop Duplication) so the glass knows what is behind it |
+| **glass shell** | a click-through, top-most layer where every dock, menu, widget and panel is a piece of glass that bends the wallpaper and the windows behind it |
+
+Because the wallpaper is already a GPU texture, the glass can refract it
+directly — a dock whose rim bends the waves — without going through the capture
+at all.
+
+The shell surface follows the BubuOS feature set: dock, menu bar, widgets,
+quick search, notification panel, app overview, app switcher, screenshots,
+per-app rounded window corners. The wider desktop-customisation feature list
+(taskbar, flyouts, tiling, file manager) is the roadmap after that.
+
+## What it borrows
+
+Bilva is a combination of three studied sources, credited in
+[`FINDINGS.md`](FINDINGS.md):
+
+- **BubuOS** (`github.com/Hellomyfriend19/BubuOS`) — the glass shader
+  (`shader/glass.hlsl`, MIT): SDF glass, exponential lens refraction, chromatic
+  split, mip-chain blur, and a smooth-union merge that lets separate panes flow
+  into one shape. Only the shader, the WebGL example and the HLSL→GLSL
+  translator are MIT; the app source is not public.
+- **ascii_wave** (`github.com/unknown-xenon-star/ascii_wave`) — the wgpu ASCII
+  shoreline wallpaper and, more importantly, the measured Win32 window sequence
+  that puts a layered window behind the desktop icons on Windows 11.
+- **Themia's free-tools survey** — the feature checklist and the licence map of
+  the free Windows customisation tools.
+
+## What is in this repository
+
+| file | what it is |
+|---|---|
+| [`FINDINGS.md`](FINDINGS.md) | study of the three sources: what each does, what is worth borrowing, the combined architecture, risks |
+| [`TODO.md`](TODO.md) | the phased plan: decide → spikes → wallpaper core → glass core → shell features → ship |
+| `LICENSE` | Apache-2.0 |
+
+There is no code yet. Phase 0 of [`TODO.md`](TODO.md) is the decisions (target
+Windows build, GPU stack, how the wallpaper is presented) and Phase 1 is the
+spikes that settle them.
+
+## Building
+
+Nothing to build yet. The planned toolchain is Rust with `wgpu` on Windows
+10/11; `cargo build --release` once Phase 0 lands.
+
+## Licence
+
+Apache-2.0 — see [`LICENSE`](LICENSE).
