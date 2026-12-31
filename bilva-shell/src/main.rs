@@ -31,7 +31,6 @@ const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 
 const WM_LBUTTONDOWN: u32 = 0x0201;
 
-const SW_HIDE: i32 = 0;
 const SW_SHOWNOACTIVATE: i32 = 4;
 const HWND_TOPMOST: Hwnd = -1isize as Hwnd;
 const SWP_NOSIZE: u32 = 0x0001;
@@ -126,7 +125,7 @@ fn capture_backdrop(capture: &mut Capture, out: &mut Vec<u8>) -> Option<(u32, u3
                 }
             }
         }
-        if let Some((w, h)) = capture.grab(out) {
+        if let Some((w, h)) = capture.grab(out, &[]) {
             let mean = mean_of(out);
             if mean > 0.0 {
                 return Some((w, h, mean));
@@ -135,6 +134,25 @@ fn capture_backdrop(capture: &mut Capture, out: &mut Vec<u8>) -> Option<(u32, u3
         std::thread::sleep(Duration::from_millis(50));
     }
     None
+}
+
+/// The screen rectangles the glass items cover, grown by `margin` (their
+/// shadows), as (left, top, right, bottom) — the capture skips these.
+fn glass_rects(items: &[GlassParams], margin: i32) -> Vec<(i32, i32, i32, i32)> {
+    items
+        .iter()
+        .map(|p| {
+            let half_w = p.b[0] * 0.5;
+            let half_h = p.b[1] * 0.5;
+            let m = margin as f32;
+            (
+                (p.a[2] - half_w - m) as i32,
+                (p.a[3] - half_h - m) as i32,
+                (p.a[2] + half_w + m) as i32,
+                (p.a[3] + half_h + m) as i32,
+            )
+        })
+        .collect()
 }
 
 /// The item list: the rounded-rect panel, a pill, a speech bubble and (when
@@ -340,12 +358,10 @@ fn main() {
         }
         hwnd
     };
-    // never capture our own glass: the backdrop must not contain it
-    let excluded = unsafe { SetWindowDisplayAffinity(hwnd, 0x11) }; // WDA_EXCLUDEFROMCAPTURE
-    println!(
-        "[shell] overlay window {hwnd:p}, {width}x{height}, excluded from capture: {}",
-        excluded != 0
-    );
+    // The overlay is NOT excluded from capture: an excluded window comes back
+    // black in Desktop Duplication (measured). Instead the refresh skips the
+    // dirty rects under the glass items.
+    println!("[shell] overlay window {hwnd:p}, {width}x{height}");
 
     // the wgpu surface: DX12 + DirectComposition (Spike B)
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -539,41 +555,21 @@ fn main() {
             }
         }
 
-        // live backdrop without hiding the window: present one fully
-        // transparent frame (the desktop shows through it), drop the capture
-        // exclusion while the glass is invisible, grab, and put the exclusion
-        // back. Hiding the window made the whole screen blink; this only
-        // makes the glass vanish for a moment.
+        // live backdrop: grab the desktop and copy only the changed rects
+        // that are NOT under a glass item. The overlay is not excluded from
+        // capture any more, so the glass is never hidden: the capture simply
+        // contains our own glass in the glass rectangles, and those rects are
+        // skipped. The first frame (taken before the glass was shown) gives
+        // the clean backdrop everywhere.
         if refresh_ms > 0 && std::time::Instant::now() >= next_refresh {
             next_refresh = std::time::Instant::now() + Duration::from_millis(refresh_ms);
             if let Some(c) = capture.as_mut() {
-                if let wgpu::CurrentSurfaceTexture::Success(t)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(t) = surface.get_current_texture()
-                {
-                    let v = t.texture.create_view(&wgpu::TextureViewDescriptor::default());
-                    glass.draw_items_to(&v, &[], true); // clear to transparent
-                    queue.present(t);
-                }
-                unsafe { SetWindowDisplayAffinity(hwnd, 0) }; // WDA_NONE
-                std::thread::sleep(Duration::from_millis(30));
-
-                let mut refreshed = false;
-                for _ in 0..12 {
-                    if let Some((w, h)) = c.grab(&mut backdrop) {
-                        let mean = mean_of(&backdrop);
-                        if (w, h) == (width, height) && mean > 0.0 {
-                            glass.set_backdrop(&backdrop);
-                            println!("[shell] backdrop refreshed (mean {mean:.1})");
-                            refreshed = true;
-                            break;
-                        }
+                let avoid = glass_rects(&items, 70);
+                if let Some((w, h)) = c.grab(&mut backdrop, &avoid) {
+                    if (w, h) == (width, height) {
+                        glass.set_backdrop(&backdrop);
                     }
-                    std::thread::sleep(Duration::from_millis(16));
                 }
-                if !refreshed {
-                    println!("[shell] backdrop refresh: no frame arrived");
-                }
-                unsafe { SetWindowDisplayAffinity(hwnd, 0x11) }; // back to excluded
             }
         }
 

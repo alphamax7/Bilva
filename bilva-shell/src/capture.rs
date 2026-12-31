@@ -283,7 +283,7 @@ impl Capture {
     /// Grab the next frame into `out` as RGBA8 (`width` x `height`).
     /// Returns the frame size when a new frame arrived; `None` on a timeout
     /// (a still desktop produces no frame) or on an unexpected format.
-    pub fn grab(&mut self, out: &mut Vec<u8>) -> Option<(u32, u32)> {
+    pub fn grab(&mut self, out: &mut Vec<u8>, avoid: &[(i32, i32, i32, i32)]) -> Option<(u32, u32)> {
         unsafe {
             let acquire: extern "system" fn(*mut c_void, u32, *mut u8, *mut *mut c_void) -> i32 =
                 std::mem::transmute(slot(self.duplication, 8));
@@ -416,6 +416,13 @@ impl Capture {
 
             if out.len() == full && count > 0 {
                 for r in rects.iter().take(count) {
+                    // a rect under a glass item is our own drawing: skip it
+                    let hidden = avoid.iter().any(|&(l, t, rr, b)| {
+                        r.left < rr && r.right > l && r.top < b && r.bottom > t
+                    });
+                    if hidden {
+                        continue;
+                    }
                     let x0 = r.left.max(0) as u32;
                     let y0 = r.top.max(0) as u32;
                     let x1 = (r.right.max(0) as u32).min(w);
