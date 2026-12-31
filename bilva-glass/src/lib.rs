@@ -184,6 +184,8 @@ pub struct GlassRenderer {
     /// when an item sets `u.k.x > 0.5`.
     wallpaper: wgpu::Texture,
     wallpaper_view: wgpu::TextureView,
+    /// The size of the wallpaper texture (to reuse it when it does not change).
+    wallpaper_size: (u32, u32),
     target: wgpu::Texture,
     target_view: wgpu::TextureView,
     readback: wgpu::Buffer,
@@ -426,6 +428,7 @@ impl GlassRenderer {
             sdf_view,
             wallpaper,
             wallpaper_view,
+            wallpaper_size: (1, 1),
             target,
             target_view,
             readback,
@@ -496,6 +499,30 @@ impl GlassRenderer {
     pub fn set_wallpaper(&mut self, rgba: &[u8], width: u32, height: u32) {
         assert_eq!(rgba.len(), (width * height * 4) as usize);
         assert!(width > 0 && height > 0);
+        // same size: reuse the texture and just write into it
+        if self.wallpaper_size == (width, height) {
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.wallpaper,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                rgba,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width * 4),
+                    rows_per_image: Some(height),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+            return;
+        }
+        self.wallpaper_size = (width, height);
         self.wallpaper = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("wallpaper"),
             size: wgpu::Extent3d {

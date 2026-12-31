@@ -1817,6 +1817,8 @@ fn main() {
     let mut quit = false;
     // the dock element positions of the last frame (moved only on change)
     let mut last_dock_geom: Vec<(i32, i32, i32)> = Vec::new();
+    let mut next_wallpaper = std::time::Instant::now();
+    let mut wallpaper_size_seen = (0u32, 0u32);
     // the file panel's cached listing: (dir, sort key, when read, entries)
     type DirCache = Option<(
         std::path::PathBuf,
@@ -2219,13 +2221,18 @@ fn main() {
         // the dock magnifies around the pointer
         let mut pointer = Point { x: 0, y: 0 };
         unsafe { GetCursorPos(&mut pointer) };
-        // Spike H: the live wallpaper from the host, and the dock refracts it
+        // Spike H: the live wallpaper from the host, and the dock refracts it.
+        // It follows the host's frame rate (20 Hz), not the 500 ms poll.
         let mut wallpaper_ready = false;
-        if poll_due {
+        if std::time::Instant::now() >= next_wallpaper {
+            next_wallpaper = std::time::Instant::now() + Duration::from_millis(50);
             if let Some((rgba, w, h)) = read_wallpaper() {
                 glass.set_wallpaper(&rgba, w, h);
                 wallpaper_ready = true;
-                println!("[shell] live wallpaper {w}x{h} (Spike H)");
+                if (w, h) != wallpaper_size_seen {
+                    wallpaper_size_seen = (w, h);
+                    println!("[shell] live wallpaper {w}x{h} (Spike H)");
+                }
             }
         }
 
