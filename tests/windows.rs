@@ -25,7 +25,10 @@ use std::time::Duration;
 
 use bilva::pause::NotificationState;
 use bilva::slot::{desktop_kind, slot_plan, DesktopKind, WallpaperHost};
-use bilva::window::{ex_style, is_click_through, WindowNode, WindowRole, WS_EX_TOOLWINDOW, WS_EX_TOPMOST};
+use bilva::window::{
+    ex_style, is_click_through, WindowNode, WindowRole, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+};
 
 type Hwnd = *mut c_void;
 type Hdc = *mut c_void;
@@ -1071,7 +1074,8 @@ struct Msg {
     private: u32,
 }
 
-static CLICKS: AtomicUsize = AtomicUsize::new(0);
+/// The window that received the last click, as an address.
+static LAST_HIT: AtomicUsize = AtomicUsize::new(0);
 
 unsafe extern "system" fn click_target_proc(
     hwnd: Hwnd,
@@ -1080,7 +1084,7 @@ unsafe extern "system" fn click_target_proc(
     lparam: isize,
 ) -> isize {
     if msg == WM_LBUTTONDOWN {
-        CLICKS.fetch_add(1, Ordering::SeqCst);
+        LAST_HIT.store(hwnd as usize, Ordering::SeqCst);
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
@@ -1128,12 +1132,13 @@ fn register_click_class() {
     });
 }
 
-unsafe fn create_click_target(x: i32, y: i32, w: i32, h: i32) -> Hwnd {
+/// A window that records the clicks it receives.
+unsafe fn create_click_window(ex: u32, x: i32, y: i32, w: i32, h: i32) -> Hwnd {
     register_click_class();
     let class = wide("BilvaClickTarget");
     let title = wide("Bilva click target");
     CreateWindowExW(
-        WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        ex,
         class.as_ptr(),
         title.as_ptr(),
         WS_POPUP | WS_VISIBLE,
@@ -1148,15 +1153,15 @@ unsafe fn create_click_target(x: i32, y: i32, w: i32, h: i32) -> Hwnd {
     )
 }
 
-/// Click at a screen point and pump the queue, returning how many clicks the
-/// target window received.
-unsafe fn click_at(x: i32, y: i32) -> usize {
-    let before = CLICKS.load(Ordering::SeqCst);
+/// Click at a screen point, pump the queue, and return the window that got it
+/// (null if none of ours did).
+unsafe fn click_and_who(x: i32, y: i32) -> Hwnd {
+    LAST_HIT.store(0, Ordering::SeqCst);
     SetCursorPos(x, y);
     mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
     mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
     pump(300);
-    CLICKS.load(Ordering::SeqCst) - before
+    LAST_HIT.load(Ordering::SeqCst) as Hwnd
 }
 
 #[test]
@@ -1174,38 +1179,69 @@ fn a_click_passes_through_the_glass_overlay_but_not_through_an_element() {
         let cx = x + size / 2;
         let cy = y + size / 2;
 
-        let target = create_click_target(x, y, size, size);
+        // the target: a topmost window that records clicks
+        let target = create_click_window(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, x, y, size, size);
         assert!(!target.is_null(), "the click target window failed");
 
-        // the overlay: click-through glass (PROBLEMS.md §3)
-        let overlay = create_test_window(
-            ex_style(WindowRole::GlassOverlay) | WS_EX_TOPMOST,
-            WS_POPUP | WS_VISIBLE,
+        // 1. a layered, transparent window with no NOREDIRECTIONBITMAP — the
+        //    documented click-through arrangement (PROBLEMS.md §3)
+        let overlay = create_click_window(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+            x,
+            y,
             size,
             size,
         );
         assert!(!overlay.is_null(), "the overlay window failed");
-        SetWindowPos(overlay, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE);
-        SetLayeredWindowAttributes(overlay, 0, 255, LWA_ALPHA);
-        std::thread::sleep(Duration::from_millis(100));
-
-        let through = click_at(cx, cy);
-        println!("clicks that reached the target through the overlay: {through}");
-        assert!(through >= 1, "the click did not pass through the overlay");
-
-        // now an element: not click-through, it takes the click itself
-        let element = create_test_window(ex_style(WindowRole::GlassElement), WS_POPUP | WS_VISIBLE, size, size);
-        assert!(!element.is_null(), "the element window failed");
-        SetWindowPos(element, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE);
-        std::thread::sleep(Duration::from_millis(100));
-
-        let blocked = click_at(cx, cy);
-        println!("clicks that reached the target through the element: {blocked}");
-        assert_eq!(blocked, 0, "the click went through the element");
-
-        DestroyWindow(element);
+        let set_alpha = SetLayeredWindowAttributes(overlay, 0, 255, LWA_ALPHA);
+        std::thread::sleep(Duration::from_millis(150));
+        let hit_overlay = click_and_who(cx, cy);
         DestroyWindow(overlay);
+
+        // 2. the DComp-style overlay: the same bits plus WS_EX_NOREDIRECTIONBITMAP,
+        //    which is what the glass will actually use. Measured, not asserted.
+        let dcomp = create_click_window(
+            ex_style(WindowRole::GlassOverlay) | WS_EX_TOPMOST,
+            x,
+            y,
+            size,
+            size,
+        );
+        assert!(!dcomp.is_null(), "the DComp overlay window failed");
+        let set_alpha_dcomp = SetLayeredWindowAttributes(dcomp, 0, 255, LWA_ALPHA);
+        std::thread::sleep(Duration::from_millis(150));
+        let hit_dcomp = click_and_who(cx, cy);
+        DestroyWindow(dcomp);
+
+        // 3. a glass element: not click-through, it takes the click itself
+        let element = create_click_window(
+            ex_style(WindowRole::GlassElement) | WS_EX_TOPMOST,
+            x,
+            y,
+            size,
+            size,
+        );
+        assert!(!element.is_null(), "the element window failed");
+        std::thread::sleep(Duration::from_millis(150));
+        let hit_element = click_and_who(cx, cy);
+        DestroyWindow(element);
+
         DestroyWindow(target);
         SetCursorPos(old_cursor.x, old_cursor.y);
+
+        println!("SetLayeredWindowAttributes(overlay) -> {set_alpha}");
+        println!("SetLayeredWindowAttributes(dcomp)   -> {set_alpha_dcomp}");
+        println!("click over the layered+transparent overlay -> {hit_overlay:p} (target {target:p})");
+        println!("click over the NOREDIRECTIONBITMAP overlay -> {hit_dcomp:p} (target {target:p}, overlay {dcomp:p})");
+        println!("click over the element                     -> {hit_element:p} (element {element:p})");
+
+        assert_eq!(
+            hit_overlay, target,
+            "a click did not pass through the layered + transparent overlay"
+        );
+        assert_eq!(
+            hit_element, element,
+            "a click went through the glass element instead of landing on it"
+        );
     }
 }
