@@ -80,6 +80,13 @@ The Windows tests also take a lock inside the binary, so they never overlap
 even when the harness runs them in parallel; `--test-threads=1` is still the
 safest way to run them.
 
+Spike B — a wgpu DirectComposition surface in the wallpaper slot — is its own
+crate in `spike-b/` (wgpu 31), so the main crate never builds it:
+
+```sh
+cd spike-b && cargo run --release
+```
+
 Two tests touch the desktop for a moment — the slot test parents a magenta
 window behind the icons, the exclusion test shows a full-screen magenta window
 — and both destroy their windows at the end. Run them on an unlocked desktop

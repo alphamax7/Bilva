@@ -1,0 +1,13 @@
+[package]
+name = "spike-b"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Spike B: a wgpu DirectComposition surface in the wallpaper slot"
+
+[dependencies]
+wgpu = "31"
+pollster = "0.4"
+
+# Its own workspace root, so the main crate never builds wgpu.
+[workspace]
