@@ -64,11 +64,17 @@ const VK_B: u32 = 0x42;
 /// Ctrl+Alt+A: drag out an area to screenshot.
 const HOTKEY_SHOT_AREA: i32 = 15;
 const VK_A: u32 = 0x41;
-/// Ctrl+Alt+T: a new file-panel tab; Ctrl+Alt+Y: the next tab.
+/// Ctrl+Alt+T: a new file-panel tab; Ctrl+Alt+Y: the next tab;
+/// Ctrl+Alt+K: cycle the sort column (name -> size -> kind).
 const HOTKEY_TAB_NEW: i32 = 16;
 const HOTKEY_TAB_NEXT: i32 = 17;
+const HOTKEY_SORT: i32 = 18;
 const VK_T: u32 = 0x54;
 const VK_Y: u32 = 0x59;
+const VK_K: u32 = 0x4B;
+
+/// The file panel's sort column.
+static FILE_SORT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// The file panel's tabs (directories) and which one is shown.
 static FILE_TABS: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
@@ -76,6 +82,35 @@ static FILE_TAB: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize
 const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_CAPTURECHANGED: u32 = 0x0215;
+
+/// The system volume/brightness OSD is a window titled "Volume" /
+/// "Brightness": when it appears, hide it and show Bilva's glass flyout
+/// instead (the ModernFlyouts idea — a WinEvent hook, PROBLEMS.md §9).
+const EVENT_OBJECT_SHOW: u32 = 0x8002;
+const WINEVENT_OUTOFCONTEXT: u32 = 0x0000;
+static OSD_HOOK: AtomicIsize = AtomicIsize::new(0);
+
+unsafe extern "system" fn osd_hook(
+    _hook: isize,
+    _event: u32,
+    hwnd: Hwnd,
+    _id_object: i32,
+    _id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if hwnd.is_null() {
+        return;
+    }
+    let mut buf = [0u16; 64];
+    let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
+    let title = String::from_utf16_lossy(&buf[..n.min(buf.len())]);
+    if title == "Volume" || title == "Brightness" {
+        ShowWindow(hwnd, SW_HIDE);
+        FLYOUT_OPEN.store(true, Ordering::SeqCst);
+        println!("[shell] system OSD \"{title}\" replaced by the glass flyout");
+    }
+}
 
 /// The area-selection drag: where it started, the rectangle so far, and the
 /// rectangle to save when the button is released.
@@ -256,6 +291,18 @@ extern "system" {
     fn DwmGetWindowAttribute(hwnd: Hwnd, attr: u32, value: *mut c_void, size: u32) -> i32;
     fn GetWindowRgn(hwnd: Hwnd, rgn: *mut c_void) -> i32;
     fn SetCapture(hwnd: Hwnd) -> Hwnd;
+    fn SetWinEventHook(
+        event_min: u32,
+        event_max: u32,
+        module: *mut c_void,
+        proc_: Option<
+            unsafe extern "system" fn(isize, u32, Hwnd, i32, i32, u32, u32),
+        >,
+        id_process: u32,
+        id_thread: u32,
+        flags: u32,
+    ) -> isize;
+    fn UnhookWinEvent(hook: isize) -> i32;
     fn ReleaseCapture() -> i32;
 }
 
@@ -534,7 +581,12 @@ fn dir_entries(dir: &std::path::Path) -> Vec<bilva::filemanager::Entry> {
                 .collect()
         })
         .unwrap_or_default();
-    bilva::filemanager::sort(&mut v, bilva::filemanager::SortKey::Name, true);
+    let key = match FILE_SORT.load(Ordering::SeqCst) {
+        1 => bilva::filemanager::SortKey::Size,
+        2 => bilva::filemanager::SortKey::Kind,
+        _ => bilva::filemanager::SortKey::Name,
+    };
+    bilva::filemanager::sort(&mut v, key, true);
     v
 }
 
@@ -847,6 +899,17 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         let open = !OVERVIEW_OPEN.load(Ordering::SeqCst);
         OVERVIEW_OPEN.store(open, Ordering::SeqCst);
         println!("[shell] overview {}", if open { "open" } else { "closed" });
+        return 0;
+    }
+    if msg == WM_HOTKEY && wparam == HOTKEY_SORT as usize {
+        let next = (FILE_SORT.load(Ordering::SeqCst) + 1) % 3;
+        FILE_SORT.store(next, Ordering::SeqCst);
+        let name = match next {
+            0 => "name",
+            1 => "size",
+            _ => "kind",
+        };
+        println!("[shell] file panel sort: {name}");
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_TAB_NEW as usize {
@@ -1444,6 +1507,7 @@ fn main() {
     for (id, vk, name) in [
         (HOTKEY_TAB_NEW, VK_T, "Ctrl+Alt+T (new file tab)"),
         (HOTKEY_TAB_NEXT, VK_Y, "Ctrl+Alt+Y (next file tab)"),
+        (HOTKEY_SORT, VK_K, "Ctrl+Alt+K (file sort column)"),
     ] {
         let ok = unsafe { RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk) };
         println!("[shell] hotkey {name}: {}", if ok != 0 { "registered" } else { "not available" });
@@ -1647,6 +1711,24 @@ fn main() {
         unsafe { ShowWindow(selector, SW_HIDE) };
         println!("[shell] area selector window {selector:p}");
     }
+
+    // the OSD hook: hide the system volume/brightness popup, show the glass one
+    let osd = unsafe {
+        SetWinEventHook(
+            EVENT_OBJECT_SHOW,
+            EVENT_OBJECT_SHOW,
+            null_mut(),
+            Some(osd_hook),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        )
+    };
+    OSD_HOOK.store(osd, Ordering::SeqCst);
+    println!(
+        "[shell] OSD hook: {}",
+        if osd != 0 { "installed" } else { "not available" }
+    );
 
     println!("[shell] drawing; Ctrl+C to stop");
 
@@ -2204,6 +2286,10 @@ fn main() {
         Err(e) => println!("[shell] widgets not saved: {e}"),
     }
 
+    let hook = OSD_HOOK.load(Ordering::SeqCst);
+    if hook != 0 {
+        unsafe { UnhookWinEvent(hook) };
+    }
     unsafe { DestroyWindow(hwnd) };
 }
 
