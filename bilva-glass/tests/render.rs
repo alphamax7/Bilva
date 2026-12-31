@@ -269,3 +269,38 @@ fn the_flow_shader_compiles() {
     let error = pollster::block_on(guard.pop());
     assert!(error.is_none(), "flow.wgsl failed to compile: {error:?}");
 }
+
+#[test]
+fn the_wallpaper_texture_is_refracted_when_the_item_asks_for_it() {
+    // Spike H: an item with u.k.x > 0.5 samples the live wallpaper instead of
+    // the captured desktop.
+    let mut glass = match GlassRenderer::new(W, H) {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("no GPU adapter, skipping the glass test: {e}");
+            return;
+        }
+    };
+    glass.set_backdrop(&backdrop());
+    // a flat green wallpaper: unmistakable next to the checker backdrop
+    let mut wallpaper = vec![0u8; (W * H * 4) as usize];
+    for p in wallpaper.chunks_exact_mut(4) {
+        p[0] = 20;
+        p[1] = 220;
+        p[2] = 40;
+        p[3] = 255;
+    }
+    glass.set_wallpaper(&wallpaper, W, H);
+
+    let mut params =
+        GlassParams::rounded_rect([W as f32, H as f32], [200.0, 150.0], [200.0, 120.0]);
+    params.k[0] = 1.0; // sample the wallpaper texture
+
+    let frame = glass.render(&params);
+    let mid = at(&frame, 200, 150);
+    assert!(mid[3] > 200, "the glass centre is not opaque: {mid:?}");
+    assert!(
+        mid[1] > mid[0] + 40 && mid[1] > mid[2] + 40,
+        "the centre is not the green wallpaper: {mid:?}"
+    );
+}

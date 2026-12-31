@@ -180,6 +180,10 @@ pub struct GlassRenderer {
     /// The text SDF texture (shape 2): x = distance, y = smoothed distance.
     sdf: wgpu::Texture,
     sdf_view: wgpu::TextureView,
+    /// The live wallpaper texture (Spike H): sampled instead of the backdrop
+    /// when an item sets `u.k.x > 0.5`.
+    wallpaper: wgpu::Texture,
+    wallpaper_view: wgpu::TextureView,
     target: wgpu::Texture,
     target_view: wgpu::TextureView,
     readback: wgpu::Buffer,
@@ -264,6 +268,24 @@ impl GlassRenderer {
         });
         let sdf_view = sdf.create_view(&wgpu::TextureViewDescriptor::default());
 
+        // the wallpaper texture, 1x1 until set_wallpaper is called (Spike H)
+        let wallpaper = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("wallpaper"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let wallpaper_view = wallpaper.create_view(&wgpu::TextureViewDescriptor::default());
+
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("glass sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -315,6 +337,16 @@ impl GlassRenderer {
                         },
                         count: None,
                     },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 4,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
                 ],
             });
 
@@ -337,6 +369,10 @@ impl GlassRenderer {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(&sdf_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&wallpaper_view),
                 },
             ],
         });
@@ -388,6 +424,8 @@ impl GlassRenderer {
             backdrop_view,
             sdf,
             sdf_view,
+            wallpaper,
+            wallpaper_view,
             target,
             target_view,
             readback,
@@ -450,6 +488,77 @@ impl GlassRenderer {
                 depth_or_array_layers: 1,
             },
         );
+    }
+
+    /// Upload the live wallpaper (Spike H): `width` x `height` RGBA8. Items
+    /// with `u.k.x > 0.5` refract this texture instead of the captured
+    /// desktop — no capture involved.
+    pub fn set_wallpaper(&mut self, rgba: &[u8], width: u32, height: u32) {
+        assert_eq!(rgba.len(), (width * height * 4) as usize);
+        assert!(width > 0 && height > 0);
+        self.wallpaper = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("wallpaper"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        self.wallpaper_view = self
+            .wallpaper
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.wallpaper,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("glass bind group"),
+            layout: &self.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.backdrop_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&self.sdf_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&self.wallpaper_view),
+                },
+            ],
+        });
     }
 
     /// Upload the text SDF texture (shape 2, `u.i.x = 2`): `width` x `height`
@@ -515,6 +624,10 @@ impl GlassRenderer {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(&self.sdf_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&self.wallpaper_view),
                 },
             ],
         });

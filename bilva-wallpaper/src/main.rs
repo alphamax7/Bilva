@@ -61,6 +61,42 @@ struct SystemPowerStatus {
     battery_full_life_time: u32,
 }
 
+/// The shared frame the shell reads for Spike H (glass over the live
+/// wallpaper): 16-byte header (width, height, counter, pad) + RGBA pixels.
+const MAP_NAME: &str = "Local\\BilvaWallpaper";
+static MAP_VIEW: AtomicIsize = AtomicIsize::new(0);
+
+fn publish_frame(frame: &[u8]) {
+    unsafe {
+        let mut view = MAP_VIEW.load(Ordering::SeqCst) as *mut c_void;
+        if view.is_null() {
+            let name = wide(MAP_NAME);
+            let size = 16 + frame.len();
+            let map = CreateFileMappingW(-1, ptr::null_mut(), 0x04, 0, size as u32, name.as_ptr());
+            if map == 0 {
+                return;
+            }
+            view = MapViewOfFile(map, 0x001F_0003, 0, 0, size); // FILE_MAP_READ | FILE_MAP_WRITE
+            if view.is_null() {
+                return;
+            }
+            MAP_VIEW.store(view as isize, Ordering::SeqCst);
+        }
+        let hdr = view as *mut u32;
+        *hdr = WIDTH;
+        *hdr.add(1) = HEIGHT;
+        *hdr.add(2) = (*hdr.add(2)).wrapping_add(1);
+        let dst = (view as *mut u8).add(16);
+        for (i, p) in frame.chunks_exact(4).enumerate() {
+            let o = i * 4;
+            *dst.add(o) = p[2];
+            *dst.add(o + 1) = p[1];
+            *dst.add(o + 2) = p[0];
+            *dst.add(o + 3) = 255;
+        }
+    }
+}
+
 /// On battery the wallpaper draws every other tick (the lighter path).
 static BATTERY_TICK: AtomicBool = AtomicBool::new(false);
 static ON_BATTERY: AtomicBool = AtomicBool::new(false);
@@ -213,6 +249,21 @@ extern "system" {
     fn ScreenToClient(hwnd: HWND, point: *mut POINT) -> BOOL;
     fn GetSystemMetrics(index: c_int) -> c_int;
     fn GetSystemPowerStatus(status: *mut SystemPowerStatus) -> i32;
+    fn CreateFileMappingW(
+        file: isize,
+        attrs: *mut c_void,
+        protect: u32,
+        high: u32,
+        low: u32,
+        name: *const u16,
+    ) -> isize;
+    fn MapViewOfFile(
+        mapping: isize,
+        access: u32,
+        off_high: u32,
+        off_low: u32,
+        bytes: usize,
+    ) -> *mut c_void;
     fn SetProcessDPIAware() -> BOOL;
     fn GetMessageW(msg: *mut MSG, hwnd: HWND, min: UINT, max: UINT) -> BOOL;
     fn TranslateMessage(msg: *const MSG) -> BOOL;
@@ -467,6 +518,7 @@ fn draw_frame(hwnd: HWND) {
             dst[2] = src[0];
             dst[3] = 255;
         }
+        publish_frame(&host.frame);
         host.render_ms += start.elapsed().as_secs_f64() * 1000.0;
         host.frames += 1;
 

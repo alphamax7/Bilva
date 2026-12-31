@@ -501,6 +501,14 @@ extern "system" {
     fn RegisterHotKey(hwnd: Hwnd, id: i32, modifiers: u32, vk: u32) -> i32;
     fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> i32;
     fn PostQuitMessage(exit_code: i32);
+    fn OpenFileMappingW(access: u32, inherit: i32, name: *const u16) -> isize;
+    fn MapViewOfFile(
+        mapping: isize,
+        access: u32,
+        off_high: u32,
+        off_low: u32,
+        bytes: usize,
+    ) -> *mut c_void;
     fn SHQueryUserNotificationState(state: *mut u32) -> i32;
     fn OpenClipboard(hwnd: Hwnd) -> i32;
     fn EmptyClipboard() -> i32;
@@ -1047,6 +1055,58 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
 
 /// A click on the notification card dismisses the newest note.
 static NOTIFY_CLICKED: AtomicBool = AtomicBool::new(false);
+
+/// Spike H: the live wallpaper frame shared by the wallpaper host
+/// (`Local\BilvaWallpaper`: 16-byte header + RGBA pixels).
+const WALLPAPER_MAP: &str = "Local\\BilvaWallpaper";
+static WALLPAPER_VIEW: AtomicIsize = AtomicIsize::new(0);
+static WALLPAPER_COUNTER: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
+
+/// Open the shared wallpaper frame; returns the view or null when the host is
+/// not running.
+fn open_wallpaper() -> *mut u8 {
+    let existing = WALLPAPER_VIEW.load(Ordering::SeqCst);
+    if existing != 0 {
+        return existing as *mut u8;
+    }
+    unsafe {
+        let name = wide(WALLPAPER_MAP);
+        let map = OpenFileMappingW(0x0004, 0, name.as_ptr()); // FILE_MAP_READ
+        if map == 0 {
+            return null_mut();
+        }
+        let view = MapViewOfFile(map, 0x0004, 0, 0, 0);
+        if view.is_null() {
+            return null_mut();
+        }
+        WALLPAPER_VIEW.store(view as isize, Ordering::SeqCst);
+        view as *mut u8
+    }
+}
+
+/// Read the shared frame if the host has drawn a new one: (rgba, w, h).
+fn read_wallpaper() -> Option<(Vec<u8>, u32, u32)> {
+    let view = open_wallpaper();
+    if view.is_null() {
+        return None;
+    }
+    unsafe {
+        let hdr = view as *const u32;
+        let (w, h, counter) = (*hdr, *hdr.add(1), *hdr.add(2));
+        if w == 0 || h == 0 || w > 8192 || h > 8192 {
+            return None;
+        }
+        if counter == WALLPAPER_COUNTER.load(Ordering::SeqCst) {
+            return None;
+        }
+        WALLPAPER_COUNTER.store(counter, Ordering::SeqCst);
+        let src = view.add(16);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        std::ptr::copy_nonoverlapping(src, rgba.as_mut_ptr(), rgba.len());
+        Some((rgba, w, h))
+    }
+}
 
 /// The directory the file panel shows (the process cwd is never changed).
 /// Set by the pause rule (full-screen app, lock screen).
@@ -2034,6 +2094,16 @@ fn main() {
         // the dock magnifies around the pointer
         let mut pointer = Point { x: 0, y: 0 };
         unsafe { GetCursorPos(&mut pointer) };
+        // Spike H: the live wallpaper from the host, and the dock refracts it
+        let mut wallpaper_ready = false;
+        if std::time::Instant::now() >= next_poll {
+            if let Some((rgba, w, h)) = read_wallpaper() {
+                glass.set_wallpaper(&rgba, w, h);
+                wallpaper_ready = true;
+                println!("[shell] live wallpaper {w}x{h} (Spike H)");
+            }
+        }
+
         // the start menu rows follow the panel's visibility
         let start_open = START_OPEN.load(Ordering::SeqCst);
         if start_open != start_rows_shown {
@@ -2299,6 +2369,7 @@ fn main() {
             height as f32,
             &glass_config,
         ));
+        let dock_wallpaper = WALLPAPER_COUNTER.load(Ordering::SeqCst) != 0 || wallpaper_ready;
         frame_items.extend(
             dock_laid
                 .iter()
@@ -2312,6 +2383,9 @@ fn main() {
                         [size, size],
                     );
                     p.i[0] = 1.0; // a pill
+                    if dock_wallpaper {
+                        p.k[0] = 1.0; // refract the live wallpaper, not the capture
+                    }
                     p
                 }),
         );

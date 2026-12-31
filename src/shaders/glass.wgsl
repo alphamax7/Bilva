@@ -35,9 +35,20 @@ struct Params {
 @group(0) @binding(2) var gLinear: sampler;
 // text only (shape 2): x = distance, y = smoothed distance, in units of SDF_RANGE
 @group(0) @binding(3) var gSdf: texture_2d<f32>;
+// the live wallpaper (Spike H): used instead of gDesktop when u.k.x > 0.5
+@group(0) @binding(4) var gWallpaper: texture_2d<f32>;
 
 /// Distance in SDF px that a stored value of 1.0 stands for (glass.hlsl).
 const SDF_RANGE: f32 = 512.0;
+
+/// The texture the glass refracts: the captured desktop, or the live
+/// wallpaper when the item asks for it (u.k.x > 0.5, Spike H).
+fn sample_src(uv: vec2<f32>, lod: f32) -> vec3<f32> {
+    if (u.k.x > 0.5) {
+        return textureSampleLevel(gWallpaper, gLinear, uv, lod).rgb;
+    }
+    return textureSampleLevel(gDesktop, gLinear, uv, lod).rgb;
+}
 
 fn sat(x: f32) -> f32 {
     return clamp(x, 0.0, 1.0);
@@ -264,7 +275,7 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                         let ang = f32(k) * 2.39996323;
                         let off = vec2<f32>(cos(ang), sin(ang))
                             * sqrt((f32(k) + 0.5) / 8.0) * rad;
-                        acc += textureSampleLevel(gDesktop, gLinear, clamp(uv_g + off, lo, hi), lod + 0.5).rgb;
+                        acc += sample_src(clamp(uv_g + off, lo, hi), lod + 0.5);
                     }
                     refracted = acc / 8.0;
                 } else if (dot(split, split) < 0.0225) {
@@ -274,7 +285,7 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                         let ang = f32(k) * 2.39996323;
                         let off = vec2<f32>(cos(ang), sin(ang))
                             * sqrt((f32(k) + 0.5) / 20.0) * rad;
-                        acc += textureSampleLevel(gDesktop, gLinear, clamp(uv_g + off, lo, hi), lod).rgb;
+                        acc += sample_src(clamp(uv_g + off, lo, hi), lod);
                     }
                     refracted = acc / 20.0;
                 } else {
@@ -283,24 +294,24 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                         let ang = f32(k) * 2.39996323;
                         let b = vec2<f32>(cos(ang), sin(ang))
                             * sqrt((f32(k) + 0.5) / 20.0) * rad;
-                        acc.r += textureSampleLevel(gDesktop, gLinear, clamp(uv_r + b, lo, hi), lod).r;
-                        acc.g += textureSampleLevel(gDesktop, gLinear, clamp(uv_g + b, lo, hi), lod).g;
-                        acc.b += textureSampleLevel(gDesktop, gLinear, clamp(uv_b + b, lo, hi), lod).b;
+                        acc.r += sample_src(clamp(uv_r + b, lo, hi), lod).r;
+                        acc.g += sample_src(clamp(uv_g + b, lo, hi), lod).g;
+                        acc.b += sample_src(clamp(uv_b + b, lo, hi), lod).b;
                     }
                     refracted = acc / 20.0;
                 }
             } else {
                 refracted = vec3<f32>(
-                    textureSampleLevel(gDesktop, gLinear, uv_r, 0.0).r,
-                    textureSampleLevel(gDesktop, gLinear, uv_g, 0.0).g,
-                    textureSampleLevel(gDesktop, gLinear, uv_b, 0.0).b,
+                    sample_src(uv_r, 0.0).r,
+                    sample_src(uv_g, 0.0).g,
+                    sample_src(uv_b, 0.0).b,
                 );
             }
         } else {
             refracted = vec3<f32>(
-                textureSampleLevel(gDesktop, gLinear, uv_r, 0.0).r,
-                textureSampleLevel(gDesktop, gLinear, uv_g, 0.0).g,
-                textureSampleLevel(gDesktop, gLinear, uv_b, 0.0).b,
+                sample_src(uv_r, 0.0).r,
+                sample_src(uv_g, 0.0).g,
+                sample_src(uv_b, 0.0).b,
             );
         }
 
