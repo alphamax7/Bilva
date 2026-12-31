@@ -94,6 +94,8 @@ extern "system" {
     ) -> i32;
     fn DestroyWindow(hwnd: Hwnd) -> i32;
     fn GetSystemMetrics(index: i32) -> i32;
+    fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
+    fn SetThreadDpiAwarenessContext(ctx: isize) -> isize;
     fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
     fn TranslateMessage(msg: *const Msg) -> i32;
     fn DispatchMessageW(msg: *const Msg) -> isize;
@@ -108,6 +110,12 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
 }
 
 fn main() {
+    // per-monitor DPI awareness v2: without it GetSystemMetrics reports the
+    // virtualised size (1920x1080 at 125% came back as 1536x864)
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(-4isize);
+        let _ = SetThreadDpiAwarenessContext(-4isize);
+    }
     let width = unsafe { GetSystemMetrics(0) }.max(1) as u32;
     let height = unsafe { GetSystemMetrics(1) }.max(1) as u32;
 
