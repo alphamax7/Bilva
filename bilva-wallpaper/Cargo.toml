@@ -1,0 +1,19 @@
+[package]
+name = "bilva-wallpaper"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Bilva's wallpaper layer: the ascii_wave 7-pass shoreline pipeline as a library"
+
+[dependencies]
+ab_glyph = "0.2"
+bytemuck = { version = "1.16", features = ["derive"] }
+pollster = "0.4"
+wgpu = "0.19"
+bilva = { path = ".." }
+
+[build-dependencies]
+bilva = { path = ".." }
+
+# Its own workspace root, like spike-b and temp.
+[workspace]

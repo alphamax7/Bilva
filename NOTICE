@@ -18,12 +18,16 @@ LICENSE file)
 
   The frame geometry in src/geometry.rs (1920x1080, 8x12 cells, 240x90, 14 s
   period) and the desktop window sequence described in PROBLEMS.md come from
-  this project.
+  this project. The whole wallpaper crate, bilva-wallpaper/ (the seven WGSL
+  passes, the glyph atlas, the renderer), is ascii_wave's code: the shaders are
+  unchanged except the prelude, whose geometry constants now come from
+  bilva::geometry.
 
 --------------------------------------------------------------------------
 DejaVuSansMono — https://dejavu-fonts.github.io/
-Licence: Bitstream Vera / DejaVu font licence (see assets/DejaVu-LICENSE.txt
-when the font is added)
+Licence: Bitstream Vera / DejaVu font licence (see
+bilva-wallpaper/assets/DejaVu-LICENSE.txt; the font is
+bilva-wallpaper/assets/DejaVuSansMono.ttf)
 
 --------------------------------------------------------------------------
 No code was taken from Rainmeter, Lively Wallpaper, TranslucentTB or
