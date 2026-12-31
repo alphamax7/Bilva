@@ -48,6 +48,9 @@ const VK_DOWN: u32 = 0x28;
 const SWP_NOZORDER: u32 = 0x0004;
 const MOD_CONTROL: u32 = 0x0002;
 const VK_S: u32 = 0x53;
+const VK_P: u32 = 0x50;
+const VK_SNAPSHOT: u32 = 0x2C;
+const MOD_SHIFT: u32 = 0x0004;
 
 /// Ctrl+Alt+S asks for a screenshot of the last captured desktop.
 static SCREENSHOT_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -842,14 +845,27 @@ fn main() {
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
+    // the screenshot hotkey: Ctrl+Alt+S is often taken by another program,
+    // so try a few combinations and use the first one that registers
+    let shot_candidates = [
+        (MOD_CONTROL | MOD_ALT, VK_S, "Ctrl+Alt+S"),
+        (MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_S, "Ctrl+Alt+Shift+S"),
+        (MOD_CONTROL | MOD_ALT, VK_P, "Ctrl+Alt+P"),
+        (MOD_CONTROL | MOD_ALT, VK_SNAPSHOT, "Ctrl+Alt+PrintScreen"),
+    ];
+    let mut shot_name = None;
+    for (mods, vk, name) in shot_candidates {
+        if unsafe { RegisterHotKey(hwnd, HOTKEY_SHOT, mods | MOD_NOREPEAT, vk) } != 0 {
+            shot_name = Some(name);
+            break;
+        }
+    }
+    match shot_name {
+        Some(name) => println!("[shell] screenshot hotkey {name}: registered"),
+        None => println!("[shell] screenshot hotkey: none available"),
+    }
+
     // Alt+Space opens the quick search panel
-    let shot_hotkey = unsafe {
-        RegisterHotKey(hwnd, HOTKEY_SHOT, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_S)
-    };
-    println!(
-        "[shell] screenshot hotkey Ctrl+Alt+S: {}",
-        if shot_hotkey != 0 { "registered" } else { "not available" }
-    );
     let tile_keys = [
         (HOTKEY_TILE_LEFT, VK_LEFT, "Ctrl+Alt+Left"),
         (HOTKEY_TILE_RIGHT, VK_RIGHT, "Ctrl+Alt+Right"),
