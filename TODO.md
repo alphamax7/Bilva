@@ -95,7 +95,7 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [ ] Escape hatch: `Ctrl+Alt+Shift+Q` to quit, a watchdog that restores the taskbar, a `restore-taskbar` fallback.
 - [ ] Crash-safe: no leftover layered window, no orphan process.
 - [ ] Distribution (PROBLEMS.md §15): zip with the exe, SHA-256 on the release page, code signing decided, Smart App Control noted in the README.
-- [ ] Browser demo of the glass shader (reuse `tools/build_web.py`: glslangValidator → spirv-cross → WebGL2, with the `gl_FragCoord` y-flip). **Done when** the site runs the real shader.
+- [ ] Browser demo of the glass shader (reuse `tools/build_web.py`: glslangValidator → spirv-cross → WebGL2, with the `gl_FragCoord` y-flip). **Written 2026-12-31:** `temp/demo/index.html` — one self-contained page, WebGL2, the same maths in GLSL ES 3.00 (squircle SDF, lens refraction, chromatic split, mip blur with Vogel taps), six sliders and a draggable glass rect; the JS parses, the page has not been run (headless chromium crashes in the sandbox). **Done when** the site runs the real shader.
 - [ ] README with a GIF of the glass over the wallpaper.
 - [x] A compatibility matrix by Windows build (the slotting and layering are undocumented and will break). — `COMPATIBILITY.md` written 2026-12-31.
 
