@@ -1,0 +1,16 @@
+[package]
+name = "bilva"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.63"
+description = "A Windows desktop shell made of glass, over a wallpaper that is alive"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "bilva"
+path = "src/lib.rs"
+
+[profile.release]
+opt-level = 3
+lto = "thin"

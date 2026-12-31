@@ -14,7 +14,8 @@ entry whose solution steps it follows. Nothing here has been started.
 - [ ] Pick the Windows target: 11 24H2+ only, or Windows 10 2004+ too. **Done when** `Cargo.toml` and the manifest agree.
 - [ ] Pick the GPU stack: wgpu-only (port the glass shader to WGSL) vs wgpu + a D3D11 island for the glass. **Done when** the choice and its reason are in the README.
 - [ ] Pick the wallpaper presentation path: `StretchDIBits` readback (proven) or DirectComposition (the plan). **Done when** Spike B answers it.
-- [ ] Fix the crate skeleton: `Cargo.toml` (name `bilva`, edition 2021), `src/main.rs` or `src/lib.rs`, `rustfmt.toml`, `cargo clippy` clean. **Done when** `cargo build` works from a clean clone.
+- [x] Crate skeleton: `Cargo.toml` (name `bilva`, edition 2021), `src/lib.rs`, and the first tests — `src/glass.rs` (the shader maths), `src/slot.rs` (the desktop decision), `tests/spec.rs`. **Done when** `cargo test` passes: 23 tests.
+- [ ] `rustfmt.toml` and `cargo clippy -- -D warnings` clean. **Done when** both run without a warning.
 - [ ] Fill the licence: replace `Copyright [yyyy] [name of copyright owner]` in `LICENSE` with the real year and name; create the `NOTICE` file (PROBLEMS.md §14). **Done when** the appendix has no placeholder and `NOTICE` names BubuOS and ascii_wave.
 - [ ] Write a real README: what it is, a screenshot or GIF, build and run, known limits. **Done when** someone can build it without asking a question.
 

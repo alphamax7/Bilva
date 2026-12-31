@@ -55,6 +55,7 @@ Bilva is a combination of three studied sources, credited in
 | [`TODO.md`](TODO.md) | the phased plan: decide → spikes → wallpaper core → glass core → shell features → ship |
 | [`FINDINGS/`](FINDINGS/README.md) | one file per tool from the Themia list: what its repo and issues say is worth using |
 | [`PROBLEMS.md`](PROBLEMS.md) | the 15 problems Bilva will hit, each with ordered solution steps and its sources |
+| `src/`, `tests/` | the first code: the glass shader's maths and the desktop-slot decision, with tests |
 | `LICENSE` | Apache-2.0 |
 
 There is no code yet. Phase 0 of [`TODO.md`](TODO.md) is the decisions (target
@@ -64,8 +65,15 @@ spikes that settle them — the first is the Windows 11 24H2 desktop slot
 
 ## Building
 
-Nothing to build yet. The planned toolchain is Rust with `wgpu` on Windows
-10/11; `cargo build --release` once Phase 0 lands.
+The crate is a library of pure logic for now — no window, no GPU, no
+Windows-only code:
+
+```sh
+cargo test     # 23 tests: the glass maths and the desktop-slot decision
+```
+
+The planned toolchain is Rust with `wgpu` on Windows 10/11; the first Windows
+spike is Phase 1 of [`TODO.md`](TODO.md).
 
 ## Licence
 
