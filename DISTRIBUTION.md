@@ -54,6 +54,7 @@ off (it cannot be turned back on without a reset) or run from source with
 
 ## 6. Before publishing
 
+- [ ] Run `scripts/release.ps1` from the repository root: it builds `bilva-wallpaper.exe` and `bilva-shell.exe` in release mode, copies them with README/LICENSE/NOTICE/bilva.toml.example into `dist/`, zips it to `bilva-release.zip` and prints the SHA-256 to publish.
 - [ ] `cargo test` green on the release commit (root: 213 pure-logic tests; `bilva-glass`: 5 render tests).
 - [ ] `cargo test --test windows -- --test-threads=1` green on Windows 11.
 - [ ] `cargo run --release --bin bilva-wallpaper` shows the wallpaper behind
