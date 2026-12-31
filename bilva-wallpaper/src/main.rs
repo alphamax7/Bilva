@@ -85,7 +85,9 @@ fn publish_frame(frame: &[u8]) {
         let hdr = view as *mut u32;
         *hdr = WIDTH;
         *hdr.add(1) = HEIGHT;
-        *hdr.add(2) = (*hdr.add(2)).wrapping_add(1);
+        // sequence: odd while the frame is being written, even when complete
+        let seq = (*hdr.add(2) | 1).wrapping_add(2);
+        *hdr.add(2) = seq;
         let dst = (view as *mut u8).add(16);
         for (i, p) in frame.chunks_exact(4).enumerate() {
             let o = i * 4;
@@ -94,6 +96,8 @@ fn publish_frame(frame: &[u8]) {
             *dst.add(o + 2) = p[0];
             *dst.add(o + 3) = 255;
         }
+        std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
+        *hdr.add(2) = seq + 1; // even: the frame is complete
     }
 }
 

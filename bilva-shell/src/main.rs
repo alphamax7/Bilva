@@ -1134,17 +1134,23 @@ fn read_wallpaper() -> Option<(Vec<u8>, u32, u32)> {
     }
     unsafe {
         let hdr = view as *const u32;
-        let (w, h, counter) = (*hdr, *hdr.add(1), *hdr.add(2));
+        let (w, h) = (*hdr, *hdr.add(1));
         if w == 0 || h == 0 || w > 8192 || h > 8192 {
             return None;
         }
-        if counter == WALLPAPER_COUNTER.load(Ordering::SeqCst) {
+        // sequence counter: odd means the host is mid-write — skip that frame
+        let seq = *hdr.add(2);
+        if seq % 2 == 1 || seq == WALLPAPER_COUNTER.load(Ordering::SeqCst) {
             return None;
         }
-        WALLPAPER_COUNTER.store(counter, Ordering::SeqCst);
         let src = view.add(16);
         let mut rgba = vec![0u8; (w * h * 4) as usize];
         std::ptr::copy_nonoverlapping(src, rgba.as_mut_ptr(), rgba.len());
+        std::sync::atomic::fence(Ordering::SeqCst);
+        if *hdr.add(2) != seq {
+            return None; // torn: the host wrote while we copied
+        }
+        WALLPAPER_COUNTER.store(seq, Ordering::SeqCst);
         Some((rgba, w, h))
     }
 }
@@ -1811,6 +1817,14 @@ fn main() {
     let mut quit = false;
     // the dock element positions of the last frame (moved only on change)
     let mut last_dock_geom: Vec<(i32, i32, i32)> = Vec::new();
+    // the file panel's cached listing: (dir, sort key, when read, entries)
+    type DirCache = Option<(
+        std::path::PathBuf,
+        usize,
+        std::time::Instant,
+        Vec<bilva::filemanager::Entry>,
+    )>;
+    let mut dir_cache: DirCache = None;
     // the file panel starts in the directory the shell was started from
     let file_dir: std::path::PathBuf = std::env::current_dir().unwrap_or_default();
     if let Ok(mut d) = FILE_DIR.lock() {
@@ -2448,7 +2462,24 @@ fn main() {
         if FILES_OPEN.load(Ordering::SeqCst) {
             // the file panel: the current directory, one row per entry
             let cur_dir = FILE_DIR.lock().map(|d| d.clone()).unwrap_or_default();
-            let entries = dir_entries(&cur_dir);
+            // the listing is cached: re-read when the folder or the sort
+            // column changes, or every 2 s (review 2 optimisation)
+            let sort_key = FILE_SORT.load(Ordering::SeqCst);
+            let stale = match &dir_cache {
+                Some((d, k, t, _)) => {
+                    *d != cur_dir || *k != sort_key || t.elapsed() >= Duration::from_secs(2)
+                }
+                None => true,
+            };
+            if stale {
+                dir_cache = Some((
+                    cur_dir.clone(),
+                    sort_key,
+                    std::time::Instant::now(),
+                    dir_entries(&cur_dir),
+                ));
+            }
+            let entries = &dir_cache.as_ref().map(|c| &c.3).cloned().unwrap_or_default();
             let n = entries.len().min(10);
             let card_rect = [width as i32 - 444, 120, 420, 40 + 44 * n as i32];
             let card = GlassParams::from_config(
