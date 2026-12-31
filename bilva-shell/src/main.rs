@@ -61,6 +61,76 @@ const VK_W: u32 = 0x57;
 /// Ctrl+Alt+B: go up one directory in the file panel.
 const HOTKEY_DIR_UP: i32 = 14;
 const VK_B: u32 = 0x42;
+/// Ctrl+Alt+A: drag out an area to screenshot.
+const HOTKEY_SHOT_AREA: i32 = 15;
+const VK_A: u32 = 0x41;
+const WM_MOUSEMOVE: u32 = 0x0200;
+const WM_LBUTTONUP: u32 = 0x0202;
+const WM_CAPTURECHANGED: u32 = 0x0215;
+
+/// The area-selection drag: where it started, the rectangle so far, and the
+/// rectangle to save when the button is released.
+static SELECT_START: std::sync::Mutex<Option<[i32; 2]>> = std::sync::Mutex::new(None);
+static SELECT_RECT: std::sync::Mutex<Option<[i32; 4]>> = std::sync::Mutex::new(None);
+static SELECT_DONE: AtomicBool = AtomicBool::new(false);
+static SELECTOR_HWND: AtomicIsize = AtomicIsize::new(0);
+
+fn mouse_xy(lparam: isize) -> [i32; 2] {
+    [
+        (lparam & 0xFFFF) as u16 as i16 as i32,
+        ((lparam >> 16) & 0xFFFF) as u16 as i16 as i32,
+    ]
+}
+
+unsafe extern "system" fn selector_wndproc(
+    hwnd: Hwnd,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if msg == WM_LBUTTONDOWN {
+        if let Ok(mut st) = SELECT_START.lock() {
+            *st = Some(mouse_xy(lparam));
+        }
+        SetCapture(hwnd);
+        return 0;
+    }
+    if msg == WM_MOUSEMOVE {
+        if let Ok(st) = SELECT_START.lock() {
+            if let Some(a) = *st {
+                let b = mouse_xy(lparam);
+                let screen = [GetSystemMetrics(0), GetSystemMetrics(1)];
+                if let Ok(mut r) = SELECT_RECT.lock() {
+                    *r = bilva::screenshots::drag_rect(a, b, screen);
+                }
+            }
+        }
+        return 0;
+    }
+    if msg == WM_LBUTTONUP {
+        if let Ok(mut st) = SELECT_START.lock() {
+            if let Some(a) = *st {
+                let b = mouse_xy(lparam);
+                let screen = [GetSystemMetrics(0), GetSystemMetrics(1)];
+                if let Ok(mut r) = SELECT_RECT.lock() {
+                    *r = bilva::screenshots::drag_rect(a, b, screen);
+                }
+                SELECT_DONE.store(true, Ordering::SeqCst);
+            }
+            *st = None;
+        }
+        ReleaseCapture();
+        ShowWindow(hwnd, SW_HIDE);
+        return 0;
+    }
+    if msg == WM_CAPTURECHANGED {
+        if let Ok(mut st) = SELECT_START.lock() {
+            *st = None;
+        }
+        return 0;
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
 
 /// Ctrl+Alt+O toggles the window overview.
 const HOTKEY_OVERVIEW: i32 = 4;
@@ -176,6 +246,8 @@ extern "system" {
     fn DwmSetWindowAttribute(hwnd: Hwnd, attr: u32, value: *const c_void, size: u32) -> i32;
     fn DwmGetWindowAttribute(hwnd: Hwnd, attr: u32, value: *mut c_void, size: u32) -> i32;
     fn GetWindowRgn(hwnd: Hwnd, rgn: *mut c_void) -> i32;
+    fn SetCapture(hwnd: Hwnd) -> Hwnd;
+    fn ReleaseCapture() -> i32;
 }
 
 /// The apps the dock and the start menu launch.
@@ -754,6 +826,19 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         println!("[shell] overview {}", if open { "open" } else { "closed" });
         return 0;
     }
+    if msg == WM_HOTKEY && wparam == HOTKEY_SHOT_AREA as usize {
+        let sel = SELECTOR_HWND.load(Ordering::SeqCst) as Hwnd;
+        if !sel.is_null() {
+            if let Ok(mut r) = SELECT_RECT.lock() {
+                *r = None;
+            }
+            SELECT_DONE.store(false, Ordering::SeqCst);
+            ShowWindow(sel, SW_SHOWNOACTIVATE);
+            SetForegroundWindow(sel);
+            println!("[shell] area screenshot: drag a rectangle");
+        }
+        return 0;
+    }
     if msg == WM_HOTKEY && wparam == HOTKEY_DIR_UP as usize {
         // the panel has its own directory: the process cwd is left alone
         if let Ok(mut d) = FILE_DIR.lock() {
@@ -1309,6 +1394,13 @@ fn main() {
 
     // the screenshot hotkey: Ctrl+Alt+S is often taken by another program,
     // so try a few combinations and use the first one that registers
+    let shot_area = unsafe {
+        RegisterHotKey(hwnd, HOTKEY_SHOT_AREA, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_A)
+    };
+    println!(
+        "[shell] area screenshot hotkey Ctrl+Alt+A: {}",
+        if shot_area != 0 { "registered" } else { "not available" }
+    );
     let dir_up = unsafe {
         RegisterHotKey(hwnd, HOTKEY_DIR_UP, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_B)
     };
@@ -1481,6 +1573,22 @@ fn main() {
         start_elements.iter().filter(|h| !h.is_null()).count()
     );
 
+    // the area selector: a full-screen element window shown only while dragging
+    let selector = create_element_with(
+        "BilvaSelect",
+        "Bilva Select",
+        selector_wndproc,
+        0,
+        0,
+        width as i32,
+        height as i32,
+    );
+    SELECTOR_HWND.store(selector as isize, Ordering::SeqCst);
+    if !selector.is_null() {
+        unsafe { ShowWindow(selector, SW_HIDE) };
+        println!("[shell] area selector window {selector:p}");
+    }
+
     println!("[shell] drawing; Ctrl+C to stop");
 
     loop {
@@ -1589,6 +1697,35 @@ fn main() {
                 }
             } else {
                 println!("[shell] screenshot: no backdrop yet");
+            }
+        }
+
+        // the area drag finished: save that rectangle
+        if SELECT_DONE.swap(false, Ordering::SeqCst) {
+            let rect = SELECT_RECT.lock().ok().and_then(|r| *r);
+            if let Some(r) = rect {
+                match crop_rgba(&backdrop, width, height, r) {
+                    Some(crop) => {
+                        let cw = r[2].max(1) as u32;
+                        let ch = r[3].max(1) as u32;
+                        match write_ppm("screenshot-area.ppm", &crop, cw, ch) {
+                            Ok(()) => {
+                                let clip = copy_to_clipboard(&crop, cw, ch);
+                                println!(
+                                    "[shell] screenshot-area.ppm written ({cw}x{ch}), clipboard: {}",
+                                    if clip { "yes" } else { "no" }
+                                );
+                                thumb_until =
+                                    Some(std::time::Instant::now() + Duration::from_secs(4));
+                            }
+                            Err(e) => println!("[shell] area screenshot failed: {e}"),
+                        }
+                    }
+                    None => println!("[shell] area screenshot: empty rectangle"),
+                }
+            }
+            if let Ok(mut r) = SELECT_RECT.lock() {
+                *r = None;
             }
         }
 
@@ -1794,6 +1931,23 @@ fn main() {
                 [width as f32, height as f32],
             ));
         }
+        // the area being dragged: a glass outline over the selection
+        if let Ok(sel) = SELECT_RECT.lock() {
+            if let Some(r) = *sel {
+                let mut card = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [
+                        r[0] as f32 + r[2] as f32 / 2.0,
+                        r[1] as f32 + r[3] as f32 / 2.0,
+                    ],
+                    [r[2] as f32, r[3] as f32],
+                );
+                card.e[1] = 6.0;
+                frame_items.push(card);
+            }
+        }
+
         // the floating thumbnail for 4 s after a screenshot
         if let Some(until) = thumb_until {
             if std::time::Instant::now() < until {
@@ -1917,7 +2071,7 @@ fn main() {
             ));
         }
         if OVERVIEW_OPEN.load(Ordering::SeqCst) {
-            let mut own: Vec<Hwnd> = vec![hwnd, element, notify_el, search_input];
+            let mut own: Vec<Hwnd> = vec![hwnd, element, notify_el, search_input, selector];
             own.extend(dock_elements.iter().copied());
             own.extend(start_elements.iter().copied());
             let previews = visible_windows(&own);
