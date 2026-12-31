@@ -176,6 +176,10 @@ Bilva = **one Rust binary that is both the wallpaper renderer and the glass shel
 
 ### What not to take
 
+- **No web runtime in the engine.** The engine is native (Rust + wgpu on
+  Win32); no WebView2, no HTML, no JavaScript. Lively's WebView2 host is also
+  where its worst issues came from (1,073 leftover temp profiles, 10.3 GiB).
+
 - Any code from Rainmeter, Lively, TranslucentTB, ModernFlyouts (GPL) and Themia, Nimi Places, 8GadgetPack (proprietary).
 - BubuOS's app code — it is not published. Only the MIT shader, the web example, the translator script and the site.
 - Apple's design-kit values are the author's own measurements of macOS visuals (`uK` presets); copying them is a design choice, not a licence question, but they should not be presented as Apple assets.

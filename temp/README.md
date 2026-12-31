@@ -19,7 +19,6 @@ cd temp && cargo test      # 56 tests
 | `src/hot_reload.rs` | the shader hot-reload state machine: a change is validated, a bad one keeps the last good shader (PROBLEMS.md §13) | Phase 3 — "Shader hot-reload" |
 | `src/text.rs` | SDF text: bilinear sample of the (distance, smoothed distance) texture, `SDF_RANGE` scaling, the 1-px edge | Phase 3 — "Text layer" |
 | `src/monitors.rs` | multi-monitor bookkeeping: which monitor a window sits on, restore by device name | Phase 2 — "Multi-monitor" |
-| `demo/index.html` | **browser demo** — one self-contained WebGL2 page: the glass maths in GLSL ES 3.00, six sliders, a draggable glass rect over a painted backdrop | Phase 5 — "Browser demo" |
 | `shaders/flow.wgsl` | **Spike G** — `FlowSd` / `FlowOwn`: the log-sum-exp smooth union over ≤ 12 neighbours, the blend weight, ownership, blended opacity | Spike G |
 
 ## How to merge
