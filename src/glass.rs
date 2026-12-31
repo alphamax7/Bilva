@@ -57,6 +57,8 @@ pub fn refraction_offset(d_edge: f32, edge_thickness: f32, refraction_strength: 
 /// result is the union, rounded at the joints, and always at most the plain
 /// `min`.
 pub fn flow_sd(d0: f32, others: &[f32], k: f32) -> f32 {
+    // FlowSd clamps the blend radius: a zero k would divide by zero (NaN).
+    let k = k.max(0.05);
     let m = others.iter().copied().fold(d0, f32::min);
     let mut s = ((m - d0) / k).exp();
     for &d in others {
@@ -79,6 +81,7 @@ pub fn flow_opacity(
     k: f32,
 ) -> f32 {
     debug_assert_eq!(others.len(), opacities.len());
+    let k = k.max(0.05);
     let m = others.iter().copied().fold(d0, f32::min);
     let mut w = ((m - d0) / k).exp();
     let mut a = w * own_opacity;
@@ -228,6 +231,15 @@ mod tests {
     #[test]
     fn flow_sd_without_neighbours_is_the_shape() {
         near(flow_sd(-3.0, &[], 1.0), -3.0);
+    }
+
+    #[test]
+    fn a_zero_blend_radius_does_not_produce_nan() {
+        // FlowSd clamps k to 0.05; without the clamp this was 0/0
+        near(flow_sd(-3.0, &[], 0.0), -3.0);
+        assert!(flow_sd(0.0, &[0.0], 0.0).is_finite());
+        assert!(flow_opacity(-3.0, 1.0, &[], &[], 0.0).is_finite());
+        near(flow_opacity(-3.0, 0.5, &[], &[], 0.0), 0.5);
     }
 
     #[test]

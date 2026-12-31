@@ -5,7 +5,7 @@ so it can be tested on any machine. It is a crate of its own (`bilva-temp`,
 path dependency on the main crate) so `cargo test` in the root is unchanged.
 
 ```sh
-cd temp && cargo test      # 56 tests
+cd temp && cargo test      # 58 tests
 ```
 
 | file | what it is | TODO item |

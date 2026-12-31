@@ -22,6 +22,7 @@ pub fn intensity(distance: f32, radius: f32) -> f32 {
 /// The streak behind a moving pointer: the start of the drawn segment and its
 /// length, capped at `max_len` so a fast jump does not smear the screen.
 pub fn streak(from: [f32; 2], to: [f32; 2], max_len: f32) -> ([f32; 2], f32) {
+    let max_len = max_len.max(0.0);
     let dx = to[0] - from[0];
     let dy = to[1] - from[1];
     let len = (dx * dx + dy * dy).sqrt();
@@ -70,6 +71,13 @@ mod tests {
         let (start, len) = streak([0.0, 0.0], [300.0, 0.0], 40.0);
         assert!((len - 40.0).abs() < 1e-6);
         assert!((start[0] - 260.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_negative_cap_is_treated_as_zero() {
+        let (start, len) = streak([0.0, 0.0], [30.0, 0.0], -5.0);
+        assert_eq!(len, 0.0);
+        assert_eq!(start, [30.0, 0.0]);
     }
 
     #[test]

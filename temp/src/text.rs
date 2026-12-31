@@ -15,7 +15,7 @@ pub type Texel = [f32; 2];
 /// Bilinear sample at normalised coordinates (u, v), clamped at the edges.
 /// `texels` is row-major, `width` × `height`.
 pub fn sample(texels: &[Texel], width: usize, height: usize, u: f32, v: f32) -> Texel {
-    if width == 0 || height == 0 || texels.is_empty() {
+    if width == 0 || height == 0 || texels.len() < width * height {
         return [0.0, 0.0];
     }
     // texel centres sit at (i + 0.5) / width
@@ -108,6 +108,12 @@ mod tests {
     #[test]
     fn an_empty_texture_is_zero() {
         assert_eq!(sample(&[], 0, 0, 0.5, 0.5), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_short_texture_is_zero_instead_of_panicking() {
+        // 2x2 declared, only two texels given
+        assert_eq!(sample(&[[1.0, 1.0], [2.0, 2.0]], 2, 2, 0.75, 0.75), [0.0, 0.0]);
     }
 
     #[test]

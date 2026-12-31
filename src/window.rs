@@ -115,6 +115,10 @@ pub fn find_wallpaper_host(tree: &[WindowNode]) -> Option<WallpaperHost> {
         DesktopKind::Classic => {
             let defview = tree.iter().position(|w| w.class == "SHELLDLL_DefView")?;
             let owner = tree[defview].parent?;
+            // a described tree can be wrong: never index past its end
+            if owner >= tree.len() {
+                return None;
+            }
             tree[owner + 1..]
                 .iter()
                 .find(|w| w.class == "WorkerW" && w.parent.is_none())
@@ -126,6 +130,23 @@ pub fn find_wallpaper_host(tree: &[WindowNode]) -> Option<WallpaperHost> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_malformed_tree_returns_none_instead_of_panicking() {
+        let tree = [
+            WindowNode {
+                class: "Progman",
+                parent: None,
+                ex_style: 0,
+            },
+            WindowNode {
+                class: "SHELLDLL_DefView",
+                parent: Some(99),
+                ex_style: 0,
+            },
+        ];
+        assert_eq!(find_wallpaper_host(&tree), None);
+    }
 
     #[test]
     fn the_overlay_is_click_through_and_the_element_is_not() {
