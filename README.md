@@ -144,6 +144,20 @@ with no fullscreen app open.
 The toolchain is Rust with `wgpu` only, on Windows 11 24H2+; the first Windows
 spike is Phase 1 of [`TODO.md`](TODO.md).
 
+## Run the whole app
+
+From the repository root, in PowerShell:
+
+```powershell
+.\scripts\run.ps1
+```
+
+It builds both binaries in release mode if they are missing, starts
+`bilva-wallpaper` (the shoreline behind the desktop icons) and then
+`bilva-shell` (the glass shell over the windows). Ctrl+C stops both.
+`scripts\release.ps1` packs the same two binaries into `bilva-release.zip`
+with the SHA-256 printed.
+
 ## Known limits
 
 - The glass refracts a **captured** desktop, not the live one: the backdrop is
