@@ -51,6 +51,31 @@ struct POINT {
 }
 
 #[repr(C)]
+#[derive(Default)]
+struct SystemPowerStatus {
+    ac_line_status: u8,
+    battery_flag: u8,
+    battery_life_percent: u8,
+    system_status_flag: u8,
+    battery_life_time: u32,
+    battery_full_life_time: u32,
+}
+
+/// On battery the wallpaper draws every other tick (the lighter path).
+static BATTERY_TICK: AtomicBool = AtomicBool::new(false);
+static ON_BATTERY: AtomicBool = AtomicBool::new(false);
+
+fn on_battery() -> bool {
+    let mut st = SystemPowerStatus::default();
+    unsafe {
+        if GetSystemPowerStatus(&mut st) == 0 {
+            return false;
+        }
+    }
+    st.ac_line_status == 0
+}
+
+#[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct MonitorInfo {
     cb_size: u32,
@@ -187,6 +212,7 @@ extern "system" {
     fn GetCursorPos(point: *mut POINT) -> BOOL;
     fn ScreenToClient(hwnd: HWND, point: *mut POINT) -> BOOL;
     fn GetSystemMetrics(index: c_int) -> c_int;
+    fn GetSystemPowerStatus(status: *mut SystemPowerStatus) -> i32;
     fn SetProcessDPIAware() -> BOOL;
     fn GetMessageW(msg: *mut MSG, hwnd: HWND, min: UINT, max: UINT) -> BOOL;
     fn TranslateMessage(msg: *const MSG) -> BOOL;
@@ -662,6 +688,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam:
         }
         WM_TIMER => {
             if wparam == 1 {
+                // on battery: half the frame rate (PROBLEMS.md §11)
+                let battery = on_battery();
+                if battery != ON_BATTERY.swap(battery, Ordering::SeqCst) {
+                    println!(
+                        "[wallpaper] power: {}",
+                        if battery { "battery — every other frame" } else { "ac" }
+                    );
+                }
+                if battery && BATTERY_TICK.fetch_xor(true, Ordering::SeqCst) {
+                    return 0;
+                }
                 draw_frame(hwnd);
             } else {
                 // watchdog: keep the slot if the shell rebuilt its layers,
