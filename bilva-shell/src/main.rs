@@ -290,6 +290,15 @@ extern "system" {
     fn DwmSetWindowAttribute(hwnd: Hwnd, attr: u32, value: *const c_void, size: u32) -> i32;
     fn DwmGetWindowAttribute(hwnd: Hwnd, attr: u32, value: *mut c_void, size: u32) -> i32;
     fn GetWindowRgn(hwnd: Hwnd, rgn: *mut c_void) -> i32;
+    fn GetMenu(hwnd: Hwnd) -> *mut c_void;
+    fn GetMenuItemCount(menu: *mut c_void) -> i32;
+    fn GetMenuStringW(
+        menu: *mut c_void,
+        item: u32,
+        buf: *mut u16,
+        max: i32,
+        flags: u32,
+    ) -> i32;
     fn SetCapture(hwnd: Hwnd) -> Hwnd;
     fn SetWinEventHook(
         event_min: u32,
@@ -359,6 +368,54 @@ fn round_foreground(own: &[Hwnd]) {
 }
 
 /// The clock text for the menu bar: the local time as `HH:MM`
+const MF_BYPOSITION: u32 = 0x0400;
+
+/// The foreground window's menu bar titles (classic Win32 menus, `GetMenu`).
+/// Modern/UWP apps have none — then the bar shows the window title instead.
+fn foreground_menus() -> Vec<String> {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return Vec::new();
+        }
+        let menu = GetMenu(hwnd);
+        if menu.is_null() {
+            return Vec::new();
+        }
+        let n = GetMenuItemCount(menu).max(0);
+        let mut out = Vec::new();
+        for i in 0..n {
+            let mut buf = [0u16; 64];
+            let len = GetMenuStringW(menu, i as u32, buf.as_mut_ptr(), buf.len() as i32, MF_BYPOSITION);
+            if len > 0 {
+                let t = String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())]);
+                let t = t.replace('&', "");
+                if !t.is_empty() {
+                    out.push(t);
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The font size that makes `text` fit the 512-wide SDF texture.
+fn fit_px(text: &str, width: usize, max_px: f32) -> f32 {
+    let chars = text.chars().count().max(1) as f32;
+    // DejaVuSansMono advance is about 0.6 em
+    (width as f32 * 0.95 / (chars * 0.62)).min(max_px).max(18.0)
+}
+
+/// The menu bar text: the active app's menus (or its title) and the clock.
+fn menu_bar_text(title: &str, menus: &[String], clock: &str) -> String {
+    let left = if menus.is_empty() {
+        title.to_string()
+    } else {
+        menus.join(" ")
+    };
+    format!("{left}  {clock}")
+}
+
 /// The foreground window's title (the menu bar shows it next to the clock).
 fn foreground_title() -> String {
     unsafe {
@@ -1413,8 +1470,8 @@ fn main() {
     let mut menu_text = String::new();
     match &font_bytes {
         Some(bytes) => {
-            menu_text = format!("{}  {}", foreground_title(), clock_text);
-            let values = text_sdf(bytes, &menu_text, 96.0, tw, th);
+            menu_text = menu_bar_text(&foreground_title(), &foreground_menus(), &clock_text);
+            let values = text_sdf(bytes, &menu_text, fit_px(&menu_text, tw, 96.0), tw, th);
             if values.len() == tw * th {
                 glass.set_sdf(&values, tw as u32, th as u32);
                 has_text = true;
@@ -1928,10 +1985,10 @@ fn main() {
                 if clock != clock_text {
                     clock_text = clock;
                 }
-                let text = format!("{}  {}", foreground_title(), clock_text);
+                let text = menu_bar_text(&foreground_title(), &foreground_menus(), &clock_text);
                 if text != menu_text {
                     menu_text = text.clone();
-                    let values = text_sdf(bytes, &menu_text, 96.0, tw, th);
+                    let values = text_sdf(bytes, &menu_text, fit_px(&menu_text, tw, 96.0), tw, th);
                     if values.len() == tw * th {
                         glass.set_sdf(&values, tw as u32, th as u32);
                         println!("[shell] menu bar text: {menu_text}");
@@ -2371,6 +2428,21 @@ mod tests {
             assert!((row.a[3] - expect_y).abs() < 0.01);
             assert_eq!(row.i[0], 1.0); // a pill
         }
+    }
+
+    #[test]
+    fn the_menu_bar_shows_menus_when_there_are_any_and_the_title_otherwise() {
+        let menus = vec!["File".to_string(), "Edit".to_string()];
+        assert_eq!(menu_bar_text("Untitled", &menus, "12:30"), "File Edit  12:30");
+        assert_eq!(menu_bar_text("Untitled", &[], "12:30"), "Untitled  12:30");
+    }
+
+    #[test]
+    fn the_font_shrinks_to_fit_a_long_menu_line() {
+        let short = fit_px("12:30", 512, 96.0);
+        let long = fit_px("File Edit View Insert Format Tools Window Help  12:30", 512, 96.0);
+        assert!(short > long, "{short} vs {long}");
+        assert!(long >= 18.0);
     }
 
     #[test]
