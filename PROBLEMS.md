@@ -108,6 +108,12 @@ arrangement has been measured **not** to produce click-through.
 7. Handle `WM_NCHITTEST` only for Bilva's own drag and resize areas.
 8. Test with a real click, not a hit-test call: `WindowFromPoint` reports pass-through even when clicks do not.
 
+**Confirmed on a real desktop** (2026-12-31, `tests/windows.rs`): a synthetic
+click over a layered + transparent overlay — and over the same window with
+`WS_EX_NOREDIRECTIONBITMAP` added — reaches the window below, while a
+`GlassElement` window takes the click. The `WS_EX_TRANSPARENT` bit does the
+work; the `WM_NCHITTEST` route below is what fails on a DComp window.
+
 **Sources.**
 - The measured failure of `WM_NCHITTEST` on a DComp window, with the
   `SetWindowRgn` workaround: https://github.com/helloyork/shittim-logon
