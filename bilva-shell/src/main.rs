@@ -825,6 +825,28 @@ unsafe extern "system" fn search_wndproc(
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
+/// The start menu row element windows and the index clicked.
+static START_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+static START_CLICK: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+
+unsafe extern "system" fn start_row_wndproc(
+    hwnd: Hwnd,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if msg == WM_LBUTTONDOWN {
+        if let Ok(list) = START_HWNDS.lock() {
+            if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
+                START_CLICK.store(i, Ordering::SeqCst);
+            }
+        }
+        return 0;
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
 /// The dock element windows, in dock order, and the index clicked.
 static DOCK_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
 static DOCK_CLICK: std::sync::atomic::AtomicUsize =
@@ -1356,6 +1378,7 @@ fn main() {
     }
 
     let mut thumb_until: Option<std::time::Instant> = None;
+    let mut start_rows_shown = false;
 
     // the search input: a small focusable window that takes the typing
     let search_input = create_element_with(
@@ -1372,6 +1395,36 @@ fn main() {
         unsafe { ShowWindow(search_input, SW_HIDE) };
         println!("[shell] search input window {search_input:p}");
     }
+
+    // the start menu rows: eight element windows, hidden until the menu opens
+    let start_rect = [24, height as i32 - 560, 420, 520];
+    let mut start_elements: Vec<Hwnd> = Vec::new();
+    if let Ok(mut list) = START_HWNDS.lock() {
+        list.clear();
+    }
+    for i in 0..8usize {
+        let cy = start_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+        let h = create_element_with(
+            "BilvaStartRow",
+            "Bilva Start Row",
+            start_row_wndproc,
+            start_rect[0] + 12,
+            (cy - 17.0) as i32,
+            start_rect[2] - 24,
+            34,
+        );
+        if !h.is_null() {
+            unsafe { ShowWindow(h, SW_HIDE) };
+            if let Ok(mut list) = START_HWNDS.lock() {
+                list.push(h as isize);
+            }
+        }
+        start_elements.push(h);
+    }
+    println!(
+        "[shell] start menu: {} row elements",
+        start_elements.iter().filter(|h| !h.is_null()).count()
+    );
 
     println!("[shell] drawing; Ctrl+C to stop");
 
@@ -1533,6 +1586,31 @@ fn main() {
         // the dock magnifies around the pointer
         let mut pointer = Point { x: 0, y: 0 };
         unsafe { GetCursorPos(&mut pointer) };
+        // the start menu rows follow the panel's visibility
+        let start_open = START_OPEN.load(Ordering::SeqCst);
+        if start_open != start_rows_shown {
+            start_rows_shown = start_open;
+            for h in &start_elements {
+                if !h.is_null() {
+                    unsafe {
+                        ShowWindow(
+                            *h,
+                            if start_open { SW_SHOWNOACTIVATE } else { SW_HIDE },
+                        )
+                    };
+                }
+            }
+        }
+        let start_clicked = START_CLICK.swap(usize::MAX, Ordering::SeqCst);
+        if start_clicked != usize::MAX {
+            let (name, exe) = APPS[start_clicked % APPS.len()];
+            let ok = launch(exe);
+            println!(
+                "[shell] start menu: {name} -> {exe} ({})",
+                if ok { "launched" } else { "failed" }
+            );
+        }
+
         // the dock: magnified pills, with the element windows following
         let mut pointer = Point { x: 0, y: 0 };
         unsafe { GetCursorPos(&mut pointer) };
