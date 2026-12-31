@@ -702,7 +702,9 @@ unsafe extern "system" fn element_wndproc(
     lparam: isize,
 ) -> isize {
     if msg == WM_LBUTTONDOWN {
-        println!("[shell] element clicked");
+        let open = !SEARCH_OPEN.load(Ordering::SeqCst);
+        SEARCH_OPEN.store(open, Ordering::SeqCst);
+        println!("[shell] pill clicked — quick search {}", if open { "open" } else { "closed" });
         return 0;
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -1329,6 +1331,34 @@ fn main() {
             );
             field.i[0] = 1.0; // a pill
             frame_items.push(field);
+
+            // results: the dock apps, ranked by bilva::search (empty query =
+            // all of them), drawn as rows under the field
+            let names: Vec<&str> = dock.iter().map(|d| d.name.as_str()).collect();
+            let ranked = bilva::search::rank("", &names);
+            let card_rect = [
+                (width as i32 / 2 - 360),
+                (height as f32 * 0.28) as i32 + 48,
+                720,
+                20 + 44 * ranked.len() as i32,
+            ];
+            let mut results_card = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [
+                    card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
+                    card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
+                ],
+                [card_rect[2] as f32, card_rect[3] as f32],
+            );
+            results_card.e[1] = 20.0;
+            frame_items.push(results_card);
+            frame_items.extend(card_rows(
+                card_rect,
+                ranked.len(),
+                &glass_config,
+                [width as f32, height as f32],
+            ));
         }
         // the floating thumbnail for 4 s after a screenshot
         if let Some(until) = thumb_until {
