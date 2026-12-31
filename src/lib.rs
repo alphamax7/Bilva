@@ -16,6 +16,7 @@
 pub mod capture;
 pub mod config;
 pub mod corners;
+pub mod dock;
 pub mod input;
 pub mod geometry;
 pub mod glass;
@@ -25,6 +26,7 @@ pub mod items;
 pub mod monitors;
 pub mod pause;
 pub mod quality;
+pub mod search;
 pub mod shaders;
 pub mod shapes;
 pub mod slot;
