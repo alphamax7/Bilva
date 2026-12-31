@@ -182,6 +182,40 @@ fn glass_rects(items: &[GlassParams], margin: i32) -> Vec<(i32, i32, i32, i32)> 
         .collect()
 }
 
+/// The notification panel: a glass card under the menu bar, one pill per
+/// notification (`bilva::notifications::Panel`).
+fn notification_items(
+    panel: &bilva::notifications::Panel,
+    width: f32,
+    height: f32,
+    glass_config: &bilva::config::GlassParams,
+) -> Vec<GlassParams> {
+    let n = panel.items.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let row = 64.0;
+    let card_w = 340.0;
+    let card_h = 24.0 + row * n as f32;
+    let cx = width - 180.0;
+    let cy = 44.0 + 20.0 + card_h / 2.0;
+
+    let card = GlassParams::from_config(glass_config, [width, height], [cx, cy], [card_w, card_h]);
+
+    let mut out = vec![card];
+    for i in 0..n {
+        let mut pill = GlassParams::from_config(
+            glass_config,
+            [width, height],
+            [cx, cy - card_h / 2.0 + 24.0 + row * (i as f32 + 0.5)],
+            [card_w - 24.0, row - 12.0],
+        );
+        pill.i[0] = 1.0; // a pill
+        out.push(pill);
+    }
+    out
+}
+
 /// The dock: a row of pill-shaped glass icons at the bottom that grow near
 /// the pointer (`bilva::dock::layout`).
 fn dock_items(
@@ -499,6 +533,21 @@ fn main() {
     let mut items = make_items(&glass_config, window, centre, size, false);
     let mut has_text = false;
 
+    // the notification panel: two notes that expire after a while
+    let mut notifications = bilva::notifications::Panel::new(4);
+    notifications.push(bilva::notifications::Notification {
+        app: "Bilva".into(),
+        title: "glass shell running".into(),
+        lifetime: 30.0,
+        age: 0.0,
+    });
+    notifications.push(bilva::notifications::Notification {
+        app: "Bilva".into(),
+        title: "hot reload watching".into(),
+        lifetime: 0.0,
+        age: 0.0,
+    });
+
     // the dock: six glass pills along the bottom
     let dock: Vec<bilva::dock::DockItem> = ["Finder", "Mail", "Notes", "Music", "Photos", "Terminal"]
         .iter()
@@ -658,6 +707,11 @@ fn main() {
         // window blacks out its area in the capture. The backdrop stays the
         // one taken before the glass appeared.
 
+        // the notification panel ages once a second
+        if std::time::Instant::now() >= next_poll {
+            notifications.tick(0.5);
+        }
+
         // the clock: rebuild the text SDF when the minute changes
         if std::time::Instant::now() >= next_poll {
             if let Some(bytes) = &font_bytes {
@@ -711,6 +765,12 @@ fn main() {
         let mut pointer = Point { x: 0, y: 0 };
         unsafe { GetCursorPos(&mut pointer) };
         let mut frame_items = items.clone();
+        frame_items.extend(notification_items(
+            &notifications,
+            width as f32,
+            height as f32,
+            &glass_config,
+        ));
         frame_items.extend(dock_items(
             &dock,
             pointer.x as f32,
