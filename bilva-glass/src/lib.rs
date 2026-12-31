@@ -439,6 +439,9 @@ impl GlassRenderer {
                         let start = y * stride;
                         data.extend_from_slice(&view[start..start + row]);
                     }
+                    // the view borrows the mapping: it must be dropped before
+                    // the buffer can be unmapped
+                    drop(view);
                     self.readback.unmap();
                     data
                 }
