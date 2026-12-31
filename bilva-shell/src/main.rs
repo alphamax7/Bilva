@@ -29,6 +29,8 @@ const WS_POPUP: u32 = 0x8000_0000;
 const WS_EX_TOPMOST: u32 = 0x0000_0008;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 
+const WM_LBUTTONDOWN: u32 = 0x0201;
+
 const SW_HIDE: i32 = 0;
 const SW_SHOWNOACTIVATE: i32 = 4;
 const HWND_TOPMOST: Hwnd = -1isize as Hwnd;
@@ -228,6 +230,65 @@ fn wide(s: &str) -> Vec<u16> {
 
 unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+/// The click target of an interactive glass element: it is not click-through,
+/// so the click lands here instead of on the desktop (PROBLEMS.md §3).
+unsafe extern "system" fn element_wndproc(
+    hwnd: Hwnd,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if msg == WM_LBUTTONDOWN {
+        println!("[shell] element clicked");
+        return 0;
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+/// One `GlassElement` window over a rectangle — the click target of a button.
+/// The glass itself is drawn by the click-through overlay; this window only
+/// takes the input.
+fn create_element(x: i32, y: i32, w: i32, h: i32) -> Hwnd {
+    let ex = ex_style(WindowRole::GlassElement) | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+    let class = wide("BilvaElement");
+    let title = wide("Bilva Element");
+    unsafe {
+        let wc = WndClassW {
+            style: 0,
+            wnd_proc: element_wndproc,
+            class_extra: 0,
+            window_extra: 0,
+            instance: null_mut(),
+            icon: null_mut(),
+            cursor: null_mut(),
+            background: null_mut(),
+            menu_name: null(),
+            class_name: class.as_ptr(),
+        };
+        RegisterClassW(&wc);
+        let hwnd = CreateWindowExW(
+            ex,
+            class.as_ptr(),
+            title.as_ptr(),
+            WS_POPUP | 0x1000_0000, // WS_POPUP | WS_VISIBLE
+            x,
+            y,
+            w,
+            h,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+        );
+        if hwnd.is_null() {
+            eprintln!("[shell] element window failed");
+        } else {
+            SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
+        }
+        hwnd
+    }
 }
 
 fn main() {
@@ -455,6 +516,15 @@ fn main() {
     unsafe {
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    // the input layer: one GlassElement window over the pill takes clicks;
+    // the overlay stays click-through
+    let pill_x = (centre[0] - 320.0 - 80.0) as i32;
+    let pill_y = (centre[1] + 220.0 - 30.0) as i32;
+    let element = create_element(pill_x, pill_y, 160, 60);
+    if !element.is_null() {
+        println!("[shell] element window {element:p} over the pill ({pill_x},{pill_y} 160x60)");
     }
 
     println!("[shell] drawing; Ctrl+C to stop");
