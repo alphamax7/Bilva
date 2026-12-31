@@ -51,6 +51,7 @@ Bilva is a combination of three studied sources, credited in
 |---|---|
 | [`FINDINGS.md`](FINDINGS.md) | study of the three sources: what each does, what is worth borrowing, the combined architecture, risks |
 | [`TODO.md`](TODO.md) | the phased plan: decide → spikes → wallpaper core → glass core → shell features → ship |
+| [`FINDINGS/`](FINDINGS/README.md) | one file per tool from the Themia list: what its repo and issues say is worth using |
 | `LICENSE` | Apache-2.0 |
 
 There is no code yet. Phase 0 of [`TODO.md`](TODO.md) is the decisions (target
