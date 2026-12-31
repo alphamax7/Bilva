@@ -37,6 +37,15 @@ const MOD_ALT: u32 = 0x0001;
 const MOD_NOREPEAT: u32 = 0x4000;
 const VK_SPACE: u32 = 0x20;
 const HOTKEY_SHOT: i32 = 3;
+const HOTKEY_TILE_LEFT: i32 = 10;
+const HOTKEY_TILE_RIGHT: i32 = 11;
+const HOTKEY_TILE_UP: i32 = 12;
+const HOTKEY_TILE_DOWN: i32 = 13;
+const VK_LEFT: u32 = 0x25;
+const VK_UP: u32 = 0x26;
+const VK_RIGHT: u32 = 0x27;
+const VK_DOWN: u32 = 0x28;
+const SWP_NOZORDER: u32 = 0x0004;
 const MOD_CONTROL: u32 = 0x0002;
 const VK_S: u32 = 0x53;
 
@@ -417,7 +426,35 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// Snap the foreground window into one zone of a 2x2 grid over the screen
+/// (`bilva::tiling`), with an 8 px gap.
+fn snap_foreground(zone: usize) {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_null() {
+            return;
+        }
+        let w = GetSystemMetrics(0);
+        let h = GetSystemMetrics(1);
+        let zones = bilva::tiling::grid([0, 0, w, h], 2, 2);
+        if let Some(z) = zones.get(zone) {
+            let [x, y, zw, zh] = z.window_rect(8);
+            SetWindowPos(fg, null_mut(), x, y, zw, zh, SWP_NOZORDER | SWP_NOACTIVATE);
+            println!("[shell] tiled the foreground window to zone {zone}");
+        }
+    }
+}
+
 unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+    if msg == WM_HOTKEY {
+        match wparam as i32 {
+            HOTKEY_TILE_LEFT => snap_foreground(0),
+            HOTKEY_TILE_RIGHT => snap_foreground(1),
+            HOTKEY_TILE_UP => snap_foreground(2),
+            HOTKEY_TILE_DOWN => snap_foreground(3),
+            _ => {}
+        }
+    }
     if msg == WM_HOTKEY && wparam == HOTKEY_SHOT as usize {
         SCREENSHOT_REQUESTED.store(true, Ordering::SeqCst);
         println!("[shell] screenshot requested");
@@ -750,6 +787,21 @@ fn main() {
         "[shell] screenshot hotkey Ctrl+Alt+S: {}",
         if shot_hotkey != 0 { "registered" } else { "not available" }
     );
+    let tile_keys = [
+        (HOTKEY_TILE_LEFT, VK_LEFT, "Ctrl+Alt+Left"),
+        (HOTKEY_TILE_RIGHT, VK_RIGHT, "Ctrl+Alt+Right"),
+        (HOTKEY_TILE_UP, VK_UP, "Ctrl+Alt+Up"),
+        (HOTKEY_TILE_DOWN, VK_DOWN, "Ctrl+Alt+Down"),
+    ];
+    let mut tiled = 0;
+    for (id, vk, name) in tile_keys {
+        if unsafe { RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk) } != 0 {
+            tiled += 1;
+        } else {
+            println!("[shell] tiling hotkey {name}: not available");
+        }
+    }
+    println!("[shell] tiling hotkeys: {tiled} of 4 registered");
     let hotkey = unsafe { RegisterHotKey(hwnd, HOTKEY_SEARCH, MOD_ALT | MOD_NOREPEAT, VK_SPACE) };
     println!(
         "[shell] quick search hotkey Alt+Space: {}",
