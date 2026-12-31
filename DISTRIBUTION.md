@@ -1,0 +1,63 @@
+# Distribution checklist — `PROBLEMS.md` §15, `TODO.md` Phase 5
+
+What a Bilva release needs, in order. Nothing here is done yet: there is no
+release, no installer and no signature.
+
+## 1. The build
+
+| piece | status |
+|---|---|
+| `bilva-wallpaper` (wallpaper host, wgpu 0.19) | builds on Windows; runs at ~35 fps on the RTX 3050 |
+| `spike-b` (wgpu 31 DComp spike) | throwaway — not shipped |
+| the glass layer (wgpu 31, Phase 3) | not built yet |
+
+The release is one folder:
+
+```
+bilva.exe            the host (bilva-wallpaper, renamed)
+```
+
+`cargo build --release` in `bilva-wallpaper/` produces `bilva-wallpaper.exe`;
+the glass layer joins it in the same binary when Phase 3 lands (one process,
+one GPU stack — README).
+
+## 2. The archive
+
+- `bilva-<version>-win-x64.zip` containing the exe and `LICENSE`, `NOTICE`,
+  `README.md`.
+- The version is `Cargo.toml`'s `version`; print it on start-up
+  (`bilva-wallpaper 0.1.0` already prints).
+- Zip with `Compress-Archive` (PowerShell) or `7z a -tzip`.
+
+## 3. The checksum
+
+```
+certutil -hashfile bilva-0.1.0-win-x64.zip SHA256
+```
+
+Paste the hash on the release page next to the download link. (GitHub also
+shows a SHA-256 for every release asset.)
+
+## 4. Code signing
+
+Decided: **not signed** for the first releases. A code-signing certificate is
+a recurring cost and an identity check; the project is Apache-2.0 and the
+source is public. Note in the README that the binary is unsigned, so
+SmartScreen may show "Windows protected your PC" → *More info* → *Run anyway*.
+
+## 5. Smart App Control
+
+Windows 11's Smart App Control blocks unsigned executables with no
+reputation. The README must say: if Smart App Control is on, either turn it
+off (it cannot be turned back on without a reset) or run from source with
+`cargo run --release`.
+
+## 6. Before publishing
+
+- [ ] `cargo test` green on the release commit (root: 119 pure-logic tests).
+- [ ] `cargo test --test windows -- --test-threads=1` green on Windows 11.
+- [ ] `cargo run --release --bin bilva-wallpaper` shows the wallpaper behind
+      the icons, and Ctrl+Alt+Shift+Q / Ctrl+C restores the desktop.
+- [ ] `LICENSE`, `NOTICE`, `COMPATIBILITY.md` are in the zip.
+- [ ] The README states: Windows 11 24H2+ only, Rust + wgpu only, no web
+      technology, unsigned binary.

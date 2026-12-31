@@ -27,7 +27,7 @@ pub fn quality_for(kind: AdapterKind) -> Quality {
 }
 
 /// Blur taps per pixel: 8 in performance mode, 20 otherwise (matches
-/// `bilva::glass::blur_taps`).
+/// `crate::glass::blur_taps`).
 pub fn blur_taps(quality: Quality) -> u32 {
     match quality {
         Quality::Performance => 8,
@@ -67,8 +67,8 @@ mod tests {
         assert_eq!(blur_taps(Quality::Performance), 8);
         assert_eq!(blur_taps(Quality::Full), 20);
         // the same numbers the glass maths uses
-        assert_eq!(blur_taps(Quality::Performance), bilva::glass::blur_taps(true));
-        assert_eq!(blur_taps(Quality::Full), bilva::glass::blur_taps(false));
+        assert_eq!(blur_taps(Quality::Performance), crate::glass::blur_taps(true));
+        assert_eq!(blur_taps(Quality::Full), crate::glass::blur_taps(false));
     }
 
     #[test]

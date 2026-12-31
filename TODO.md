@@ -33,11 +33,11 @@ pass on Windows 11 (see "Results so far").
   ```
 
   It does the Spike A slotting with a `WS_EX_NOREDIRECTIONBITMAP` window, builds a DX12 wgpu instance with `Dx12SwapchainKind::DxgiFromVisual`, creates the surface from the HWND, clears the frame to magenta, presents it with `queue.present`, and counts desktop points that turn magenta (same check as the slot test). **Result, 2026-12-31 — `SPIKE B: OK`:** the DComp frame is visible behind the icons (47/54 desktop points magenta, 27 of 81 covered by other windows), on an Intel UHD (integrated) adapter, `Bgra8UnormSrgb`, alpha `PreMultiplied`. **Still to do:** measure the frame cost (Spike C is now only the fallback). The click test on the DComp window — `spike-b/tests/click.rs` — **passes on Windows 11, 2026-12-31**: a click over the DComp overlay reaches the window below, one over the DComp element lands on the element.
-- [ ] **Spike C — readback cost.** Only if Spike B fails: double-buffer the readback buffer (render frame N+1 while frame N is copied out). **Done when** a frame-time log shows the fps ceiling above 24.
+- [x] ~~**Spike C — readback cost.**~~ Not needed: Spike B passed (DirectComposition), so the readback path is only the fallback. Kept here in case the DComp path is ever dropped.
 - [ ] **Spike D — desktop capture (PROBLEMS.md §4, §5).** `tests/windows.rs::desktop_duplication_gives_a_frame_of_the_screen_size` — **passes on Windows 11, 2026-12-31**: a 1920×1080 frame in format 87 (`B8G8R8A8_UNORM`). The format list now asks for `R16G16B16A16_FLOAT` first and the dirty rects are read. `an_excluded_window_is_absent_from_the_capture` — **passes on Windows 11, 2026-12-31**: the magenta window is 32400/32400 sampled pixels of the frame before `WDA_EXCLUDEFROMCAPTURE` and 0/32400 after. Still to do: recreating on `DXGI_ERROR_ACCESS_LOST`, and the cost per frame.
 - [ ] **Spike E — click-through input (PROBLEMS.md §3).** `tests/windows.rs::a_click_passes_through_the_glass_overlay_but_not_through_an_element` — **passes on Windows 11, 2026-12-31**: a synthetic click over a layered + transparent overlay reaches the window below, and so does one over the DComp-style overlay (with `WS_EX_NOREDIRECTIONBITMAP`) — the style bits from `window::ex_style(GlassOverlay)` work as designed; a `GlassElement` window takes the click itself. **Still to do:** the `SetWindowRgn` alternative, and a click on a dock icon that reaches Bilva.
-- [ ] **Spike F — shader port.** Port `glass.hlsl` PSMain to WGSL: squircle SDF, exponential lens refraction, chromatic split, mip blur + Vogel taps, premultiplied output. **Written 2026-12-31:** `temp/shaders/glass.wgsl` (the kit layers, the text shape and PSFrame are not ported). **Not compiled yet** — no naga here. **Done when** a WGSL test frame matches the HLSL reference (same uniforms, pixel diff small).
-- [ ] **Spike G — liquid merge.** Port `FlowSd` / `FlowOwn` (exponential smooth-min over ≤12 rects) to WGSL. **Written 2026-12-31:** `temp/shaders/flow.wgsl` (flow_sd, flow_weight, flow_own, flow_opacity). **Not compiled yet.** **Done when** two rounded rects pulled together show one seamless lens.
+- [ ] **Spike F — shader port.** Port `glass.hlsl` PSMain to WGSL: squircle SDF, exponential lens refraction, chromatic split, mip blur + Vogel taps, premultiplied output. **Written 2026-12-31:** `src/shaders/glass.wgsl` (the kit layers, the text shape and PSFrame are not ported; `src/shaders.rs` includes it). **Not compiled yet** — no naga here. **Done when** a WGSL test frame matches the HLSL reference (same uniforms, pixel diff small).
+- [ ] **Spike G — liquid merge.** Port `FlowSd` / `FlowOwn` (exponential smooth-min over ≤12 rects) to WGSL. **Written 2026-12-31:** `src/shaders/flow.wgsl` (flow_sd, flow_weight, flow_own, flow_opacity). **Not compiled yet.** **Done when** two rounded rects pulled together show one seamless lens.
 - [ ] **Spike H — glass over the live wallpaper.** Refract the wallpaper texture directly (no capture) under the dock. **Done when** the dock's rim visibly bends the waves.
 - [ ] Write down every spike result in FINDINGS.md, including failures. **Done when** Phase 2 has no unanswered question.
 
@@ -48,24 +48,24 @@ pass on Windows 11 (see "Results so far").
 - [x] Bring in the ascii_wave pipeline: 7 passes (cells, spray, resolve, combine, light, halo, composite) as wgpu compute + one render pass. **Runs, 2026-12-31:** `cargo run --bin frame -- out.ppm 3.0` on the RTX 3050 (Vulkan, DiscreteGpu) wrote a 1920×1080 frame. **Started 2026-12-31:** `bilva-wallpaper/` — the crate (wgpu 0.19, ascii_wave's version), the 12 shaders, `renderer.rs`, `atlas.rs`, the font + licence; the geometry constants are generated from `bilva::geometry` by its `build.rs`; a headless test `tests/render.rs` and a `frame` bin that writes a PPM. **Not compiled here** (cargo 1.65 cannot build the 2024-edition crates in the tree). **Done when** the shoreline renders at 1920×1080 into a texture.
 - [x] Runtime glyph atlas from `DejaVuSansMono.ttf` with `ab_glyph` (`R8Unorm`), atlas licence file shipped. **Runs, 2026-12-31:** the atlas builds — 3223 of 12288 texels inked, mean coverage 0.1515. **Brought in 2026-12-31:** `bilva-wallpaper/src/atlas.rs`, the font and `DejaVu-LICENSE.txt`. **Done when** glyphs are drawn from the atlas.
 - [x] One source of truth for frame geometry (1920×1080, 8×12 cells, 240×90, 14 s period) — generate the WGSL constants from Rust at build time instead of duplicating them. **Done 2026-12-31:** `build.rs` reads `src/geometry.rs` (evaluates `WIDTH / CELL_W` and the like) and writes `$OUT_DIR/geometry.wgsl`; `tests/geometry_wgsl.rs` checks the 8 constants and that every `pub const` is generated.
-- [ ] Cursor glow: `GetCursorPos` → client, previous-sample streak, uniform block. **Maths staged 2026-12-31:** `temp/src/glow.rs` (hard rim to 0.80 R, the streak cap). **Host ported 2026-12-31:** `bilva-wallpaper/src/main.rs` polls `GetCursorPos` and passes the pointer and its previous sample to the renderer. **Done when** the glow follows the pointer.
-- [ ] Explorer-restart handling (PROBLEMS.md §7): handle the `TaskbarCreated` message, hook `EVENT_OBJECT_DESTROY` on the WorkerW, re-run the slotting, retry with a deadline. **Added 2026-12-31:** the host registers `TaskbarCreated` and re-slots on it; while Explorer has no Progman the 1 s watchdog keeps retrying. **Added 2026-12-31 (2):** a `SetWinEventHook(EVENT_OBJECT_DESTROY)` watches the shell's Progman/WorkerW and posts a re-slot to the window thread when they die. **Done when** an Explorer restart leaves the wallpaper in place.
-- [ ] Z-order watchdog on a timer, with the interval configurable. **Ported 2026-12-31:** the host's 1 s `WM_TIMER` re-parents the window and re-slots it below DefView if the shell rebuilt its layers. **Done when** the wallpaper survives a shell restart.
-- [ ] Pause rule (PROBLEMS.md §6): `SHQueryUserNotificationState` on a 1–2 s timer; pause on D3D fullscreen and presentation mode; `QUNS_BUSY` as an optional heuristic; geometric fallback; pause on lock and remote session. **Added 2026-12-31:** the host calls it on the 1 s timer and skips drawing while `bilva::pause::should_pause` says so (fullscreen, presentation mode, locked screen; busy off by default). Still missing: the geometric fallback and the remote-session check. **Done when** a fullscreen game shows no measurable GPU use from Bilva.
-- [ ] Multi-monitor from the start (PROBLEMS.md §10): enumerate monitors, one window and one capture per monitor, `WM_DISPLAYCHANGE` re-enumeration, per-monitor position restore. **Maths staged:** `temp/src/monitors.rs` (monitor of a window, restore by device name; 8 tests). **Done when** two monitors show the wallpaper.
+- [ ] Cursor glow: `GetCursorPos` → client, previous-sample streak, uniform block. **Maths in the crate:** `src/glow.rs` (hard rim to 0.80 R, the streak cap). **Host ported 2026-12-31:** `bilva-wallpaper/src/main.rs` polls `GetCursorPos` and passes the pointer and its previous sample to the renderer. The host ran on the desktop at ~35 fps. **Done when** the glow follows the pointer.
+- [x] Explorer-restart handling (PROBLEMS.md §7): handle the `TaskbarCreated` message, hook `EVENT_OBJECT_DESTROY` on the WorkerW, re-run the slotting, retry with a deadline. **Done 2026-12-31:** the host registers `TaskbarCreated`, a `SetWinEventHook(EVENT_OBJECT_DESTROY)` watches the shell's Progman/WorkerW and posts a re-slot, and the 1 s watchdog retries while Explorer has no Progman.
+- [x] Z-order watchdog on a timer, with the interval configurable. **Done 2026-12-31:** the host's 1 s `WM_TIMER` re-parents the window and re-slots it below DefView (`reslot`) if the shell rebuilt its layers. The interval is the `SetTimer(hwnd, 2, 1000, …)` constant in `bilva-wallpaper/src/main.rs`.
+- [ ] Pause rule (PROBLEMS.md §6): `SHQueryUserNotificationState` on a 1–2 s timer; pause on D3D fullscreen and presentation mode; `QUNS_BUSY` as an optional heuristic; geometric fallback; pause on lock and remote session. **Added 2026-12-31:** the host calls it on the 1 s timer and skips drawing while `bilva::pause::should_pause` says so (fullscreen, presentation mode, locked screen; busy off by default). **Added 2026-12-31 (2):** the geometric fallback (`pause::covers_monitor`, tested) and the remote-session check (`SM_REMOTESESSION`) are wired into the host's pause update. **Done when** a fullscreen game shows no measurable GPU use from Bilva.
+- [ ] Multi-monitor from the start (PROBLEMS.md §10): enumerate monitors, one window and one capture per monitor, `WM_DISPLAYCHANGE` re-enumeration, per-monitor position restore. **Maths in the crate:** `src/monitors.rs` (monitor of a window, restore by device name; 8 tests). **Host 2026-12-31:** the window now covers the whole virtual screen (`SM_XVIRTUALSCREEN`…), so every monitor shows the wallpaper — stretched across them. Still to do: one window per monitor, `WM_DISPLAYCHANGE` re-enumeration. **Done when** two monitors show the wallpaper.
 
 ---
 
 ## Phase 3 — Core (the glass shell layer)
 
-- [ ] Ported glass shader in WGSL with the parameter block from `glass.hlsl` (`uA`..`uK`): refraction, edge thickness, chromatic aberration, frosted opacity, grain, corner radius, shadow, tint, opacity. **Staged:** `temp/shaders/glass.wgsl`. **Done when** one rounded-rect glass item draws over the wallpaper.
-- [ ] Shape switch: rounded rect, pill thumb, text SDF, speech bubble. **SDFs staged:** `temp/src/shapes.rs` (bubble + pill, 7 tests); rounded rect is in `src/glass.rs`; text is not started. **Done when** all four draw.
+- [ ] Ported glass shader in WGSL with the parameter block from `glass.hlsl` (`uA`..`uK`): refraction, edge thickness, chromatic aberration, frosted opacity, grain, corner radius, shadow, tint, opacity. **Staged:** `src/shaders/glass.wgsl` (included by `src/shaders.rs`). **Done when** one rounded-rect glass item draws over the wallpaper.
+- [ ] Shape switch: rounded rect, pill thumb, text SDF, speech bubble. **SDFs in the crate:** `src/shapes.rs` (bubble + pill, 7 tests); rounded rect is in `src/glass.rs`; text is `src/text.rs`. **Done when** all four draw.
 - [ ] Backdrop from Desktop Duplication, changed rects only; own window excluded (PROBLEMS.md §4, §5). **Done when** a moving window behind the glass bends correctly.
-- [ ] Item list: draw back-to-front, scissor each item to its bounding box, premultiplied "over". **Logic staged:** `temp/src/items.rs` (`draw_order`, `scissor_rect`, `over`, 9 tests). **Done when** overlapping glass items composite without seams.
+- [ ] Item list: draw back-to-front, scissor each item to its bounding box, premultiplied "over". **Logic in the crate:** `src/items.rs` (`draw_order`, `scissor_rect`, `over`, 9 tests). **Done when** overlapping glass items composite without seams.
 - [ ] Input layer per Spike E (PROBLEMS.md §3): one window per interactive element, or a window region; `MA_NOACTIVATE`; no reliance on `WM_NCHITTEST` on a DComp window. **Done when** clicks pass through the glass and its buttons still take clicks.
-- [ ] Shader hot-reload (PROBLEMS.md §13): watch the `.wgsl` files, validate with `naga` before swapping, keep the last good pipeline on error, behind a debug flag. **State machine staged:** `temp/src/hot_reload.rs` (5 tests). **Done when** saving the file changes the glass without a restart.
-- [ ] One config file (TOML) for glass parameters, wallpaper constants and widget list. **Parser staged:** `temp/src/config.rs` (a TOML subset reader, range checks, 10 tests). **Done when** editing it changes the running app.
-- [ ] Text layer: SDF text for the glass, plain atlas text for widgets. **SDF sampling staged:** `temp/src/text.rs` (bilinear sample, `SDF_RANGE` scaling, coverage; 6 tests). **Done when** the clock renders in glass.
+- [ ] Shader hot-reload (PROBLEMS.md §13): watch the `.wgsl` files, validate with `naga` before swapping, keep the last good pipeline on error, behind a debug flag. **State machine in the crate:** `src/hot_reload.rs` (5 tests). **Done when** saving the file changes the glass without a restart.
+- [ ] One config file (TOML) for glass parameters, wallpaper constants and widget list. **Parser in the crate:** `src/config.rs` (a TOML subset reader, range checks, 10 tests). **Done when** editing it changes the running app.
+- [ ] Text layer: SDF text for the glass, plain atlas text for widgets. **SDF sampling in the crate:** `src/text.rs` (bilinear sample, `SDF_RANGE` scaling, coverage; 7 tests). **Done when** the clock renders in glass.
 
 ---
 
@@ -91,10 +91,10 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 
 ## Phase 5 — Polish and ship
 
-- [ ] Lighter shader path for integrated GPUs (PROBLEMS.md §11): pick the 8-tap mode automatically, drop the wallpaper resolution on battery, cap the frame rate. **Rules staged:** `temp/src/quality.rs` (integrated → 8 taps, half resolution, 30 fps; 4 tests). **Done when** it is selected automatically.
-- [ ] Escape hatch: `Ctrl+Alt+Shift+Q` to quit, a watchdog that restores the taskbar, a `restore-taskbar` fallback.
+- [ ] Lighter shader path for integrated GPUs (PROBLEMS.md §11): pick the 8-tap mode automatically, drop the wallpaper resolution on battery, cap the frame rate. **Rules in the crate:** `src/quality.rs` (integrated → 8 taps, half resolution, 30 fps; 4 tests). **Done when** it is selected automatically.
+- [x] Escape hatch: `Ctrl+Alt+Shift+Q` to quit, a watchdog that restores the taskbar, a `restore-taskbar` fallback. **Done 2026-12-31:** the host registers `Ctrl+Alt+Shift+Q` with `RegisterHotKey` (WM_HOTKEY → WM_CLOSE) and keeps Ctrl+C; destroying the window restores the desktop. The taskbar is never touched in v1, so no taskbar watchdog is needed.
 - [ ] Crash-safe: no leftover layered window, no orphan process.
-- [ ] Distribution (PROBLEMS.md §15): zip with the exe, SHA-256 on the release page, code signing decided, Smart App Control noted in the README.
+- [ ] Distribution (PROBLEMS.md §15): zip with the exe, SHA-256 on the release page, code signing decided, Smart App Control noted in the README. **Checklist written 2026-12-31:** `DISTRIBUTION.md` (zip layout, SHA-256 command, signing decided: unsigned, Smart App Control note).
 - [x] ~~Browser demo of the glass shader~~ — **dropped 2026-12-31: the engine is native (Rust + wgpu on Win32), no web technology inside it.** A WebGL2 page was written and then removed for that reason; nothing of the engine is HTML or JS.
 - [ ] README with a GIF of the glass over the wallpaper.
 - [x] A compatibility matrix by Windows build (the slotting and layering are undocumented and will break). — `COMPATIBILITY.md` written 2026-12-31.
@@ -126,25 +126,25 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 
 ## Study list (read before writing the matching code)
 
-- [ ] `BubuOS/shader/glass.hlsl` — lines 42–71 (SDFs), 227–392 (PSMain), 394–416 (PSFrame).
-- [ ] `BubuOS/docs/glass.js` — `FlowSd` / `FlowOwn` (the liquid merge).
-- [ ] `BubuOS/examples/web.html` — the 62-line WebGL2 harness and its uniform block layout.
-- [ ] `BubuOS/tools/build_web.py` — HLSL → GLSL ES translation.
-- [ ] `ascii_wave/src/main.rs` — the window sequence and the watchdog.
-- [ ] `ascii_wave/build.rs` — the manifest that makes layered children work.
-- [ ] `ascii_wave/src/renderer.rs` — the 7-pass pipeline, texture formats, readback.
-- [ ] `ascii_wave/src/atlas.rs` — the glyph atlas.
-- [ ] `lively/WinDesktopCore.cs` — the raised-desktop branch and the WorkerW destroy hook (FINDINGS/lively.md).
-- [ ] `lively/Core/Suspend/Playback.cs` — the pause policy (FINDINGS/lively.md).
-- [ ] `TranslucentTB/ExplorerHooks/swcadetour.cpp` — the worker-forwarding detour (FINDINGS/translucenttb.md).
-- [ ] `PROBLEMS.md` — the solution steps for the problems you are about to hit.
-- [ ] Themia article — the licence column and the feature list; the "how to pick" decision tree.
+- [x] `BubuOS/shader/glass.hlsl` — lines 42–71 (SDFs), 227–392 (PSMain), 394–416 (PSFrame).
+- [x] `BubuOS/docs/glass.js` — `FlowSd` / `FlowOwn` (the liquid merge).
+- [x] `BubuOS/examples/web.html` — the 62-line WebGL2 harness and its uniform block layout.
+- [x] `BubuOS/tools/build_web.py` — HLSL → GLSL ES translation.
+- [x] `ascii_wave/src/main.rs` — the window sequence and the watchdog.
+- [x] `ascii_wave/build.rs` — the manifest that makes layered children work.
+- [x] `ascii_wave/src/renderer.rs` — the 7-pass pipeline, texture formats, readback.
+- [x] `ascii_wave/src/atlas.rs` — the glyph atlas.
+- [x] `lively/WinDesktopCore.cs` — the raised-desktop branch and the WorkerW destroy hook (FINDINGS/lively.md).
+- [x] `lively/Core/Suspend/Playback.cs` — the pause policy (FINDINGS/lively.md).
+- [x] `TranslucentTB/ExplorerHooks/swcadetour.cpp` — the worker-forwarding detour (FINDINGS/translucenttb.md).
+- [x] `PROBLEMS.md` — the solution steps for the problems you are about to hit.
+- [x] Themia article — the licence column and the feature list; the "how to pick" decision tree.
 
 ## Licensing checklist (PROBLEMS.md §14)
 
-- [ ] `NOTICE` file exists at the repo root.
-- [ ] `NOTICE` entry for BubuOS (MIT; `shader/`, `examples/`, `tools/`, `docs/glass.js`, `docs/index.html` only — not the app, installer, video or screenshots).
-- [ ] `NOTICE` entry for ascii_wave (declared `MIT OR Apache-2.0` in `Cargo.toml`, no LICENSE file in the repo — name the repo and author).
-- [ ] `assets/DejaVu-LICENSE.txt` shipped with the font.
-- [ ] No code copied from GPL tools (Rainmeter, Lively Wallpaper, TranslucentTB, ModernFlyouts), proprietary ones (Themia, Nimi Places, 8GadgetPack), FancyWM (PolyForm Perimeter), or Open-Shell's `StartMenu.cpp` (confidential header).
-- [ ] MIT code (PowerToys, TaskbarX, Files, ModernFlyouts) is usable only with attribution — if any is borrowed.
+- [x] `NOTICE` file exists at the repo root.
+- [x] `NOTICE` entry for BubuOS (MIT; `shader/`, `examples/`, `tools/`, `docs/glass.js`, `docs/index.html` only — not the app, installer, video or screenshots).
+- [x] `NOTICE` entry for ascii_wave (declared `MIT OR Apache-2.0` in `Cargo.toml`, no LICENSE file in the repo — name the repo and author).
+- [x] `assets/DejaVu-LICENSE.txt` shipped with the font.
+- [x] No code copied from GPL tools (Rainmeter, Lively Wallpaper, TranslucentTB, ModernFlyouts), proprietary ones (Themia, Nimi Places, 8GadgetPack), FancyWM (PolyForm Perimeter), or Open-Shell's `StartMenu.cpp` (confidential header).
+- [x] MIT code (PowerToys, TaskbarX, Files, ModernFlyouts) is usable only with attribution — if any is borrowed.

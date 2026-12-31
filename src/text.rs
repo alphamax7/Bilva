@@ -64,7 +64,7 @@ pub fn to_css(texel: Texel, css_per_sdf: f32) -> [f32; 2] {
 }
 
 /// The anti-aliased coverage of a text SDF distance in CSS px — the same
-/// 1-device-pixel edge as `bilva::glass::coverage`.
+/// 1-device-pixel edge as `crate::glass::coverage`.
 pub fn coverage(sd_css: f32, dpr: f32) -> f32 {
     (0.5 - sd_css * dpr).clamp(0.0, 1.0)
 }

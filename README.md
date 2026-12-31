@@ -67,7 +67,7 @@ Bilva is a combination of three studied sources, credited in
 | [`PROBLEMS.md`](PROBLEMS.md) | the 15 problems Bilva will hit, each with ordered solution steps and its sources |
 | `src/`, `tests/` | the first code: the glass shader's maths, the desktop-slot decision, the window styles and desktop-tree lookup, the pause rules and the frame grid, with tests; `tests/windows.rs` checks the Win32 side |
 | `bilva-wallpaper/` | the wallpaper layer: the ascii_wave 7-pass shoreline pipeline as a crate (wgpu 0.19) — `cargo test` renders one 1920×1080 frame, `cargo run --bin frame -- out.ppm` writes it, `cargo run --bin bilva-wallpaper` puts it on the desktop |
-| `temp/` | work staged by the TODO pass: the TOML config, the bubble SDF, the item list, the cursor glow, the quality rules, and the WGSL ports (`temp/shaders/glass.wgsl`, `flow.wgsl`) — see `temp/README.md` |
+| `DISTRIBUTION.md` | what a release needs: zip, SHA-256, signing decision, Smart App Control |
 | `LICENSE` | Apache-2.0 |
 
 The code so far is the pure logic the documents pin down (glass maths, the
@@ -83,8 +83,7 @@ The crate is a library of pure logic, plus one Windows-only test file that
 calls the real Win32 API:
 
 ```sh
-cargo test                   # 58 pure-logic tests, any OS (49 lib + 6 spec + 3 geometry WGSL)
-cd temp && cargo test        # 58 tests: the staged TODO work
+cargo test                   # 119 pure-logic tests, any OS (110 lib + 6 spec + 3 geometry WGSL)
 cargo test --test windows    # on Windows: the slot recipe, Desktop Duplication, capture exclusion, click-through input, DWM, DPI, ...
 cargo test --test windows -- --test-threads=1   # the same, one at a time (they share the desktop)
 ```

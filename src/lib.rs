@@ -13,8 +13,17 @@
 //! * [`window`] — the style bits, the slotting order and the desktop-tree
 //!   lookup (`PROBLEMS.md` §1, §3).
 
+pub mod config;
 pub mod geometry;
 pub mod glass;
+pub mod glow;
+pub mod hot_reload;
+pub mod items;
+pub mod monitors;
 pub mod pause;
+pub mod quality;
+pub mod shaders;
+pub mod shapes;
 pub mod slot;
+pub mod text;
 pub mod window;

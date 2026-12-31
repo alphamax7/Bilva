@@ -69,9 +69,9 @@ pub struct WallpaperConfig {
 impl Default for WallpaperConfig {
     fn default() -> Self {
         Self {
-            cols: bilva::geometry::COLS,
-            rows: bilva::geometry::ROWS,
-            period: bilva::geometry::PERIOD,
+            cols: crate::geometry::COLS,
+            rows: crate::geometry::ROWS,
+            period: crate::geometry::PERIOD,
         }
     }
 }

@@ -156,6 +156,10 @@ extern "system" {
     fn SetWindowLongW(hwnd: HWND, index: c_int, value: i32) -> i32;
     fn GetWindowLongW(hwnd: HWND, index: c_int) -> i32;
     fn GetParent(hwnd: HWND) -> HWND;
+    fn GetForegroundWindow() -> HWND;
+    fn GetWindowRect(hwnd: HWND, rect: *mut RECT) -> BOOL;
+    fn RegisterHotKey(hwnd: HWND, id: i32, modifiers: UINT, vk: UINT) -> BOOL;
+    fn UnregisterHotKey(hwnd: HWND, id: i32) -> BOOL;
     fn ShowWindow(hwnd: HWND, cmd: c_int) -> BOOL;
     fn SetWindowPos(hwnd: HWND, after: HWND, x: c_int, y: c_int, cx: c_int, cy: c_int, flags: UINT)
         -> BOOL;
@@ -241,6 +245,21 @@ const WM_NCCREATE: UINT = 0x0081;
 const WM_CREATE: UINT = 0x0001;
 
 const SM_CXSCREEN: c_int = 0;
+// the virtual screen: every monitor side by side (multi-monitor, TODO Phase 2)
+const SM_XVIRTUALSCREEN: c_int = 76;
+const SM_YVIRTUALSCREEN: c_int = 77;
+const SM_CXVIRTUALSCREEN: c_int = 78;
+const SM_CYVIRTUALSCREEN: c_int = 79;
+const SM_REMOTESESSION: c_int = 0x1000;
+
+/// The escape hatch: Ctrl+Alt+Shift+Q quits (`TODO.md` Phase 5).
+const WM_HOTKEY: UINT = 0x0312;
+const HOTKEY_QUIT: i32 = 1;
+const MOD_ALT: UINT = 0x0001;
+const MOD_CONTROL: UINT = 0x0002;
+const MOD_SHIFT: UINT = 0x0004;
+const MOD_NOREPEAT: UINT = 0x4000;
+const VK_Q: UINT = 0x51;
 const SM_CYSCREEN: c_int = 1;
 const HIGH_PRIORITY_CLASS: DWORD = 0x0000_0080;
 const ES_CONTINUOUS: DWORD = 0x8000_0000;
@@ -271,6 +290,10 @@ thread_local! {
 struct Host {
     renderer: Renderer,
     start: Instant,
+    /// Origin of the virtual screen (left-most, top-most monitor).
+    screen_x: i32,
+    screen_y: i32,
+    /// Size of the whole virtual screen, every monitor together.
     screen_w: i32,
     screen_h: i32,
     frame: Vec<u8>, // BGRA, HEIGHT * WIDTH * 4
@@ -360,8 +383,8 @@ fn draw_frame(hwnd: HWND) {
             ScreenToClient(hwnd, &mut point);
         }
         let t = host.start.elapsed().as_secs_f32();
-        let mx = point.x as f32 * WIDTH as f32 / host.screen_w as f32;
-        let my = point.y as f32 * HEIGHT as f32 / host.screen_h as f32;
+        let mx = (point.x - host.screen_x) as f32 * WIDTH as f32 / host.screen_w as f32;
+        let my = (point.y - host.screen_y) as f32 * HEIGHT as f32 / host.screen_h as f32;
 
         host.renderer.render(t, Some((mx, my)));
         let rgba = host.renderer.read_pixels();
@@ -488,12 +511,39 @@ static PAUSED: AtomicBool = AtomicBool::new(false);
 fn update_pause() {
     let mut raw: u32 = 0;
     let hr = unsafe { SHQueryUserNotificationState(&mut raw) };
-    let paused = hr == 0
+    let reported = hr == 0
         && match bilva::pause::NotificationState::from_raw(raw) {
             Some(state) => bilva::pause::should_pause(state, bilva::pause::PauseRules::default()),
             None => false,
         };
+    // the geometric fallback: some games leave the notification state alone
+    let remote = unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 };
+    let paused = reported || remote || foreground_covers_the_screen();
     PAUSED.store(paused, Ordering::SeqCst);
+}
+
+/// Is the foreground window a fullscreen one? Checked against the primary
+/// monitor with a 2 px tolerance for a borderless window's overshoot.
+fn foreground_covers_the_screen() -> bool {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd == 0 || hwnd == MAIN_HWND.load(Ordering::SeqCst) {
+            return false;
+        }
+        let mut rect: RECT = std::mem::zeroed();
+        if GetWindowRect(hwnd, &mut rect) == 0 {
+            return false;
+        }
+        let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        let w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+        let h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        bilva::pause::covers_monitor(
+            [rect.left, rect.top, rect.right, rect.bottom],
+            [x, y, x + w, y + h],
+            2,
+        )
+    }
 }
 
 // -------------------------------------------------------------- window proc
@@ -528,6 +578,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam:
             }
             0
         }
+        WM_HOTKEY => {
+            // Ctrl+Alt+Shift+Q — the escape hatch
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            0
+        }
         WM_CLOSE => {
             DestroyWindow(hwnd);
             0
@@ -555,11 +610,18 @@ fn main() {
         bilva_wallpaper::VERSION
     );
 
-    let (screen_w, screen_h) = unsafe {
+    // The window covers the whole virtual screen, so every monitor shows the
+    // wallpaper (one window for now — one per monitor is still to do).
+    let (screen_x, screen_y, screen_w, screen_h) = unsafe {
         SetProcessDPIAware();
         let _ = SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
         SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
-        (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN))
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        )
     };
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
@@ -574,6 +636,8 @@ fn main() {
     let host = Host {
         renderer,
         start: Instant::now(),
+        screen_x,
+        screen_y,
         screen_w,
         screen_h,
         frame: vec![0u8; (WIDTH * HEIGHT * 4) as usize],
@@ -611,7 +675,7 @@ fn main() {
         return;
     }
     println!(
-        "[wallpaper] progman={progman:#x} defview={def_view:#x} worker={worker:#x} screen {screen_w}x{screen_h}"
+        "[wallpaper] progman={progman:#x} defview={def_view:#x} worker={worker:#x} virtual screen {screen_w}x{screen_h} at ({screen_x},{screen_y})"
     );
 
     // Explorer broadcasts TaskbarCreated when it restarts; the wndproc
@@ -655,8 +719,8 @@ fn main() {
             class.as_ptr(),
             empty.as_ptr(),
             WS_POPUP,
-            0,
-            0,
+            screen_x,
+            screen_y,
             screen_w,
             screen_h,
             0,
@@ -675,8 +739,8 @@ fn main() {
         SetWindowPos(
             hwnd,
             0,
-            0,
-            0,
+            screen_x,
+            screen_y,
             screen_w,
             screen_h,
             SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
@@ -688,8 +752,8 @@ fn main() {
         SetWindowPos(
             hwnd,
             0,
-            0,
-            0,
+            screen_x,
+            screen_y,
             screen_w,
             screen_h,
             SWP_NOACTIVATE | SWP_FRAMECHANGED,
@@ -698,12 +762,25 @@ fn main() {
 
         MAIN_HWND.store(hwnd, Ordering::SeqCst);
         SetConsoleCtrlHandler(Some(on_ctrl), 1);
+        // the escape hatch: Ctrl+Alt+Shift+Q quits
+        let hotkey_ok = RegisterHotKey(
+            hwnd,
+            HOTKEY_QUIT,
+            MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+            VK_Q,
+        ) != 0;
+        if !hotkey_ok {
+            eprintln!(
+                "[wallpaper] RegisterHotKey(Ctrl+Alt+Shift+Q) failed: {} — Ctrl+C still works",
+                GetLastError()
+            );
+        }
         SetTimer(hwnd, 1, 16, ptr::null_mut());
         SetTimer(hwnd, 2, 1000, ptr::null_mut());
         hwnd
     };
 
-    println!("[wallpaper] running, hwnd {hwnd}. Ctrl+C to stop.");
+    println!("[wallpaper] running, hwnd {hwnd}. Ctrl+C or Ctrl+Alt+Shift+Q to stop.");
 
     unsafe {
         let mut msg = MSG::default();

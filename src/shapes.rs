@@ -5,7 +5,7 @@
 //! (`BubbleSd` in the shader, with its tail) and the pill (a rounded rect
 //! whose radius is the short half-size).
 
-use bilva::glass::sd_round_rect;
+use crate::glass::sd_round_rect;
 
 /// A speech bubble's tail: where it sits along x (from the centre), how tall
 /// it is, and which way it points.

@@ -76,6 +76,20 @@ pub fn should_pause(state: NotificationState, rules: PauseRules) -> bool {
     }
 }
 
+/// Does a window cover a whole monitor — the geometric fallback for
+/// `SHQueryUserNotificationState`, which some fullscreen games leave reporting
+/// "accepts notifications"?
+///
+/// Rects are `[left, top, right, bottom]` in screen pixels; `tolerance` is the
+/// frame a window may have and still count as fullscreen.
+pub fn covers_monitor(window: [i32; 4], monitor: [i32; 4], tolerance: i32) -> bool {
+    let t = tolerance.max(0);
+    window[0] <= monitor[0] + t
+        && window[1] <= monitor[1] + t
+        && window[2] >= monitor[2] - t
+        && window[3] >= monitor[3] - t
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,5 +162,30 @@ mod tests {
             pause_busy: false,
         };
         assert!(!should_pause(NotificationState::D3dFullScreen, rules));
+    }
+
+    #[test]
+    fn a_window_that_covers_the_monitor_is_fullscreen() {
+        let monitor = [0, 0, 1920, 1080];
+        assert!(covers_monitor([0, 0, 1920, 1080], monitor, 2));
+        // borderless windows often overshoot by a pixel or two
+        assert!(covers_monitor([-1, -1, 1921, 1081], monitor, 2));
+    }
+
+    #[test]
+    fn a_window_that_leaves_a_gap_is_not_fullscreen() {
+        let monitor = [0, 0, 1920, 1080];
+        assert!(!covers_monitor([0, 40, 1920, 1080], monitor, 2));
+        assert!(!covers_monitor([0, 0, 1200, 1080], monitor, 2));
+        // a 1 px gap is within the tolerance
+        assert!(covers_monitor([0, 1, 1920, 1079], monitor, 2));
+        assert!(!covers_monitor([0, 1, 1920, 1079], monitor, 0));
+    }
+
+    #[test]
+    fn a_second_monitor_is_checked_against_its_own_rect() {
+        let monitor = [1920, 0, 4480, 1440];
+        assert!(covers_monitor([1920, 0, 4480, 1440], monitor, 0));
+        assert!(!covers_monitor([0, 0, 1920, 1080], monitor, 0));
     }
 }
