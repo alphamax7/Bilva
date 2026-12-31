@@ -72,7 +72,7 @@ struct TextureDesc {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
 struct Rect {
     left: i32,
     top: i32,
@@ -532,5 +532,51 @@ fn subtract_rect(r: Rect, avoid: &[(i32, i32, i32, i32)]) -> Vec<Rect> {
 
             Some((w, h))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn area(r: Rect) -> i64 {
+        (r.right - r.left).max(0) as i64 * (r.bottom - r.top).max(0) as i64
+    }
+
+    #[test]
+    fn a_dirty_rect_away_from_glass_is_kept_whole() {
+        let r = Rect { left: 0, top: 0, right: 100, bottom: 100 };
+        let out = Capture::subtract_rect(r, &[(500, 500, 600, 600)]);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0], r);
+    }
+
+    #[test]
+    fn a_glass_rect_in_the_middle_leaves_four_pieces() {
+        let r = Rect { left: 0, top: 0, right: 100, bottom: 100 };
+        let out = Capture::subtract_rect(r, &[(40, 40, 60, 60)]);
+        assert_eq!(out.len(), 4);
+        let total: i64 = out.iter().map(|p| area(*p)).sum();
+        assert_eq!(total, 100 * 100 - 20 * 20);
+    }
+
+    #[test]
+    fn a_full_screen_rect_minus_a_glass_item_keeps_the_rest() {
+        let r = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let out = Capture::subtract_rect(r, &[(300, 300, 700, 500)]);
+        let total: i64 = out.iter().map(|p| area(*p)).sum();
+        assert_eq!(total, 1920 * 1080 - 400 * 200);
+        for p in &out {
+            assert!(p.left >= 0 && p.top >= 0 && p.right <= 1920 && p.bottom <= 1080);
+        }
+    }
+
+    #[test]
+    fn overlapping_glass_rects_do_not_double_count() {
+        let r = Rect { left: 0, top: 0, right: 100, bottom: 100 };
+        let out = Capture::subtract_rect(r, &[(10, 10, 50, 50), (30, 30, 70, 70)]);
+        let total: i64 = out.iter().map(|p| area(*p)).sum();
+        // the union of the two glass rects: 40*40 + 40*40 - 20*20 = 2800
+        assert_eq!(total, 100 * 100 - (40 * 40 + 40 * 40 - 20 * 20));
     }
 }

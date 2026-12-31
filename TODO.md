@@ -195,6 +195,6 @@ reach it) found 16 real defects. All fixed in the shell and the wallpaper host:
 - [x] **README said the shell features were "not yet UI"** — the status block
   now says they are glass surfaces in the shell.
 
-Not done from the review's suggestions: moving the rect/crop/pause decisions
-into more pure functions (the helpers are in `bilva-shell` with unit tests for
-crop and mean; the dirty-rect subtraction is still untested).
+The dirty-rect subtraction now has four unit tests in `bilva-shell/src/capture.rs`
+(no overlap, a glass rect in the middle, a full-screen rect, overlapping glass
+rects). Still not done: the same for the pause decision in the shell.
