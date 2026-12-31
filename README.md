@@ -73,7 +73,7 @@ calls the real Win32 API:
 
 ```sh
 cargo test                   # 56 pure-logic tests, any OS (53 + the geometry WGSL check)
-cd temp && cargo test        # 37 tests: the staged TODO work
+cd temp && cargo test        # 56 tests: the staged TODO work
 cargo test --test windows    # on Windows: the slot recipe, Desktop Duplication, capture exclusion, click-through input, DWM, DPI, ...
 cargo test --test windows -- --test-threads=1   # the same, one at a time (they share the desktop)
 ```

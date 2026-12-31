@@ -52,7 +52,7 @@ pass on Windows 11 (see "Results so far").
 - [ ] Explorer-restart handling (PROBLEMS.md §7): handle the `TaskbarCreated` message, hook `EVENT_OBJECT_DESTROY` on the WorkerW, re-run the slotting, retry with a deadline. **Done when** an Explorer restart leaves the wallpaper in place.
 - [ ] Z-order watchdog on a timer, with the interval configurable. **Done when** the wallpaper survives a shell restart.
 - [ ] Pause rule (PROBLEMS.md §6): `SHQueryUserNotificationState` on a 1–2 s timer; pause on D3D fullscreen and presentation mode; `QUNS_BUSY` as an optional heuristic; geometric fallback; pause on lock and remote session. **Done when** a fullscreen game shows no measurable GPU use from Bilva.
-- [ ] Multi-monitor from the start (PROBLEMS.md §10): enumerate monitors, one window and one capture per monitor, `WM_DISPLAYCHANGE` re-enumeration, per-monitor position restore. **Done when** two monitors show the wallpaper.
+- [ ] Multi-monitor from the start (PROBLEMS.md §10): enumerate monitors, one window and one capture per monitor, `WM_DISPLAYCHANGE` re-enumeration, per-monitor position restore. **Maths staged:** `temp/src/monitors.rs` (monitor of a window, restore by device name; 8 tests). **Done when** two monitors show the wallpaper.
 
 ---
 
@@ -63,9 +63,9 @@ pass on Windows 11 (see "Results so far").
 - [ ] Backdrop from Desktop Duplication, changed rects only; own window excluded (PROBLEMS.md §4, §5). **Done when** a moving window behind the glass bends correctly.
 - [ ] Item list: draw back-to-front, scissor each item to its bounding box, premultiplied "over". **Logic staged:** `temp/src/items.rs` (`draw_order`, `scissor_rect`, `over`, 9 tests). **Done when** overlapping glass items composite without seams.
 - [ ] Input layer per Spike E (PROBLEMS.md §3): one window per interactive element, or a window region; `MA_NOACTIVATE`; no reliance on `WM_NCHITTEST` on a DComp window. **Done when** clicks pass through the glass and its buttons still take clicks.
-- [ ] Shader hot-reload (PROBLEMS.md §13): watch the `.wgsl` files, validate with `naga` before swapping, keep the last good pipeline on error, behind a debug flag. **Done when** saving the file changes the glass without a restart.
+- [ ] Shader hot-reload (PROBLEMS.md §13): watch the `.wgsl` files, validate with `naga` before swapping, keep the last good pipeline on error, behind a debug flag. **State machine staged:** `temp/src/hot_reload.rs` (5 tests). **Done when** saving the file changes the glass without a restart.
 - [ ] One config file (TOML) for glass parameters, wallpaper constants and widget list. **Parser staged:** `temp/src/config.rs` (a TOML subset reader, range checks, 10 tests). **Done when** editing it changes the running app.
-- [ ] Text layer: SDF text for the glass, plain atlas text for widgets. **Done when** the clock renders in glass.
+- [ ] Text layer: SDF text for the glass, plain atlas text for widgets. **SDF sampling staged:** `temp/src/text.rs` (bilinear sample, `SDF_RANGE` scaling, coverage; 6 tests). **Done when** the clock renders in glass.
 
 ---
 
@@ -97,7 +97,7 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [ ] Distribution (PROBLEMS.md §15): zip with the exe, SHA-256 on the release page, code signing decided, Smart App Control noted in the README.
 - [ ] Browser demo of the glass shader (reuse `tools/build_web.py`: glslangValidator → spirv-cross → WebGL2, with the `gl_FragCoord` y-flip). **Done when** the site runs the real shader.
 - [ ] README with a GIF of the glass over the wallpaper.
-- [ ] A compatibility matrix by Windows build (the slotting and layering are undocumented and will break).
+- [x] A compatibility matrix by Windows build (the slotting and layering are undocumented and will break). — `COMPATIBILITY.md` written 2026-12-31.
 
 ---
 

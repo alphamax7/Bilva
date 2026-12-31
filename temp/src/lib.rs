@@ -10,6 +10,9 @@
 
 pub mod config;
 pub mod glow;
+pub mod hot_reload;
 pub mod items;
+pub mod monitors;
 pub mod quality;
 pub mod shapes;
+pub mod text;
