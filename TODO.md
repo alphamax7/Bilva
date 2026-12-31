@@ -197,4 +197,6 @@ reach it) found 16 real defects. All fixed in the shell and the wallpaper host:
 
 The dirty-rect subtraction now has four unit tests in `bilva-shell/src/capture.rs`
 (no overlap, a glass rect in the middle, a full-screen rect, overlapping glass
-rects). Still not done: the same for the pause decision in the shell.
+rects), and the pause decision moved into `bilva::pause`: `is_desktop_class`
+(Progman/WorkerW/SHELLDLL_DefView) and `covers_any_monitor` (a game on one
+monitor), 3 more tests — the host calls them.
