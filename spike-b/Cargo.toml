@@ -8,6 +8,8 @@ description = "Spike B: a wgpu DirectComposition surface in the wallpaper slot"
 [dependencies]
 wgpu = "31"
 pollster = "0.4"
+# for the window style bits (window::ex_style) used by the click test
+bilva = { path = ".." }
 
 # Its own workspace root, so the main crate never builds wgpu.
 [workspace]

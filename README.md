@@ -84,7 +84,8 @@ Spike B — a wgpu DirectComposition surface in the wallpaper slot — is its ow
 crate in `spike-b/` (wgpu 31), so the main crate never builds it:
 
 ```sh
-cd spike-b && cargo run --release
+cd spike-b && cargo run --release     # the spike
+cd spike-b && cargo test              # the click test on a DComp window
 ```
 
 Two tests touch the desktop for a moment — the slot test parents a magenta
