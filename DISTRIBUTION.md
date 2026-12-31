@@ -11,15 +11,18 @@ release, no installer and no signature.
 | `spike-b` (wgpu 31 DComp spike) | throwaway — not shipped |
 | `bilva-shell` + `bilva-glass` (glass layer, wgpu 31) | runs: glass items over a captured backdrop, click-through, hot reload |
 
-The release is one folder:
+The release is one folder with two binaries:
 
 ```
-bilva.exe            the host (bilva-wallpaper, renamed)
+bilva-wallpaper.exe   the wallpaper host (behind the desktop icons)
+bilva-shell.exe       the glass shell (over the windows)
+run.ps1               starts both, Ctrl+C stops both
+README.md  LICENSE  NOTICE  bilva.toml.example
 ```
 
-`cargo build --release` in `bilva-wallpaper/` produces `bilva-wallpaper.exe`;
-the glass layer joins it in the same binary when Phase 3 lands (one process,
-one GPU stack — README).
+`scripts/release.ps1` builds both in release mode and packs them; `scripts/run.ps1`
+starts them together. (The Phase 0 decision said one process; the build ended up
+as two binaries on two wgpu versions — see the README's Known limits.)
 
 ## 2. The archive
 
@@ -54,7 +57,7 @@ off (it cannot be turned back on without a reset) or run from source with
 
 ## 6. Before publishing
 
-- [ ] Run `scripts/release.ps1` from the repository root: it builds `bilva-wallpaper.exe` and `bilva-shell.exe` in release mode, copies them with README/LICENSE/NOTICE/bilva.toml.example into `dist/`, zips it to `bilva-release.zip` and prints the SHA-256 to publish.
+- [ ] Run `scripts/release.ps1` from the repository root: it builds `bilva-wallpaper.exe` and `bilva-shell.exe` in release mode, copies them with README/LICENSE/NOTICE/bilva.toml.example/run.ps1 into `dist/`, zips it to `bilva-release.zip` and prints the SHA-256 to publish.
 - [ ] `cargo test` green on the release commit (root: 213 pure-logic tests; `bilva-glass`: 5 render tests).
 - [ ] `cargo test --test windows -- --test-threads=1` green on Windows 11.
 - [ ] `cargo run --release --bin bilva-wallpaper` shows the wallpaper behind
