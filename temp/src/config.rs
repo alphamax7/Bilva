@@ -1,0 +1,378 @@
+//! One config file (TOML) for the glass parameters, the wallpaper constants
+//! and the widget list — `TODO.md` Phase 3.
+//!
+//! The crate has no dependencies, so this is a small TOML reader for the
+//! subset Bilva's config uses: `[section]` headers, `key = value` where the
+//! value is a number, a boolean, a quoted string or an array of strings, and
+//! `#` comments. Unknown keys are ignored so an older build reads a newer
+//! file.
+//!
+//! ```toml
+//! [glass]
+//! refraction_strength = 2.15
+//! edge_thickness = 5.0
+//! corner_radius = 16.0
+//! tint = [0.9, 0.95, 1.0]
+//!
+//! [wallpaper]
+//! cols = 240
+//! rows = 90
+//! period = 14.0
+//!
+//! [widgets]
+//! list = ["clock", "calendar"]
+//! ```
+
+/// The glass parameters, the same names the HLSL uniform block uses
+/// (`uD`, `uE`, `uF` in `glass.hlsl`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GlassParams {
+    pub refraction_strength: f32,
+    pub edge_thickness: f32,
+    pub chromatic_aberration: f32,
+    pub frosted_opacity: f32,
+    pub grain_opacity: f32,
+    pub corner_radius: f32,
+    pub shadow_opacity: f32,
+    pub shadow_softness: f32,
+    pub tint: [f32; 3],
+    pub opacity: f32,
+    pub blur_radius: f32,
+}
+
+impl Default for GlassParams {
+    fn default() -> Self {
+        Self {
+            refraction_strength: 2.15,
+            edge_thickness: 5.0,
+            chromatic_aberration: 0.02,
+            frosted_opacity: 0.35,
+            grain_opacity: 0.0,
+            corner_radius: 16.0,
+            shadow_opacity: 0.30,
+            shadow_softness: 18.0,
+            tint: [0.92, 0.96, 1.0],
+            opacity: 1.0,
+            blur_radius: 12.0,
+        }
+    }
+}
+
+/// The wallpaper constants — must agree with `bilva::geometry`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WallpaperConfig {
+    pub cols: u32,
+    pub rows: u32,
+    pub period: f32,
+}
+
+impl Default for WallpaperConfig {
+    fn default() -> Self {
+        Self {
+            cols: bilva::geometry::COLS,
+            rows: bilva::geometry::ROWS,
+            period: bilva::geometry::PERIOD,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Config {
+    pub glass: GlassParams,
+    pub wallpaper: WallpaperConfig,
+    /// Widget names, in draw order.
+    pub widgets: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConfigError {
+    pub line: usize,
+    pub message: String,
+}
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "line {}: {}", self.line, self.message)
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+fn err(line: usize, message: &str) -> ConfigError {
+    ConfigError {
+        line,
+        message: message.to_string(),
+    }
+}
+
+/// A value as the parser reads it.
+#[derive(Debug, Clone, PartialEq)]
+enum Value {
+    Number(f32),
+    Bool(bool),
+    Text(String),
+    Numbers(Vec<f32>),
+    List(Vec<String>),
+}
+
+fn parse_value(raw: &str, line: usize) -> Result<Value, ConfigError> {
+    let s = raw.trim();
+    if s.starts_with('[') {
+        let inner = s
+            .strip_prefix('[')
+            .and_then(|x| x.strip_suffix(']'))
+            .ok_or_else(|| err(line, "unterminated array"))?;
+        let parts: Vec<&str> = inner
+            .split(',')
+            .map(|x| x.trim())
+            .filter(|x| !x.is_empty())
+            .collect();
+        // numbers first: a tint is a list of floats
+        let mut numbers = Vec::new();
+        let mut all_numbers = !parts.is_empty();
+        for part in &parts {
+            match part.parse::<f32>() {
+                Ok(n) => numbers.push(n),
+                Err(_) => {
+                    all_numbers = false;
+                    break;
+                }
+            }
+        }
+        if all_numbers {
+            return Ok(Value::Numbers(numbers));
+        }
+        let mut out = Vec::new();
+        for part in parts {
+            let p = part
+                .strip_prefix('"')
+                .and_then(|x| x.strip_suffix('"'))
+                .ok_or_else(|| err(line, "array entries must be quoted strings or numbers"))?;
+            out.push(p.to_string());
+        }
+        return Ok(Value::List(out));
+    }
+    if s.starts_with('"') {
+        let p = s
+            .strip_prefix('"')
+            .and_then(|x| x.strip_suffix('"'))
+            .ok_or_else(|| err(line, "unterminated string"))?;
+        return Ok(Value::Text(p.to_string()));
+    }
+    if s == "true" || s == "false" {
+        return Ok(Value::Bool(s == "true"));
+    }
+    s.parse::<f32>()
+        .map(Value::Number)
+        .map_err(|_| err(line, &format!("not a number: {s}")))
+}
+
+/// Parse a config file. Sections: `[glass]`, `[wallpaper]`, `[widgets]`.
+pub fn parse(text: &str) -> Result<Config, ConfigError> {
+    let mut config = Config::default();
+    let mut section = String::new();
+
+    for (index, raw_line) in text.lines().enumerate() {
+        let line = index + 1;
+        // strip a comment that is not inside a string
+        let mut stripped = String::new();
+        let mut in_string = false;
+        for ch in raw_line.chars() {
+            if ch == '"' {
+                in_string = !in_string;
+            }
+            if ch == '#' && !in_string {
+                break;
+            }
+            stripped.push(ch);
+        }
+        let line_text = stripped.trim();
+        if line_text.is_empty() {
+            continue;
+        }
+
+        if let Some(rest) = line_text.strip_prefix('[') {
+            let name = rest
+                .strip_suffix(']')
+                .ok_or_else(|| err(line, "unterminated section header"))?;
+            section = name.trim().to_string();
+            continue;
+        }
+
+        let (key, value) = line_text
+            .split_once('=')
+            .ok_or_else(|| err(line, "expected key = value"))?;
+        let key = key.trim();
+        let value = parse_value(value, line)?;
+
+        match (section.as_str(), key) {
+            ("glass", "refraction_strength") => config.glass.refraction_strength = number(value, line)?,
+            ("glass", "edge_thickness") => config.glass.edge_thickness = number(value, line)?,
+            ("glass", "chromatic_aberration") => config.glass.chromatic_aberration = number(value, line)?,
+            ("glass", "frosted_opacity") => config.glass.frosted_opacity = number(value, line)?,
+            ("glass", "grain_opacity") => config.glass.grain_opacity = number(value, line)?,
+            ("glass", "corner_radius") => config.glass.corner_radius = number(value, line)?,
+            ("glass", "shadow_opacity") => config.glass.shadow_opacity = number(value, line)?,
+            ("glass", "shadow_softness") => config.glass.shadow_softness = number(value, line)?,
+            ("glass", "opacity") => config.glass.opacity = number(value, line)?,
+            ("glass", "blur_radius") => config.glass.blur_radius = number(value, line)?,
+            ("glass", "tint") => config.glass.tint = colour(value, line)?,
+            ("wallpaper", "cols") => config.wallpaper.cols = number(value, line)? as u32,
+            ("wallpaper", "rows") => config.wallpaper.rows = number(value, line)? as u32,
+            ("wallpaper", "period") => config.wallpaper.period = number(value, line)?,
+            ("widgets", "list") => config.widgets = list(value, line)?,
+            _ => {} // unknown keys are ignored
+        }
+    }
+
+    config.glass.validate()?;
+    Ok(config)
+}
+
+fn number(value: Value, line: usize) -> Result<f32, ConfigError> {
+    match value {
+        Value::Number(n) => Ok(n),
+        _ => Err(err(line, "expected a number")),
+    }
+}
+
+fn colour(value: Value, line: usize) -> Result<[f32; 3], ConfigError> {
+    match value {
+        Value::Numbers(items) if items.len() == 3 => Ok([items[0], items[1], items[2]]),
+        _ => Err(err(line, "a tint needs three numbers")),
+    }
+}
+
+fn list(value: Value, line: usize) -> Result<Vec<String>, ConfigError> {
+    match value {
+        Value::List(items) => Ok(items),
+        _ => Err(err(line, "expected a list of strings")),
+    }
+}
+
+impl GlassParams {
+    /// The ranges the shader can take without looking wrong.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        let check = |name: &str, v: f32, lo: f32, hi: f32| -> Result<(), ConfigError> {
+            if v.is_finite() && v >= lo && v <= hi {
+                Ok(())
+            } else {
+                Err(ConfigError {
+                    line: 0,
+                    message: format!("{name} = {v} is outside {lo}..{hi}"),
+                })
+            }
+        };
+        check("refraction_strength", self.refraction_strength, 0.0, 8.0)?;
+        check("edge_thickness", self.edge_thickness, 0.5, 60.0)?;
+        check("chromatic_aberration", self.chromatic_aberration, 0.0, 0.2)?;
+        check("frosted_opacity", self.frosted_opacity, 0.0, 1.0)?;
+        check("grain_opacity", self.grain_opacity, 0.0, 1.0)?;
+        check("corner_radius", self.corner_radius, 0.0, 200.0)?;
+        check("shadow_opacity", self.shadow_opacity, 0.0, 1.0)?;
+        check("shadow_softness", self.shadow_softness, 0.5, 200.0)?;
+        check("opacity", self.opacity, 0.0, 1.0)?;
+        check("blur_radius", self.blur_radius, 0.0, 80.0)?;
+        for c in self.tint {
+            check("tint", c, 0.0, 1.0)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_file_is_the_defaults() {
+        let config = parse("").unwrap();
+        assert_eq!(config.glass, GlassParams::default());
+        assert_eq!(config.wallpaper, WallpaperConfig::default());
+        assert!(config.widgets.is_empty());
+    }
+
+    #[test]
+    fn reads_the_glass_numbers() {
+        let config = parse(
+            r#"
+            # the glass
+            [glass]
+            refraction_strength = 3.5
+            edge_thickness = 8.0
+            corner_radius = 24.0
+            tint = [0.9, 0.95, 1.0]
+            "#,
+        )
+        .unwrap();
+        assert_eq!(config.glass.refraction_strength, 3.5);
+        assert_eq!(config.glass.edge_thickness, 8.0);
+        assert_eq!(config.glass.corner_radius, 24.0);
+        assert_eq!(config.glass.tint, [0.9, 0.95, 1.0]);
+        // untouched keys keep their defaults
+        assert_eq!(config.glass.opacity, GlassParams::default().opacity);
+    }
+
+    #[test]
+    fn reads_the_wallpaper_and_the_widgets() {
+        let config = parse(
+            r#"
+            [wallpaper]
+            cols = 240
+            rows = 90
+            period = 14.0
+
+            [widgets]
+            list = ["clock", "calendar", "weather"]
+            "#,
+        )
+        .unwrap();
+        assert_eq!(config.wallpaper.cols, 240);
+        assert_eq!(config.wallpaper.rows, 90);
+        assert_eq!(config.wallpaper.period, 14.0);
+        assert_eq!(config.widgets, vec!["clock", "calendar", "weather"]);
+    }
+
+    #[test]
+    fn a_comment_after_a_value_is_ignored() {
+        let config = parse("[glass]\ncorner_radius = 12.0 # css px\n").unwrap();
+        assert_eq!(config.glass.corner_radius, 12.0);
+    }
+
+    #[test]
+    fn a_hash_inside_a_string_is_kept() {
+        let config = parse("[widgets]\nlist = [\"a#b\"]\n").unwrap();
+        assert_eq!(config.widgets, vec!["a#b"]);
+    }
+
+    #[test]
+    fn unknown_keys_are_ignored() {
+        let config = parse("[glass]\nnew_thing = 1.0\n[other]\nx = 2\n").unwrap();
+        assert_eq!(config.glass, GlassParams::default());
+    }
+
+    #[test]
+    fn a_bad_number_names_the_line() {
+        let error = parse("[glass]\ncorner_radius = wide\n").unwrap_err();
+        assert_eq!(error.line, 2);
+        assert!(error.message.contains("not a number"));
+    }
+
+    #[test]
+    fn a_line_without_an_equals_sign_is_an_error() {
+        let error = parse("[glass]\ncorner_radius 12\n").unwrap_err();
+        assert_eq!(error.line, 2);
+    }
+
+    #[test]
+    fn out_of_range_values_are_refused() {
+        let error = parse("[glass]\nopacity = 4.0\n").unwrap_err();
+        assert!(error.message.contains("opacity"));
+    }
+
+    #[test]
+    fn a_tint_needs_three_numbers() {
+        let error = parse("[glass]\ntint = [1.0, 0.5]\n").unwrap_err();
+        assert!(error.message.contains("three numbers"));
+    }
+}

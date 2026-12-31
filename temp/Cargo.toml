@@ -1,0 +1,12 @@
+[package]
+name = "bilva-temp"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Work staged by the TODO pass: config, shapes, item list, cursor glow, quality rules"
+
+[dependencies]
+bilva = { path = ".." }
+
+# Its own workspace root, like spike-b.
+[workspace]

@@ -16,8 +16,8 @@ pass on Windows 11 (see "Results so far").
 - [ ] Pick the GPU stack: wgpu-only (port the glass shader to WGSL) vs wgpu + a D3D11 island for the glass. **Done when** the choice and its reason are in the README.
 - [ ] Pick the wallpaper presentation path: `StretchDIBits` readback (proven) or DirectComposition (the plan). **Done when** Spike B answers it.
 - [x] Crate skeleton: `Cargo.toml` (name `bilva`, edition 2021), `src/lib.rs`, and the first tests — `src/glass.rs` (the shader maths), `src/slot.rs` (the desktop decision), `src/pause.rs` (PROBLEMS.md §6), `src/geometry.rs` (the frame grid), `src/window.rs` (styles, slotting order, desktop-tree lookup), `tests/spec.rs`. **Done when** `cargo test` passes: 53 tests.
-- [ ] `rustfmt.toml` and `cargo clippy -- -D warnings` clean. **Done when** both run without a warning.
-- [ ] Fill the licence: replace `Copyright [yyyy] [name of copyright owner]` in `LICENSE` with the real year and name; create the `NOTICE` file (PROBLEMS.md §14). **Done when** the appendix has no placeholder and `NOTICE` names BubuOS and ascii_wave.
+- [ ] `rustfmt.toml` and `cargo clippy -- -D warnings` clean. `rustfmt.toml` added 2026-12-31; clippy has not been run yet (no clippy in the sandbox that wrote it). **Done when** both run without a warning.
+- [x] Fill the licence: replace `Copyright [yyyy] [name of copyright owner]` in `LICENSE` with the real year and name; create the `NOTICE` file (PROBLEMS.md §14). **Done when** the appendix has no placeholder and `NOTICE` names BubuOS and ascii_wave. — done 2026-12-31 (`Copyright 2026 alphamax7`, `NOTICE` written).
 - [ ] Write a real README: what it is, a screenshot or GIF, build and run, known limits. **Done when** someone can build it without asking a question.
 
 ---
@@ -36,8 +36,8 @@ pass on Windows 11 (see "Results so far").
 - [ ] **Spike C — readback cost.** Only if Spike B fails: double-buffer the readback buffer (render frame N+1 while frame N is copied out). **Done when** a frame-time log shows the fps ceiling above 24.
 - [ ] **Spike D — desktop capture (PROBLEMS.md §4, §5).** `tests/windows.rs::desktop_duplication_gives_a_frame_of_the_screen_size` — **passes on Windows 11, 2026-12-31**: a 1920×1080 frame in format 87 (`B8G8R8A8_UNORM`). The format list now asks for `R16G16B16A16_FLOAT` first and the dirty rects are read. `an_excluded_window_is_absent_from_the_capture` — **passes on Windows 11, 2026-12-31**: the magenta window is 32400/32400 sampled pixels of the frame before `WDA_EXCLUDEFROMCAPTURE` and 0/32400 after. Still to do: recreating on `DXGI_ERROR_ACCESS_LOST`, and the cost per frame.
 - [ ] **Spike E — click-through input (PROBLEMS.md §3).** `tests/windows.rs::a_click_passes_through_the_glass_overlay_but_not_through_an_element` — **passes on Windows 11, 2026-12-31**: a synthetic click over a layered + transparent overlay reaches the window below, and so does one over the DComp-style overlay (with `WS_EX_NOREDIRECTIONBITMAP`) — the style bits from `window::ex_style(GlassOverlay)` work as designed; a `GlassElement` window takes the click itself. **Still to do:** the `SetWindowRgn` alternative, and a click on a dock icon that reaches Bilva.
-- [ ] **Spike F — shader port.** Port `glass.hlsl` PSMain to WGSL: squircle SDF, exponential lens refraction, chromatic split, mip blur + Vogel taps, premultiplied output. **Done when** a WGSL test frame matches the HLSL reference (same uniforms, pixel diff small).
-- [ ] **Spike G — liquid merge.** Port `FlowSd` / `FlowOwn` (exponential smooth-min over ≤12 rects) to WGSL. **Done when** two rounded rects pulled together show one seamless lens.
+- [ ] **Spike F — shader port.** Port `glass.hlsl` PSMain to WGSL: squircle SDF, exponential lens refraction, chromatic split, mip blur + Vogel taps, premultiplied output. **Written 2026-12-31:** `temp/shaders/glass.wgsl` (the kit layers, the text shape and PSFrame are not ported). **Not compiled yet** — no naga here. **Done when** a WGSL test frame matches the HLSL reference (same uniforms, pixel diff small).
+- [ ] **Spike G — liquid merge.** Port `FlowSd` / `FlowOwn` (exponential smooth-min over ≤12 rects) to WGSL. **Written 2026-12-31:** `temp/shaders/flow.wgsl` (flow_sd, flow_weight, flow_own, flow_opacity). **Not compiled yet.** **Done when** two rounded rects pulled together show one seamless lens.
 - [ ] **Spike H — glass over the live wallpaper.** Refract the wallpaper texture directly (no capture) under the dock. **Done when** the dock's rim visibly bends the waves.
 - [ ] Write down every spike result in FINDINGS.md, including failures. **Done when** Phase 2 has no unanswered question.
 
@@ -47,8 +47,8 @@ pass on Windows 11 (see "Results so far").
 
 - [ ] Bring in the ascii_wave pipeline: 7 passes (cells, spray, resolve, combine, light, halo, composite) as wgpu compute + one render pass. **Done when** the shoreline renders at 1920×1080 into a texture.
 - [ ] Runtime glyph atlas from `DejaVuSansMono.ttf` with `ab_glyph` (`R8Unorm`), atlas licence file shipped. **Done when** glyphs are drawn from the atlas.
-- [ ] One source of truth for frame geometry (1920×1080, 8×12 cells, 240×90, 14 s period) — generate the WGSL constants from Rust at build time instead of duplicating them. **Done when** changing one constant changes both sides.
-- [ ] Cursor glow: `GetCursorPos` → client, previous-sample streak, uniform block. **Done when** the glow follows the pointer.
+- [x] One source of truth for frame geometry (1920×1080, 8×12 cells, 240×90, 14 s period) — generate the WGSL constants from Rust at build time instead of duplicating them. **Done 2026-12-31:** `build.rs` reads `src/geometry.rs` (evaluates `WIDTH / CELL_W` and the like) and writes `$OUT_DIR/geometry.wgsl`; `tests/geometry_wgsl.rs` checks the 8 constants and that every `pub const` is generated.
+- [ ] Cursor glow: `GetCursorPos` → client, previous-sample streak, uniform block. **Maths staged 2026-12-31:** `temp/src/glow.rs` (hard rim to 0.80 R, the streak cap). **Done when** the glow follows the pointer.
 - [ ] Explorer-restart handling (PROBLEMS.md §7): handle the `TaskbarCreated` message, hook `EVENT_OBJECT_DESTROY` on the WorkerW, re-run the slotting, retry with a deadline. **Done when** an Explorer restart leaves the wallpaper in place.
 - [ ] Z-order watchdog on a timer, with the interval configurable. **Done when** the wallpaper survives a shell restart.
 - [ ] Pause rule (PROBLEMS.md §6): `SHQueryUserNotificationState` on a 1–2 s timer; pause on D3D fullscreen and presentation mode; `QUNS_BUSY` as an optional heuristic; geometric fallback; pause on lock and remote session. **Done when** a fullscreen game shows no measurable GPU use from Bilva.
@@ -58,13 +58,13 @@ pass on Windows 11 (see "Results so far").
 
 ## Phase 3 — Core (the glass shell layer)
 
-- [ ] Ported glass shader in WGSL with the parameter block from `glass.hlsl` (`uA`..`uK`): refraction, edge thickness, chromatic aberration, frosted opacity, grain, corner radius, shadow, tint, opacity. **Done when** one rounded-rect glass item draws over the wallpaper.
-- [ ] Shape switch: rounded rect, pill thumb, text SDF, speech bubble. **Done when** all four draw.
+- [ ] Ported glass shader in WGSL with the parameter block from `glass.hlsl` (`uA`..`uK`): refraction, edge thickness, chromatic aberration, frosted opacity, grain, corner radius, shadow, tint, opacity. **Staged:** `temp/shaders/glass.wgsl`. **Done when** one rounded-rect glass item draws over the wallpaper.
+- [ ] Shape switch: rounded rect, pill thumb, text SDF, speech bubble. **SDFs staged:** `temp/src/shapes.rs` (bubble + pill, 7 tests); rounded rect is in `src/glass.rs`; text is not started. **Done when** all four draw.
 - [ ] Backdrop from Desktop Duplication, changed rects only; own window excluded (PROBLEMS.md §4, §5). **Done when** a moving window behind the glass bends correctly.
-- [ ] Item list: draw back-to-front, scissor each item to its bounding box, premultiplied "over". **Done when** overlapping glass items composite without seams.
+- [ ] Item list: draw back-to-front, scissor each item to its bounding box, premultiplied "over". **Logic staged:** `temp/src/items.rs` (`draw_order`, `scissor_rect`, `over`, 9 tests). **Done when** overlapping glass items composite without seams.
 - [ ] Input layer per Spike E (PROBLEMS.md §3): one window per interactive element, or a window region; `MA_NOACTIVATE`; no reliance on `WM_NCHITTEST` on a DComp window. **Done when** clicks pass through the glass and its buttons still take clicks.
 - [ ] Shader hot-reload (PROBLEMS.md §13): watch the `.wgsl` files, validate with `naga` before swapping, keep the last good pipeline on error, behind a debug flag. **Done when** saving the file changes the glass without a restart.
-- [ ] One config file (TOML) for glass parameters, wallpaper constants and widget list. **Done when** editing it changes the running app.
+- [ ] One config file (TOML) for glass parameters, wallpaper constants and widget list. **Parser staged:** `temp/src/config.rs` (a TOML subset reader, range checks, 10 tests). **Done when** editing it changes the running app.
 - [ ] Text layer: SDF text for the glass, plain atlas text for widgets. **Done when** the clock renders in glass.
 
 ---
@@ -91,7 +91,7 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 
 ## Phase 5 — Polish and ship
 
-- [ ] Lighter shader path for integrated GPUs (PROBLEMS.md §11): pick the 8-tap mode automatically, drop the wallpaper resolution on battery, cap the frame rate. **Done when** it is selected automatically.
+- [ ] Lighter shader path for integrated GPUs (PROBLEMS.md §11): pick the 8-tap mode automatically, drop the wallpaper resolution on battery, cap the frame rate. **Rules staged:** `temp/src/quality.rs` (integrated → 8 taps, half resolution, 30 fps; 4 tests). **Done when** it is selected automatically.
 - [ ] Escape hatch: `Ctrl+Alt+Shift+Q` to quit, a watchdog that restores the taskbar, a `restore-taskbar` fallback.
 - [ ] Crash-safe: no leftover layered window, no orphan process.
 - [ ] Distribution (PROBLEMS.md §15): zip with the exe, SHA-256 on the release page, code signing decided, Smart App Control noted in the README.

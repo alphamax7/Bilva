@@ -56,6 +56,7 @@ Bilva is a combination of three studied sources, credited in
 | [`FINDINGS/`](FINDINGS/README.md) | one file per tool from the Themia list: what its repo and issues say is worth using |
 | [`PROBLEMS.md`](PROBLEMS.md) | the 15 problems Bilva will hit, each with ordered solution steps and its sources |
 | `src/`, `tests/` | the first code: the glass shader's maths, the desktop-slot decision, the window styles and desktop-tree lookup, the pause rules and the frame grid, with tests; `tests/windows.rs` checks the Win32 side |
+| `temp/` | work staged by the TODO pass: the TOML config, the bubble SDF, the item list, the cursor glow, the quality rules, and the WGSL ports (`temp/shaders/glass.wgsl`, `flow.wgsl`) — see `temp/README.md` |
 | `LICENSE` | Apache-2.0 |
 
 The code so far is the pure logic the documents pin down (glass maths, the
@@ -71,7 +72,8 @@ The crate is a library of pure logic, plus one Windows-only test file that
 calls the real Win32 API:
 
 ```sh
-cargo test                   # 53 pure-logic tests, any OS
+cargo test                   # 56 pure-logic tests, any OS (53 + the geometry WGSL check)
+cd temp && cargo test        # 37 tests: the staged TODO work
 cargo test --test windows    # on Windows: the slot recipe, Desktop Duplication, capture exclusion, click-through input, DWM, DPI, ...
 cargo test --test windows -- --test-threads=1   # the same, one at a time (they share the desktop)
 ```

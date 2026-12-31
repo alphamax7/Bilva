@@ -1,0 +1,313 @@
+// Bilva glass shader — WGSL port of BubuOS shader/glass.hlsl (MIT licence,
+// https://github.com/Hellomyfriend19/BubuOS), written for Spike F.
+//
+// One pass draws one glass item into a transparent, premultiplied,
+// monitor-sized layer. `gDesktop` is what is behind the item (the desktop
+// capture + everything already drawn), with mip maps for the wide blur.
+//
+// Ported: sdRoundRect (squircle), BubbleSd, Cdf, the exponential lens
+// refraction, the "spine" rim reflection, the chromatic split, the mip blur
+// with Vogel taps (20 and 8), the press light, the grain, the hairline edge,
+// the drop shadow and the premultiplied "over".
+//
+// NOT ported: the Apple-design-kit layers (uK > 0.5 — KitFill/KitInner and
+// the label), the text shape (uI.x = 2 — it needs the SDF texture lookup),
+// and PSFrame (rounded corners on other apps' windows).
+
+struct Params {
+    a: vec4<f32>, // xy window size (px)        zw glass centre in window (px)
+    b: vec4<f32>, // xy glass size (px)         zw window origin in capture (px)
+    c: vec4<f32>, // xy capture size (px)       z dpr    w time (s)
+    d: vec4<f32>, // x refraction  y edgeThickness  z chromaticAberration  w frostedOpacity
+    e: vec4<f32>, // x grainOpacity  y cornerRadius  z shadowOpacity  w shadowSoftness
+    f: vec4<f32>, // rgb glassTint  w overall opacity
+    g: vec4<f32>, // clip rect (left, top, right, bottom) in window px
+    h: vec4<f32>, // xy shadow offset (css px)  z shadow edge-fade distance (px)  w rim bend
+    i: vec4<f32>, // x shape: 0 rounded rect, 1 pill, 3 speech bubble
+                  // y capture scale (0.5..1)   z blur radius (css px)   w refraction (pill)
+    j: vec4<f32>, // rounded rect: x press light (0..1)  yz its centre  w its radius
+                  // bubble: x tail x  y tail height  z 1 down, -1 up
+    k: vec4<f32>, // x kit layer (unused here)  y glow size  z strength  w performance mode (>0.5: 8 taps)
+};
+
+@group(0) @binding(0) var<uniform> u: Params;
+@group(0) @binding(1) var gDesktop: texture_2d<f32>;
+@group(0) @binding(2) var gLinear: sampler;
+
+fn sat(x: f32) -> f32 {
+    return clamp(x, 0.0, 1.0);
+}
+
+fn sat3(x: vec3<f32>) -> vec3<f32> {
+    return clamp(x, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// One oversized triangle covering the whole window. No vertex buffer needed.
+@vertex
+fn vs_main(@builtin(vertex_index) id: u32) -> @builtin(position) vec4<f32> {
+    let t = vec2<f32>(f32((id << 1u) & 2u), f32(id & 2u));
+    return vec4<f32>(t * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 0.0, 1.0);
+}
+
+// Continuous corners ("squircle"): they start earlier and bend softer than a
+// circle. Circles and pills have no straight edge to start from and stay round.
+fn sd_round_rect(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+    let k = sat((min(b.x, b.y) / max(r, 0.01) - 1.0) / 0.4);
+    if (k > 0.001 && r > 0.5) {
+        let big_r = r * (1.0 + 0.4 * k);
+        let n = 2.0 + 0.96 * k;
+        let q = abs(p) - b + vec2<f32>(big_r);
+        var d1 = max(q.x, q.y);
+        if (min(q.x, q.y) > 0.0) {
+            d1 = pow(pow(abs(q.x), n) + pow(abs(q.y), n), 1.0 / n);
+        }
+        return d1 - big_r;
+    }
+    let d = abs(p) - b + vec2<f32>(r);
+    return min(max(d.x, d.y), 0.0) + length(max(d, vec2<f32>(0.0))) - r;
+}
+
+// Speech bubble: the capsule and a small rounded wedge flow into each other.
+fn bubble_sd(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+    let t = max(u.j.y, 0.01);
+    let bb = t * 1.12;
+    let tip = t * 0.16;
+    let len = sqrt(t * t + bb * bb);
+    let body = sd_round_rect(p, b, r);
+    let q = vec2<f32>(abs(p.x - u.j.x), p.y * u.j.z - (b.y + t - tip));
+    let side = dot(q, vec2<f32>(t, bb) / len);
+    let along = dot(q, vec2<f32>(bb, -t) / len);
+    let near = select(side, length(q), along < 0.0);
+    let wedge = max(near - tip, b.y - 3.0 - p.y * u.j.z);
+    let k = t * 0.55;
+    let h = max(k - abs(body - wedge), 0.0) / k;
+    return min(body, wedge) - h * h * k * 0.25;
+}
+
+fn shape_sd(p: vec2<f32>, half_size: vec2<f32>, corner_radius: f32) -> f32 {
+    if (u.i.x > 2.5) {
+        return bubble_sd(p, half_size, corner_radius);
+    }
+    return sd_round_rect(p, half_size, corner_radius);
+}
+
+// The Gaussian CDF approximation the drop shadow is built from.
+fn cdf(z: f32) -> f32 {
+    let t = 1.0 / (1.0 + 0.2316419 * abs(z));
+    let q = 0.3989423 * exp(-0.5 * z * z) * t
+        * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    return select(q, 1.0 - q, z > 0.0);
+}
+
+fn hash21(p: vec2<f32>) -> f32 {
+    var q = fract(p * vec2<f32>(123.34, 456.21));
+    let d = dot(q, q + vec2<f32>(45.32));
+    q += vec2<f32>(d);
+    return fract(q.x * q.y);
+}
+
+fn noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let w = f * f * (3.0 - 2.0 * f);
+    let a = hash21(i);
+    let b = hash21(i + vec2<f32>(1.0, 0.0));
+    let c = hash21(i + vec2<f32>(0.0, 1.0));
+    let d = hash21(i + vec2<f32>(1.0, 1.0));
+    return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
+}
+
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let dpr = u.c.z;
+    let time = u.c.w;
+    let refraction_strength = u.d.x;
+    let edge_thickness = u.d.y;
+    let chromatic = u.d.z;
+    let frosted_opacity = u.d.w;
+    let grain_opacity = u.e.x;
+    let corner_radius = u.e.y;
+    let shadow_opacity = u.e.z;
+    let shadow_softness = u.e.w;
+    let tint = u.f.rgb;
+
+    // All geometry is in "css px" (device px / dpr) so the numbers keep their
+    // meaning at any display scale.
+    let px = pos.xy;
+    let pixel = px / dpr;
+    let centre = u.a.zw / dpr;
+    let half_size = u.b.xy * 0.5 / dpr;
+
+    let p = pixel - centre;
+    let sd = shape_sd(p, half_size, corner_radius);
+
+    // anti-aliased coverage: one device pixel of transition at the edge
+    let cov = sat(0.5 - sd * dpr);
+
+    // drop shadow, only where the glass does not cover it
+    var shadow_a = 0.0;
+    if (cov < 1.0) {
+        shadow_a = shadow_opacity
+            * exp(-max(shape_sd(p - u.h.xy, half_size, corner_radius), 0.0) / shadow_softness);
+        shadow_a *= smoothstep(
+            0.0,
+            u.h.z * dpr,
+            min(min(px.x - u.g.x, u.g.z - px.x), min(px.y - u.g.y, u.g.w - px.y)),
+        );
+    }
+
+    var glass_rgb = vec3<f32>(0.0);
+
+    if (sd < 1.0 / dpr) {
+        let d_edge = max(-sd, 0.0);
+
+        // exponential "lens" profile: strongest bend right at the rim
+        let slope = exp(-d_edge / edge_thickness) / edge_thickness;
+
+        var normal2d = vec2<f32>(0.0);
+        if (u.i.x > 0.5 || d_edge < 4.0 || slope * refraction_strength * 120.0 * dpr > 0.03) {
+            // surface normal from the SDF gradient
+            let eps = 1.0;
+            let sd_dx = shape_sd(p + vec2<f32>(eps, 0.0), half_size, corner_radius);
+            let sd_dy = shape_sd(p + vec2<f32>(0.0, eps), half_size, corner_radius);
+            let grad = vec2<f32>(sd_dx - sd, sd_dy - sd) / eps;
+            let n_dir = select(
+                vec2<f32>(0.0),
+                normalize(grad),
+                length(grad) > 0.001,
+            );
+
+            let border_rim = select(0.0, (4.0 - d_edge) * 0.12, d_edge < 4.0);
+            normal2d = -n_dir * (slope * refraction_strength * 120.0 + border_rim * 25.0 * u.h.w);
+
+            // The outermost line is a reflection. It looks at the "spine" of
+            // the glass, a rectangle as far inside as the rim can see, instead
+            // of straight inwards — so what the short side reflects runs on
+            // around the corner.
+            if (u.i.x < 0.5 && u.h.w > 0.001) {
+                let reach = refraction_strength * 120.0 / edge_thickness + 12.0 * u.h.w;
+                let spine = max(half_size - vec2<f32>(max(reach, corner_radius)), vec2<f32>(0.0));
+                let to = clamp(p, -spine, spine) - p;
+                let len = length(to);
+                let far = select(
+                    1.0,
+                    clamp((len + d_edge) / max(reach, 0.01), 1.0, 1.4),
+                    reach >= corner_radius,
+                );
+                let w = (1.0 - smoothstep(1.2, 3.4, d_edge)) * step(0.5, len);
+                let aim = to / max(len, 0.5) * far;
+                let bend = slope * refraction_strength * 120.0 + border_rim * 25.0 * u.h.w;
+                normal2d = mix(
+                    normal2d,
+                    aim * bend,
+                    exp(-d_edge * d_edge / (2.0 * 7.0 * 7.0)) * step(0.5, len),
+                );
+                normal2d = mix(normal2d, aim * reach, w);
+            }
+            // where a bubble's tail begins the edges would bend the picture
+            // against each other: calm there
+            if (u.i.x > 2.5) {
+                normal2d *= mix(
+                    0.08,
+                    1.0,
+                    smoothstep(
+                        u.j.y * 0.9,
+                        u.j.y * 2.6,
+                        length(p - vec2<f32>(u.j.x, half_size.y * u.j.z)),
+                    ),
+                );
+            }
+        }
+
+        // pixel offset (device px) -> uv offset in the capture texture
+        let inv_size = 1.0 / u.c.xy;
+        let uv_base = px * inv_size;
+        let uv_offset = normal2d * dpr * inv_size;
+
+        let lo = 0.5 * inv_size;
+        let hi = 1.0 - lo;
+        let uv_r = clamp(uv_base + uv_offset * (1.0 + chromatic * 4.0), lo, hi);
+        let uv_g = clamp(uv_base + uv_offset, lo, hi);
+        let uv_b = clamp(uv_base + uv_offset * (1.0 - chromatic * 4.0), lo, hi);
+
+        var refracted = vec3<f32>(0.0);
+        let blur_radius = u.i.z;
+
+        if (u.i.x < 0.5 || u.i.x > 1.5) {
+            if (blur_radius > 0.05) {
+                // the mip map does most of the blur, the taps smooth it
+                let lod = max(log2(max(blur_radius * dpr * u.i.y / 2.2, 1.0)), 0.0);
+                let rad = blur_radius * dpr * inv_size;
+                let split = uv_offset * chromatic * 4.0 * u.c.xy;
+
+                if (u.k.w > 0.5) {
+                    // performance mode: fewer taps from a smaller copy
+                    var acc = vec3<f32>(0.0);
+                    for (var k: i32 = 0; k < 8; k = k + 1) {
+                        let ang = f32(k) * 2.39996323;
+                        let off = vec2<f32>(cos(ang), sin(ang))
+                            * sqrt((f32(k) + 0.5) / 8.0) * rad;
+                        acc += textureSampleLevel(gDesktop, gLinear, clamp(uv_g + off, lo, hi), lod + 0.5).rgb;
+                    }
+                    refracted = acc / 8.0;
+                } else if (dot(split, split) < 0.0225) {
+                    // away from the edges the colours do not split
+                    var acc = vec3<f32>(0.0);
+                    for (var k: i32 = 0; k < 20; k = k + 1) {
+                        let ang = f32(k) * 2.39996323;
+                        let off = vec2<f32>(cos(ang), sin(ang))
+                            * sqrt((f32(k) + 0.5) / 20.0) * rad;
+                        acc += textureSampleLevel(gDesktop, gLinear, clamp(uv_g + off, lo, hi), lod).rgb;
+                    }
+                    refracted = acc / 20.0;
+                } else {
+                    var acc = vec3<f32>(0.0);
+                    for (var k: i32 = 0; k < 20; k = k + 1) {
+                        let ang = f32(k) * 2.39996323;
+                        let b = vec2<f32>(cos(ang), sin(ang))
+                            * sqrt((f32(k) + 0.5) / 20.0) * rad;
+                        acc.r += textureSampleLevel(gDesktop, gLinear, clamp(uv_r + b, lo, hi), lod).r;
+                        acc.g += textureSampleLevel(gDesktop, gLinear, clamp(uv_g + b, lo, hi), lod).g;
+                        acc.b += textureSampleLevel(gDesktop, gLinear, clamp(uv_b + b, lo, hi), lod).b;
+                    }
+                    refracted = acc / 20.0;
+                }
+            } else {
+                refracted = vec3<f32>(
+                    textureSampleLevel(gDesktop, gLinear, uv_r, 0.0).r,
+                    textureSampleLevel(gDesktop, gLinear, uv_g, 0.0).g,
+                    textureSampleLevel(gDesktop, gLinear, uv_b, 0.0).b,
+                );
+            }
+        } else {
+            refracted = vec3<f32>(
+                textureSampleLevel(gDesktop, gLinear, uv_r, 0.0).r,
+                textureSampleLevel(gDesktop, gLinear, uv_g, 0.0).g,
+                textureSampleLevel(gDesktop, gLinear, uv_b, 0.0).b,
+            );
+        }
+
+        var g = mix(refracted, tint, frosted_opacity);
+
+        // press light: a white radial gradient, "overlay" blended
+        if (u.i.x < 0.5 && u.j.x > 0.001) {
+            let q = sat(length(p - u.j.yz) / max(u.j.w, 1.0));
+            let a = u.j.x * (1.0 - smoothstep(0.0, 1.0, q));
+            let ov = sat3(2.0 * g);
+            g = mix(g, ov, 0.55 * a) + vec3<f32>(0.08 * a);
+        }
+
+        let grain = (noise(px + vec2<f32>(time * 12.0, 0.0)) - 0.5) * grain_opacity;
+        g += vec3<f32>(grain);
+
+        let hairline = 1.0 - smoothstep(0.0, 1.5, abs(sd));
+        g += vec3<f32>(0.25 * hairline);
+
+        glass_rgb = sat3(g);
+    }
+
+    // Premultiplied "over": glass on top of shadow
+    let glass = vec4<f32>(glass_rgb, 1.0) * cov;
+    let shadow = vec4<f32>(0.0, 0.0, 0.0, shadow_a);
+    return (glass + shadow * (1.0 - cov)) * u.f.w;
+}
