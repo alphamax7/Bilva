@@ -270,3 +270,19 @@ Intel UHD, 1920x1080 at 125% scaling), not read in a document.
   (`DWMWA_WINDOW_CORNER_PREFERENCE`), gated by `bilva::corners::should_round`;
   tiling snaps the foreground window with `SetWindowPos` to a
   `bilva::tiling::grid` zone.
+
+## 6. Spike results (2026-12-31)
+
+| spike | question | result |
+|---|---|---|
+| **A** — the wallpaper slot | can a window be parented below the icons on 24H2? | **yes** — Progman `0x00200080` → raised; slot recipe works; 49/53 desktop points magenta, z-order check passed |
+| **B** — DirectComposition below the icons | does wgpu `DxgiFromVisual` present in the slot? | **yes** — surface created, `SPIKE B: OK`, 47/54 points magenta on Intel UHD; the click test on a DComp window passes |
+| **C** — readback cost | only if B fails | **dropped** — B passed |
+| **D** — desktop capture | does `DuplicateOutput1` work? | **yes** — 1920×1080, format 87; exclusion 1.000 → 0.000 magenta; `ACCESS_LOST` now re-opens the duplication |
+| **E** — click-through input | do clicks pass through the glass? | **yes** — both overlay styles pass the click to the target, the element takes its own; a `GlassElement` window over the pill prints `element clicked` |
+| **F** — shader port | does the WGSL glass shader compile and draw? | **yes** — naga accepts `glass.wgsl`; the `bilva-glass` render tests pass on the RTX 3050 |
+| **G** — liquid merge | does `flow.wgsl` compile? | **compile test added** (`the_flow_shader_compiles`) — run on Windows to confirm |
+| **H** — glass over the live wallpaper | refract the wallpaper texture directly | **not done** — the glass refracts the captured desktop instead |
+
+Failures and surprises are recorded in §5 above (the black capture from an excluded
+window, the black first frame, the display adapter, the DPI virtualisation).

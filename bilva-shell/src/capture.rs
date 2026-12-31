@@ -49,6 +49,8 @@ const D3D_DRIVER_TYPE_UNKNOWN: u32 = 0;
 const D3D11_CREATE_DEVICE_BGRA_SUPPORT: u32 = 0x20;
 const DXGI_FORMAT_B8G8R8A8_UNORM: u32 = 87;
 const DXGI_ERROR_WAIT_TIMEOUT: u32 = 0x887A_0027;
+/// The duplication was lost (mode change, a full-screen app, the lock screen).
+const DXGI_ERROR_ACCESS_LOST: u32 = 0x887A_0026;
 const D3D11_USAGE_STAGING: u32 = 3;
 const D3D11_CPU_ACCESS_READ: u32 = 0x20000;
 const D3D11_MAP_READ: u32 = 1;
@@ -280,6 +282,20 @@ impl Capture {
         }
     }
 
+    /// Re-open the duplication after `DXGI_ERROR_ACCESS_LOST` (a display mode
+    /// change, a full-screen app, the lock screen).
+    fn reopen(&mut self) {
+        unsafe {
+            if !self.duplication.is_null() {
+                release(self.duplication);
+            }
+            self.duplication = open_duplication(&self.gpu).unwrap_or(null_mut());
+            if self.duplication.is_null() {
+                eprintln!("[capture] could not re-open Desktop Duplication");
+            }
+        }
+    }
+
     /// Grab the next frame into `out` as RGBA8 (`width` x `height`).
     /// Returns the frame size when a new frame arrived; `None` on a timeout
     /// (a still desktop produces no frame) or on an unexpected format.
@@ -295,6 +311,11 @@ impl Capture {
                 info.as_mut_ptr() as *mut u8,
                 &mut resource,
             );
+            if hr as u32 == DXGI_ERROR_ACCESS_LOST {
+                // the duplication died: open a new one and try again next time
+                self.reopen();
+                return None;
+            }
             if hr as u32 == DXGI_ERROR_WAIT_TIMEOUT || hr != 0 || resource.is_null() {
                 return None;
             }

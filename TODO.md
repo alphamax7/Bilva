@@ -39,7 +39,7 @@ pass on Windows 11 (see "Results so far").
 - [x] **Spike F — shader port.** Port `glass.hlsl` PSMain to WGSL: squircle SDF, exponential lens refraction, chromatic split, mip blur + Vogel taps, premultiplied output. **Written 2026-12-31:** `src/shaders/glass.wgsl` (the kit layers, the text shape and PSFrame are not ported; `src/shaders.rs` includes it). **Compiles and draws, 2026-12-31:** naga accepts it and the `bilva-glass` render tests pass on the RTX 3050 (rounded rect, two items, pill + bubble, text SDF).
 - [ ] **Spike G — liquid merge.** Port `FlowSd` / `FlowOwn` (exponential smooth-min over ≤12 rects) to WGSL. **Written 2026-12-31:** `src/shaders/flow.wgsl` (flow_sd, flow_weight, flow_own, flow_opacity). **Compile test added 2026-12-31:** `bilva-glass/tests/render.rs::the_flow_shader_compiles` creates the module inside a wgpu error scope — run it on Windows to confirm naga accepts flow.wgsl.
 - [ ] **Spike H — glass over the live wallpaper.** Refract the wallpaper texture directly (no capture) under the dock. **Done when** the dock's rim visibly bends the waves.
-- [ ] Write down every spike result in FINDINGS.md, including failures. **Done when** Phase 2 has no unanswered question.
+- [x] Write down every spike result in FINDINGS.md, including failures. **Done 2026-12-31:** `FINDINGS.md` §6 — A, B, D, E, F pass; C dropped; G has a compile test; H not done.
 
 ---
 
