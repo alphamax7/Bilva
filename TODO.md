@@ -80,7 +80,7 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [ ] **Notification panel** under a large glass clock.
 - [ ] **Overview** (`Win+Tab`) and **app switcher** (`Alt+Tab`) with live previews.
 - [ ] **Screenshots** (screen / area / window) with a floating thumbnail.
-- [ ] **Rounded corners on other apps' windows** (PROBLEMS.md §9): `DwmSetWindowAttribute` with `DWMWA_WINDOW_CORNER_PREFERENCE` on Windows 11 build 22000+; skip elevated windows and windows with per-pixel alpha or window regions. **Done when** the corners round without Bilva drawing anything.
+- [ ] **Rounded corners on other apps' windows** (PROBLEMS.md §9): `DwmSetWindowAttribute` with `DWMWA_WINDOW_CORNER_PREFERENCE` on Windows 11 build 22000+; skip elevated windows and windows with per-pixel alpha or window regions. **Decision logic in the crate 2026-12-31:** `src/corners.rs` (`should_round`: skip elevated, layered, region, cloaked, own windows; 4 tests) — the DWM call itself is the existing `tests/windows.rs` test. **Done when** the corners round without Bilva drawing anything.
 - [ ] **Flyouts**: replace the volume/brightness popups (the ModernFlyouts idea — hook + helper + one window).
 - [ ] **Taskbar** (PROBLEMS.md §8): decide tint vs replace first; do not replace in v1; if tinted, keep the injected part tiny and never block Explorer. **Decided 2026-12-31: leave the taskbar alone in v1 — no tint, no replace, no hook into Explorer.** **Done when** the fallback path exists.
 - [ ] **Tiling**: FancyZones-style snap zones or FancyWM-style keyboard tiling.

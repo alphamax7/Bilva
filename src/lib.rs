@@ -14,6 +14,7 @@
 //!   lookup (`PROBLEMS.md` §1, §3).
 
 pub mod config;
+pub mod corners;
 pub mod geometry;
 pub mod glass;
 pub mod glow;
