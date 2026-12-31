@@ -54,6 +54,10 @@ const MOD_SHIFT: u32 = 0x0004;
 
 /// Ctrl+Alt+S asks for a screenshot of the last captured desktop.
 static SCREENSHOT_REQUESTED: AtomicBool = AtomicBool::new(false);
+/// Ctrl+Alt+W asks for a screenshot of just the foreground window.
+static WINDOW_SHOT_REQUESTED: AtomicBool = AtomicBool::new(false);
+const HOTKEY_SHOT_WINDOW: i32 = 9;
+const VK_W: u32 = 0x57;
 
 /// Ctrl+Alt+O toggles the window overview.
 const HOTKEY_OVERVIEW: i32 = 4;
@@ -506,6 +510,25 @@ fn text_sdf(font_bytes: &[u8], text: &str, px: f32, w: usize, h: usize) -> Vec<f
         .collect()
 }
 
+/// Crop a rectangle out of an RGBA frame.
+fn crop_rgba(rgba: &[u8], width: u32, height: u32, rect: [i32; 4]) -> Option<Vec<u8>> {
+    let (x0, y0) = (rect[0].max(0) as u32, rect[1].max(0) as u32);
+    let x1 = (rect[0] + rect[2]).clamp(0, width as i32) as u32;
+    let y1 = (rect[1] + rect[3]).clamp(0, height as i32) as u32;
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let (w, h) = (x1 - x0, y1 - y0);
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let i = ((y * width + x) * 4) as usize;
+            out.extend_from_slice(&rgba[i..i + 4]);
+        }
+    }
+    Some(out)
+}
+
 /// Write an RGBA frame as a binary PPM (P6), the simplest image file there is.
 fn write_ppm(path: &str, rgba: &[u8], width: u32, height: u32) -> std::io::Result<()> {
     use std::io::Write;
@@ -632,6 +655,11 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         let open = !OVERVIEW_OPEN.load(Ordering::SeqCst);
         OVERVIEW_OPEN.store(open, Ordering::SeqCst);
         println!("[shell] overview {}", if open { "open" } else { "closed" });
+        return 0;
+    }
+    if msg == WM_HOTKEY && wparam == HOTKEY_SHOT_WINDOW as usize {
+        WINDOW_SHOT_REQUESTED.store(true, Ordering::SeqCst);
+        println!("[shell] window screenshot requested");
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_SHOT as usize {
@@ -1032,6 +1060,13 @@ fn main() {
 
     // the screenshot hotkey: Ctrl+Alt+S is often taken by another program,
     // so try a few combinations and use the first one that registers
+    let win_shot = unsafe {
+        RegisterHotKey(hwnd, HOTKEY_SHOT_WINDOW, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_W)
+    };
+    println!(
+        "[shell] window screenshot hotkey Ctrl+Alt+W: {}",
+        if win_shot != 0 { "registered" } else { "not available" }
+    );
     let shot_candidates = [
         (MOD_CONTROL | MOD_ALT, VK_S, "Ctrl+Alt+S"),
         (MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_S, "Ctrl+Alt+Shift+S"),
@@ -1118,6 +1153,8 @@ fn main() {
         println!("[shell] notification element {notify_el:p} ({notify_h}px tall)");
     }
 
+    let mut thumb_until: Option<std::time::Instant> = None;
+
     println!("[shell] drawing; Ctrl+C to stop");
 
     loop {
@@ -1180,11 +1217,40 @@ fn main() {
         if SCREENSHOT_REQUESTED.swap(false, Ordering::SeqCst) {
             if backdrop.len() == (width * height * 4) as usize {
                 match write_ppm("screenshot.ppm", &backdrop, width, height) {
-                    Ok(()) => println!("[shell] screenshot.ppm written ({width}x{height})"),
+                    Ok(()) => {
+                        println!("[shell] screenshot.ppm written ({width}x{height})");
+                        thumb_until = Some(std::time::Instant::now() + Duration::from_secs(4));
+                    }
                     Err(e) => println!("[shell] screenshot failed: {e}"),
                 }
             } else {
                 println!("[shell] screenshot: no backdrop yet");
+            }
+        }
+
+        // Ctrl+Alt+W: crop the foreground window out of the backdrop
+        if WINDOW_SHOT_REQUESTED.swap(false, Ordering::SeqCst) {
+            unsafe {
+                let fg = GetForegroundWindow();
+                let mut r = Rect::default();
+                if !fg.is_null() && GetWindowRect(fg, &mut r) != 0 {
+                    let rect = [r.left, r.top, r.right - r.left, r.bottom - r.top];
+                    match crop_rgba(&backdrop, width, height, rect) {
+                        Some(crop) => {
+                            let cw = rect[2].max(1) as u32;
+                            let ch = rect[3].max(1) as u32;
+                            match write_ppm("screenshot-window.ppm", &crop, cw, ch) {
+                                Ok(()) => {
+                                    println!("[shell] screenshot-window.ppm written ({cw}x{ch})");
+                                    thumb_until =
+                                        Some(std::time::Instant::now() + Duration::from_secs(4));
+                                }
+                                Err(e) => println!("[shell] window screenshot failed: {e}"),
+                            }
+                        }
+                        None => println!("[shell] window screenshot: the window is off the backdrop"),
+                    }
+                }
             }
         }
 
@@ -1264,6 +1330,28 @@ fn main() {
             field.i[0] = 1.0; // a pill
             frame_items.push(field);
         }
+        // the floating thumbnail for 4 s after a screenshot
+        if let Some(until) = thumb_until {
+            if std::time::Instant::now() < until {
+                let r = bilva::screenshots::thumbnail_rect(
+                    [width as i32, height as i32],
+                    [240, 135],
+                    16,
+                );
+                let mut card = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [
+                        r[0] as f32 + r[2] as f32 / 2.0,
+                        r[1] as f32 + r[3] as f32 / 2.0,
+                    ],
+                    [r[2] as f32, r[3] as f32],
+                );
+                card.e[1] = 12.0;
+                frame_items.push(card);
+            }
+        }
+
         // the menu bar status items: wifi, battery, clock (bilva::menubar)
         {
             let items_status: Vec<bilva::menubar::StatusItem> = vec![
