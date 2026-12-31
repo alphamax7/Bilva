@@ -166,3 +166,87 @@ fn an_empty_list_and_an_off_screen_item_leave_a_clear_layer() {
         "an off-screen item drew something"
     );
 }
+
+#[test]
+fn a_bad_reload_keeps_the_last_good_shader_and_a_good_one_bumps_the_version() {
+    let mut glass = match GlassRenderer::new(W, H) {
+        Ok(g) => g,
+        Err(_) => return,
+    };
+    glass.set_backdrop(&backdrop());
+    assert_eq!(glass.shader_version(), 1);
+
+    let params = GlassParams::rounded_rect([W as f32, H as f32], [200.0, 150.0], [200.0, 120.0]);
+
+    // a shader that does not compile is refused; the old pipeline keeps running
+    let bad = format!("{}\nfn broken( -> {{", bilva::shaders::GLASS);
+    assert!(glass.reload(&bad).is_err(), "a broken shader was accepted");
+    assert_eq!(glass.shader_version(), 1);
+    let frame = glass.render(&params);
+    assert!(
+        at(&frame, 200, 150)[3] > 200,
+        "the last good shader stopped working after a bad reload"
+    );
+
+    // the same source again is not a change
+    assert_eq!(glass.reload(bilva::shaders::GLASS).unwrap(), 1);
+
+    // a valid change is accepted and bumps the version
+    let good = format!("{}\n// hot reload works", bilva::shaders::GLASS);
+    assert_eq!(glass.reload(&good).unwrap(), 2);
+    assert_eq!(glass.shader_version(), 2);
+    let frame = glass.render(&params);
+    assert!(at(&frame, 200, 150)[3] > 200);
+}
+
+#[test]
+fn the_config_numbers_reach_the_params() {
+    let config = bilva::config::parse(
+        "[glass]\nrefraction_strength = 3.5\ncorner_radius = 30.0\nblur_radius = 20.0\n",
+    )
+    .unwrap();
+    let p = GlassParams::from_config(
+        &config.glass,
+        [W as f32, H as f32],
+        [200.0, 150.0],
+        [200.0, 120.0],
+    );
+    assert_eq!(p.d[0], 3.5, "refraction");
+    assert_eq!(p.e[1], 30.0, "corner radius");
+    assert_eq!(p.i[2], 20.0, "blur radius");
+    // and the rest keeps the default
+    assert_eq!(p.e[3], 18.0, "shadow softness default");
+}
+
+#[test]
+fn the_text_shape_draws_from_the_sdf_texture() {
+    let mut glass = match GlassRenderer::new(W, H) {
+        Ok(g) => g,
+        Err(_) => return,
+    };
+    glass.set_backdrop(&backdrop());
+
+    // an 8x8 SDF: the middle 4x4 is inside the glyph (negative), the border
+    // outside. 1.0 stands for 512 px, so 0.05 is 25.6 px.
+    let mut values = vec![0.05f32; 8 * 8];
+    for y in 2..6 {
+        for x in 2..6 {
+            values[y * 8 + x] = -0.05;
+        }
+    }
+    glass.set_sdf(&values, 8, 8);
+
+    let mut text = GlassParams::rounded_rect([W as f32, H as f32], [200.0, 150.0], [200.0, 120.0]);
+    text.i[0] = 2.0; // the text shape
+    text.j[0] = 1.0; // css px per SDF px
+
+    let frame = glass.render(&text);
+    assert!(
+        at(&frame, 200, 150)[3] > 200,
+        "the glyph centre is not drawn: {:?}",
+        at(&frame, 200, 150)
+    );
+    // the box edge samples the positive part of the SDF: no glass there
+    let edge = at(&frame, 200, 92);
+    assert!(edge[3] < 80, "the glyph edge should be outside: {edge:?}");
+}

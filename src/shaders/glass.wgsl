@@ -33,6 +33,11 @@ struct Params {
 @group(0) @binding(0) var<uniform> u: Params;
 @group(0) @binding(1) var gDesktop: texture_2d<f32>;
 @group(0) @binding(2) var gLinear: sampler;
+// text only (shape 2): x = distance, y = smoothed distance, in units of SDF_RANGE
+@group(0) @binding(3) var gSdf: texture_2d<f32>;
+
+/// Distance in SDF px that a stored value of 1.0 stands for (glass.hlsl).
+const SDF_RANGE: f32 = 512.0;
 
 fn sat(x: f32) -> f32 {
     return clamp(x, 0.0, 1.0);
@@ -84,9 +89,21 @@ fn bubble_sd(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
     return min(body, wedge) - h * h * k * 0.25;
 }
 
+// TextSd in glass.hlsl: the SDF texture covers the item box; outside it the
+// distance is the plain distance to the box.
+fn text_sd(p: vec2<f32>, half_size: vec2<f32>) -> vec2<f32> {
+    let q = clamp(p, -half_size, half_size);
+    let uv = q / (2.0 * half_size) + vec2<f32>(0.5);
+    let s = textureSampleLevel(gSdf, gLinear, uv, 0.0).xy;
+    return s * SDF_RANGE * u.j.x + vec2<f32>(length(p - q));
+}
+
 fn shape_sd(p: vec2<f32>, half_size: vec2<f32>, corner_radius: f32) -> f32 {
     if (u.i.x > 2.5) {
         return bubble_sd(p, half_size, corner_radius);
+    }
+    if (u.i.x > 1.5) {
+        return text_sd(p, half_size).x;
     }
     return sd_round_rect(p, half_size, corner_radius);
 }

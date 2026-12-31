@@ -64,6 +64,105 @@ impl GlassParams {
             k: [0.0, 1.0, 1.0, 0.0],
         }
     }
+
+    /// A rounded-rect item whose numbers come from the TOML config
+    /// (`bilva::config::GlassParams`), with the geometry of `rounded_rect`.
+    pub fn from_config(
+        glass: &bilva::config::GlassParams,
+        window: [f32; 2],
+        centre: [f32; 2],
+        size: [f32; 2],
+    ) -> Self {
+        let mut p = Self::rounded_rect(window, centre, size);
+        p.d = [
+            glass.refraction_strength,
+            glass.edge_thickness,
+            glass.chromatic_aberration,
+            glass.frosted_opacity,
+        ];
+        p.e = [
+            glass.grain_opacity,
+            glass.corner_radius,
+            glass.shadow_opacity,
+            glass.shadow_softness,
+        ];
+        p.f = [glass.tint[0], glass.tint[1], glass.tint[2], glass.opacity];
+        p.i[2] = glass.blur_radius;
+        p
+    }
+}
+
+/// Build the glass pipeline from a WGSL source. Validation errors are caught
+/// by an error scope instead of panicking, so a bad hot-reload is just an Err.
+fn build_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    source: &str,
+) -> Result<wgpu::RenderPipeline, String> {
+    let guard = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("glass.wgsl"),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("glass pipeline"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                // the shader writes premultiplied colour: items composite
+                // over each other and over the wallpaper with this blend
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    match pollster::block_on(guard.pop()) {
+        Some(error) => Err(error.to_string()),
+        None => Ok(pipeline),
+    }
+}
+
+/// Encode one signed value as an IEEE half float.
+pub fn f32_to_f16(v: f32) -> u16 {
+    let bits = v.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
+    let mant = (bits & 0x007f_ffff) >> 13;
+    if exp <= 0 {
+        return sign; // subnormals flush to zero: SDF values never get that small
+    }
+    if exp >= 31 {
+        return sign | 0x7c00;
+    }
+    sign | ((exp as u16) << 10) | (mant as u16)
+}
+
+/// `values` as an `Rgba16Float` texture: (distance, distance, 0, 1) per texel.
+pub fn encode_sdf(values: &[f32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(values.len() * 8);
+    for &v in values {
+        let h = f32_to_f16(v);
+        out.extend_from_slice(&h.to_le_bytes()); // x = distance
+        out.extend_from_slice(&h.to_le_bytes()); // y = smoothed distance
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&f32_to_f16(1.0).to_le_bytes());
+    }
+    out
 }
 
 /// What a glass layer needs to draw.
@@ -72,8 +171,14 @@ pub struct GlassRenderer {
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
+    bind_group_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
     params: wgpu::Buffer,
     backdrop: wgpu::Texture,
+    backdrop_view: wgpu::TextureView,
+    /// The text SDF texture (shape 2): x = distance, y = smoothed distance.
+    sdf: wgpu::Texture,
+    sdf_view: wgpu::TextureView,
     target: wgpu::Texture,
     target_view: wgpu::TextureView,
     readback: wgpu::Buffer,
@@ -81,6 +186,9 @@ pub struct GlassRenderer {
     height: u32,
     /// `width * 4` rounded up to 256 — the row stride a texture copy needs.
     padded_bytes_per_row: u32,
+    pipeline_layout: wgpu::PipelineLayout,
+    /// The last good shader source and its version (hot reload, PROBLEMS §13).
+    reloader: bilva::hot_reload::Reloader,
 }
 
 impl GlassRenderer {
@@ -98,11 +206,6 @@ impl GlassRenderer {
 
         let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
             .map_err(|e| format!("request_device: {e}"))?;
-
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("glass.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(bilva::shaders::GLASS.into()),
-        });
 
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glass params"),
@@ -128,6 +231,24 @@ impl GlassRenderer {
             texture_binding_view_dimension: None,
         });
         let backdrop_view = backdrop.create_view(&wgpu::TextureViewDescriptor::default());
+
+        // the text SDF texture, 1x1 zero until set_sdf is called
+        let sdf = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("text sdf"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let sdf_view = sdf.create_view(&wgpu::TextureViewDescriptor::default());
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("glass sampler"),
@@ -170,6 +291,16 @@ impl GlassRenderer {
                         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                         count: None,
                     },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
                 ],
             });
 
@@ -189,6 +320,10 @@ impl GlassRenderer {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(&sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&sdf_view),
+                },
             ],
         });
 
@@ -198,33 +333,8 @@ impl GlassRenderer {
             immediate_size: 0,
         });
 
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("glass pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    // the shader writes premultiplied colour: items composite
-                    // over each other and over the wallpaper with this blend
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = build_pipeline(&device, &pipeline_layout, bilva::shaders::GLASS)
+            .map_err(|e| format!("glass shader: {e}"))?;
 
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("glass layer"),
@@ -257,15 +367,49 @@ impl GlassRenderer {
             queue,
             pipeline,
             bind_group,
+            bind_group_layout,
+            sampler,
             params,
             backdrop,
+            backdrop_view,
+            sdf,
+            sdf_view,
             target,
             target_view,
             readback,
             width,
             height,
             padded_bytes_per_row,
+            pipeline_layout,
+            reloader: bilva::hot_reload::Reloader::new(bilva::shaders::GLASS),
         })
+    }
+
+    /// Hot reload (PROBLEMS.md §13): a new WGSL source replaces the pipeline
+    /// only if it validates; on an error the last good pipeline keeps running.
+    /// Returns the shader version after the call.
+    pub fn reload(&mut self, source: &str) -> Result<u32, String> {
+        if source == self.reloader.source() {
+            return Ok(self.reloader.version());
+        }
+        let pipeline = build_pipeline(&self.device, &self.pipeline_layout, source)?;
+        let version = self
+            .reloader
+            .on_change(source, |_| Ok(()))
+            .map_err(|e| e.0)?;
+        self.pipeline = pipeline;
+        Ok(version)
+    }
+
+    /// Hot reload from a file: read it and [`GlassRenderer::reload`].
+    pub fn reload_file(&mut self, path: &std::path::Path) -> Result<u32, String> {
+        let source = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.reload(&source)
+    }
+
+    /// The version of the shader that is running (1 = the built-in one).
+    pub fn shader_version(&self) -> u32 {
+        self.reloader.version()
     }
 
     /// Upload the backdrop — the desktop behind the glass, RGBA8,
@@ -291,6 +435,74 @@ impl GlassRenderer {
                 depth_or_array_layers: 1,
             },
         );
+    }
+
+    /// Upload the text SDF texture (shape 2, `u.i.x = 2`): `width` x `height`
+    /// values, signed distance in units of `SDF_RANGE` (512 px) — negative
+    /// inside the glyph. Stored as `Rgba16Float`, x = distance, y = smoothed
+    /// distance (the shader reads both from the same value here).
+    pub fn set_sdf(&mut self, values: &[f32], width: u32, height: u32) {
+        assert_eq!(values.len(), (width * height) as usize);
+        assert!(width > 0 && height > 0);
+        let rgba = encode_sdf(values);
+        self.sdf = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("text sdf"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        self.sdf_view = self.sdf.create_view(&wgpu::TextureViewDescriptor::default());
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.sdf,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 8),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        // the bind group holds the old view: rebuild it
+        self.bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("glass bind group"),
+            layout: &self.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.backdrop_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&self.sdf_view),
+                },
+            ],
+        });
     }
 
     /// Draw one glass item and read the layer back: premultiplied RGBA8.
