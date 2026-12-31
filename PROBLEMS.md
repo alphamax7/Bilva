@@ -187,6 +187,10 @@ includes the glass window, the image bends into itself and smears.
 4. Verify by capturing a frame: the glass must be **absent**, not black.
 5. Re-apply whenever a window is recreated (display change, Explorer restart, slot re-parenting).
 
+**Confirmed on a real desktop** (2026-12-31, `tests/windows.rs`): a full-screen
+magenta window covered 32400/32400 sampled pixels of the captured frame before
+`WDA_EXCLUDEFROMCAPTURE`, and 0/32400 after.
+
 **Sources.**
 - `SetWindowDisplayAffinity` reference:
   https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity
