@@ -119,6 +119,14 @@ unsafe fn release(this: *mut c_void) {
     f(this);
 }
 
+/// `IDXGIOutputDuplication::ReleaseFrame` — slot 14. It must be called after
+/// every successful `AcquireNextFrame` (on every path), or the next acquire
+/// fails with `DXGI_ERROR_INVALID_CALL`.
+unsafe fn release_frame(duplication: *mut c_void) {
+    let f: extern "system" fn(*mut c_void) -> i32 = std::mem::transmute(slot(duplication, 14));
+    let _ = f(duplication);
+}
+
 struct Gpu {
     device: *mut c_void,
     context: *mut c_void,
@@ -285,6 +293,7 @@ impl Capture {
             let texture = match qi(resource, &IID_ID3D11_TEXTURE2D) {
                 Some(t) => t,
                 None => {
+                    release_frame(self.duplication);
                     release(resource);
                     return None;
                 }
@@ -295,6 +304,7 @@ impl Capture {
             get_desc(texture, &mut desc);
 
             if desc.format != DXGI_FORMAT_B8G8R8A8_UNORM {
+                release_frame(self.duplication);
                 release(texture);
                 release(resource);
                 return None;
@@ -330,6 +340,7 @@ impl Capture {
                 if create_texture(self.gpu.device, &staging_desc, null(), &mut staging) != 0
                     || staging.is_null()
                 {
+                    release_frame(self.duplication);
                     release(texture);
                     release(resource);
                     return None;
@@ -353,6 +364,7 @@ impl Capture {
             let mut mapped: MappedSubresource = std::mem::zeroed();
             let hr = map(self.gpu.context, self.staging, 0, D3D11_MAP_READ, 0, &mut mapped);
             if hr != 0 || mapped.data.is_null() {
+                release_frame(self.duplication);
                 release(texture);
                 release(resource);
                 return None;
@@ -376,9 +388,7 @@ impl Capture {
                 std::mem::transmute(slot(self.gpu.context, 15));
             unmap(self.gpu.context, self.staging, 0);
 
-            let release_frame: extern "system" fn(*mut c_void) -> i32 =
-                std::mem::transmute(slot(self.duplication, 14));
-            let _ = release_frame(self.duplication);
+            release_frame(self.duplication);
             release(texture);
             release(resource);
 

@@ -25,7 +25,6 @@ use capture::Capture;
 type Hwnd = *mut c_void;
 
 const WS_POPUP: u32 = 0x8000_0000;
-const WS_VISIBLE: u32 = 0x1000_0000;
 const WS_EX_TOPMOST: u32 = 0x0000_0008;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 

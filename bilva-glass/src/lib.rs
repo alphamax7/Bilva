@@ -558,7 +558,8 @@ impl GlassRenderer {
         self.queue.submit(std::iter::once(encoder.finish()));
     }
 
-    /// Draw one glass item and read the layer back: premultiplied RGBA8.
+    /// Draw one glass item and read the layer back, in the renderer's own
+    /// format (RGBA8 for `new`, the surface format for `from_device`).
     pub fn render(&mut self, params: &GlassParams) -> Vec<u8> {
         self.render_items(&[*params])
     }
