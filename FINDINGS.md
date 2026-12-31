@@ -1,0 +1,192 @@
+# Bilva — findings from three sources
+
+Date: 2026-12-31. Method: read the code and docs only; nothing was built or run.
+Sources:
+
+1. `https://github.com/alphamax7/Bilva` — the target repo (empty Cargo skeleton, Apache-2.0)
+2. `https://github.com/Hellomyfriend19/BubuOS` — a glass shell for Windows, C++/D3D11/D2D/DirectComposition
+3. `https://github.com/unknown-xenon-star/ascii_wave` — wgpu ASCII shoreline wallpaper for the Windows desktop
+4. `https://themia.app/blog/best-free-windows-desktop-customization-tools/` (Themia, 21 Apr 2026) — a survey of 10 free Windows customisation tools
+
+---
+
+## 1. BubuOS
+
+### What is actually in the repo
+
+| path | what it is | licence |
+|---|---|---|
+| `shader/glass.hlsl` | the whole glass shader, 416 lines, D3D11 pixel shader | MIT |
+| `examples/web.html` | 62-line WebGL2 harness that runs that shader on a canvas | MIT |
+| `docs/glass.js` | the same shader auto-translated to GLSL ES 3.00 | MIT |
+| `tools/build_web.py` | HLSL → SPIR-V → GLSL translator (glslangValidator + spirv-cross) | MIT |
+| `docs/index.html` | the marketing site, which also runs the shader live | MIT |
+| `docs/BubuOS-Setup.exe` | the built app, 4.9 MB | **not** MIT |
+
+`NOTICE.md` is explicit: the MIT licence covers `shader/`, `examples/`, `tools/`, `docs/glass.js` and `docs/index.html` only. **The app source is not public** — the README's "build it yourself" instructions point at `build.bat`, `BUILD.txt`, `installer/BubuOS.iss`, `fonts/`, `art/`, `cursors/`, `sounds/` and `gen_res.py`, none of which are in the repository. So the only thing that can be reused is the shader and its web harness. That is enough: the shader is the interesting part.
+
+### What the app is (from the README)
+
+- C++ with Direct3D 11, Direct2D, DirectComposition. One window, click-through, on top.
+- The backdrop is **DXGI Desktop Duplication** of the screen, changed parts only; the app's own window is excluded from the capture so the glass never sees itself.
+- The shader runs once per glass item into a transparent premultiplied monitor-sized layer; Direct2D draws icons and text on top.
+- The shader is **hot-reloaded from `glass.hlsl` next to the exe**.
+- Shell features: dock (magnification, bounce, reorder, minimise-to-dock), menu bar, widgets (clock/calendar/weather/battery/music), Quick Panel, overview (`Win+Tab`), app switcher, screenshots, notification panel, file manager with tabs, per-app rounded window corners, quick search (`Alt+Space`).
+- Stated limits: primary monitor only, no rotated screens, Windows 10 2004+.
+- Safety design: a second process restores the taskbar if the app crashes; it steps aside for fullscreen apps.
+
+### Techniques worth borrowing from `glass.hlsl`
+
+1. **SDF glass with a squircle corner.** `sdRoundRect` blends a circular corner into a superellipse (`n = 2 + 0.96k`) only in the corner region; straight edges stay cheap.
+2. **Refraction as an exponential lens.** `slope = exp(-d_edge / edgeThickness) / edgeThickness` — strongest bend at the rim, dying out within a few pixels. The surface normal comes from the SDF gradient by finite difference; the sample offset is `normal * slope * refractionStrength`. This is the one-line trick that makes a flat rounded rect read as a lens.
+3. **Chromatic aberration for free.** The same offset scaled by `(1 ± aberration·4)` for R and B, one tap each, clamped inside the texture.
+4. **Blur from the mip chain.** `lod = log2(blur * dpr / 2.2)` picks a mip, then 20 taps on a golden-angle spiral (Vogel disc) smooth it. A "performance mode" (8 taps at `lod + 0.5`) is selected by one flag.
+5. **The "reflection spine".** The outermost ~3 px of the rim does not look straight inward; it looks at a *shrunken rectangle inside* the glass, so what the short side reflects runs around the corner and meets the real thing. This is what makes the rim look like it carries colour around corners.
+6. **Liquid merging by exponential smooth-min.** `FlowSd` (in the web build) replaces `min` with a log-sum-exp over up to 12 neighbouring rounded rects, with a blend radius `k`. Because the merged shape is one SDF, the refraction runs through the joint with no seam. `FlowOwn` gives each pixel an ownership weight so tint and opacity blend per shape.
+7. **Shadows as a normal CDF.** `Cdf(z)` is an Abramowitz–Stegun erf approximation; a soft drop shadow is one call.
+8. **One shader, many shapes.** `uI.x` selects rounded rect / pill thumb / text (SDF from a texture) / speech bubble; `uK.x` selects a preset layer stack (dock, menu, dark window, light window, button …) with measured highlight values.
+9. **Premultiplied "over"** output, and a scissor rect per item (`uG`) so only the item's bounding box is shaded.
+10. **Glass on other people's windows** (`PSFrame`): draws the corner cut and a single 1-px lit edge, sampling the desktop behind to fill the cut corner — no window content is touched, nothing is injected.
+11. **Text as an SDF texture** (`gSdf`, 2 channels: distance and smoothed distance) so text can also be refracted and get inner shadows.
+
+### The web-port trick (`tools/build_web.py`)
+
+`glslangValidator -D -V -S frag -e PSMain glass.hlsl` → `spirv-cross --version 300 --es` → a GLSL ES 3.00 string in `docs/glass.js`. The script then patches three things: `gl_FragCoord` is y-flipped (WebGL counts rows from the bottom, D3D from the top), unused compiler temporaries are given `const` initialisers, and `precision highp`. If Bilva ever wants a browser demo of its glass, this pipeline is ready-made. It also means the shader can be authored once in HLSL and run in three places.
+
+---
+
+## 2. ascii_wave (wgpu-shoreline)
+
+### What it is
+
+A single-binary Windows wallpaper, wgpu 0.19 + ab_glyph + bytemuck + pollster, edition 2021, `MIT OR Apache-2.0`. 1920×1080 as a 240×90 grid of 8×12 character cells, 7 GPU passes: cells → spray → resolve → combine → light → halo → composite, then a blit. ~2,800 lines total.
+
+### The part that is hard to get right: the window sequence
+
+The README documents a 7-step sequence, each step measured against a framebuffer pixel-count test (magenta fill, 100 % = visible):
+
+| variant | visible |
+|---|---|
+| popup → child of Progman, layered, below DefView, `StretchDIBits` | **100 %** |
+| same slot, `UpdateLayeredWindow` | 0 % |
+| layered child created directly | `CreateWindowEx` fails |
+| parented into the wallpaper `WorkerW` | 0 % |
+| non-layered child of Progman | 0 % |
+
+Steps: `SendMessageTimeout(Progman, 0x052C, 0xD, 1)` → create a top-level `WS_POPUP | WS_EX_LAYERED` → flip to `WS_CHILD | WS_VISIBLE`, `SetParent(hwnd, Progman)` → `SetLayeredWindowAttributes` **after** parenting → `ShowWindow` + `SetWindowPos(SWP_FRAMECHANGED)` without touching z-order → slot directly below `SHELLDLL_DefView`, push the shell's `WorkerW` to `HWND_BOTTOM` → paint from `WM_PAINT` with `StretchDIBits` of a top-down 32-bpp BGRA buffer.
+
+And `build.rs` embeds an application manifest declaring Windows 8+ in `supportedOS`. Without it Windows refuses `WS_EX_LAYERED` on child windows, and Windows 11 24H2 will not draw a Progman child that is not layered — the wallpaper is simply invisible. Two practical details from that file: the manifest path is passed to the linker **relative** (a space in a user name splits the link argument), and a copy is written as `<exe>.exe.manifest` as a fallback.
+
+This is the single most valuable artifact in the three sources: it is a measured, reproducible recipe for putting pixels behind desktop icons on current Windows.
+
+### Other borrowables
+
+- **Glyph atlas** rasterised at runtime from `DejaVuSansMono.ttf` with `ab_glyph` into an `R8Unorm` texture — no font atlas shipped, no text shaping dependency.
+- **Compute-pipeline layout**: `Rgba16Float` storage textures for light and halo, `Rgba8Unorm` target with `RENDER_ATTACHMENT | TEXTURE_BINDING | COPY_SRC`, a `readback` buffer.
+- **Cursor glow** driven by `GetCursorPos` → `ScreenToClient`, passed as a per-frame uniform with the previous sample (a streak).
+- **Watchdog**: re-applies the z-order every second via `SetTimer`; the README flags that interval as the first thing to widen if the desktop flickers.
+- **Step aside for fullscreen apps** is *not* done here; BubuOS does it.
+- **Known ceiling: ~24 fps**, because each frame is rendered, read back to the CPU (8 MB) and blitted. The README says double-buffering the readback is the fix and that nothing else is close to the bottleneck (~10 ms render, ~1.5 ms blit).
+- **A footgun to avoid**: frame geometry is duplicated in `consts.rs` and `shaders/prelude.wgsl` and "must agree". In Bilva this should be generated at build time from one source.
+- `Cargo.toml` says `MIT OR Apache-2.0` but there is **no LICENSE file** in the repo — only `assets/DejaVu-LICENSE.txt`. Attribution for reuse would have to name the repo and its author, since the licence text is only declared in the manifest.
+
+---
+
+## 3. The Themia list (10 free Windows customisation tools)
+
+| # | tool | licence | what it covers |
+|---|---|---|---|
+| 1 | Microsoft PowerToys | MIT | FancyZones tiling, PowerToys Run launcher, PowerRename, Color Picker, Keyboard Manager, Always On Top, Text Extractor, Mouse Highlighter |
+| 2 | Rainmeter | GPLv2 | desktop widget engine, INI "skins", huge community skin library |
+| 3 | Themia | proprietary, free tier (10 widgets / 2 screens) | modern native (Tauri, <10 MB) widgets, visual editor, connected calendar/mail/stocks |
+| 4 | Lively Wallpaper | GPL-3.0 | animated wallpapers: video, HTML/JS, GLSL shaders; per-monitor; auto-pause on fullscreen |
+| 5 | TranslucentTB | GPLv3 | taskbar clear / blurred / acrylic / opaque, per state (desktop, maximised, Start) |
+| 6 | ModernFlyouts | GPLv3 | replaces the volume/brightness flyouts, adds media session info |
+| 7 | Open-Shell | MIT | classic (Win7-style) Start menu, skinnable |
+| 8 | Nimi Places | donationware, proprietary | icon containers on the desktop (a free Fences), auto-sort rules, folder mirroring |
+| 9 | 8GadgetPack | free proprietary | revives the deprecated Win7 gadget platform, 50+ gadgets |
+| 10 | Files | MIT | Explorer replacement: tabs, columns, tags, dual-pane |
+
+Honourable mentions: FancyWM (MIT, keyboard tiling WM), TaskbarX (donationware, centres taskbar icons).
+
+### What the list tells us
+
+- The **feature surface** of a "desktop customisation suite" is: wallpaper, taskbar, start menu, widgets, launcher, flyouts, icon organiser, file manager, tiling. BubuOS alone covers eight of those nine.
+- The **licence split matters**. Rainmeter, Lively, TranslucentTB, ModernFlyouts are GPL — their *code* cannot go into an Apache-2.0 Rust project; only their feature ideas can. PowerToys, Open-Shell and Files are MIT, so code-level borrowing is legally possible (with attribution). Themia, Nimi Places and 8GadgetPack are proprietary: features only.
+- Every tool on the list is narrow and does one layer. **The gap Bilva could fill is the opposite: one process, one GPU stack, one look**, with the glass shader as the unifying surface — which is exactly what BubuOS is, minus the open source.
+- Two features recur as "expected" and are cheap to copy conceptually: **pause the animated wallpaper when a fullscreen app is up** (Lively, BubuOS) and **per-state taskbar appearance** (TranslucentTB).
+
+---
+
+## 4. The combination: what Bilva could be
+
+Bilva = **one Rust binary that is both the wallpaper renderer and the glass shell**, built on a single GPU stack.
+
+### Layers
+
+```
+  ┌─ wallpaper layer ────────────────────────────────────────────┐
+  │ wgpu compute passes (ascii_wave) → target texture            │
+  │ window: child of Progman, layered, below SHELLDLL_DefView    │
+  └──────────────────────────────────────────────────────────────┘
+  ┌─ capture layer ──────────────────────────────────────────────┐
+  │ DXGI Desktop Duplication (BubuOS) → monitor-sized backdrop   │
+  │ (the wallpaper above is inside that capture, so glass        │
+  │  refracts the living wallpaper for free)                     │
+  └──────────────────────────────────────────────────────────────┘
+  ┌─ glass shell layer ──────────────────────────────────────────┐
+  │ glass shader (BubuOS glass.hlsl, ported to WGSL)             │
+  │ items drawn back-to-front, scissored, premultiplied          │
+  │ click-through top-level window, DirectComposition present    │
+  └──────────────────────────────────────────────────────────────┘
+  ┌─ shell features ─────────────────────────────────────────────┐
+  │ dock · menu bar · widgets · quick search · flyouts ·          │
+  │ notification panel · overview · rounded window corners        │
+  └──────────────────────────────────────────────────────────────┘
+```
+
+### Three decisions the sources do not settle
+
+**a) One GPU API or two?** BubuOS is D3D11 + Direct2D + DirectComposition; ascii_wave is wgpu. Options:
+- *Two stacks*: keep `glass.hlsl` verbatim in D3D11 and run the wallpaper in wgpu. Cheapest to start, two devices, two sets of textures, a shared-texture copy between them.
+- *One stack (wgpu)*: port the ~400-line shader to WGSL (`textureSampleLevel`, uniform buffer with manual padding, `@builtin(frag_coord)`). Then one device, one pipeline cache, and the shader's parameters become one Rust struct. Cost: the HLSL hot-reload path and the D3D11-only PSFrame need rework.
+- The WGSL port looks like the right call for a Rust project, and it also unlocks the `build_web.py` route for a browser demo later.
+
+**b) How to present the wallpaper without the 24 fps CPU readback.** Three paths, in order of risk:
+1. `StretchDIBits` from a readback buffer (ascii_wave, proven, ~24 fps).
+2. Double-buffered readback (ascii_wave's own suggested fix) — likely 40–60 fps.
+3. **GPU-only**: render to a D3D11/D3D12 shared texture and present through DirectComposition, as BubuOS does for the glass. The open question is whether a DComp visual can be attached to a child window *below* `SHELLDLL_DefView` — nobody in these sources has tried it. This is the single most valuable experiment to run.
+
+**c) Backdrop source.** Desktop Duplication (BubuOS) gives changed rects and a monitor-sized texture, which matches the "only redraw what changed" design, but it is per-output and the app must exclude its own window. `Windows.Graphics.Capture` is the modern alternative but adds WinRT and a consent path.
+
+### What the combination gives that no single source has
+
+1. **Glass over a living wallpaper.** The wallpaper is already a GPU texture, so the dock can refract the shoreline without going through the capture at all. BubuOS refracts a captured desktop; ascii_wave has no UI. Together: a dock whose rim bends the waves.
+2. **The ASCII halo as a light source.** ascii_wave's `light` and `halo` passes produce exactly the kind of edge light the glass shader wants on its rim; the halo texture can tint the glass.
+3. **Liquid from the menu bar.** BubuOS's `FlowSd` smooth-union over up to 12 rects is the hard part of "a drop runs out of the menu bar and parts into tiles"; reusing it over the wallpaper makes the drop show bent waves inside it.
+4. **Widgets on glass tiles.** Rainmeter/Themia's widget surface drawn with ascii_wave's `ab_glyph` atlas and the same glass shader — no second UI toolkit.
+5. **One "step aside" rule for everything.** Fullscreen app → pause wallpaper passes, hide glass, stop capture (Lively's auto-pause + BubuOS's game rule).
+6. **A single config**, not one per layer: the glass parameters, the wallpaper constants and the widget list in one file, hot-reloaded the way `glass.hlsl` already is.
+
+### What not to take
+
+- Any code from Rainmeter, Lively, TranslucentTB, ModernFlyouts (GPL) and Themia, Nimi Places, 8GadgetPack (proprietary).
+- BubuOS's app code — it is not published. Only the MIT shader, the web example, the translator script and the site.
+- Apple's design-kit values are the author's own measurements of macOS visuals (`uK` presets); copying them is a design choice, not a licence question, but they should not be presented as Apple assets.
+- `docs/BubuOS-Setup.exe`, the background video and the screenshots are explicitly outside the MIT grant.
+
+### Risks
+
+- **Undocumented Win32 surfaces.** The Progman/WorkerW/DefView slotting, `SetWindowCompositionAttribute`, layered child windows and DirectComposition attachment all break between Windows builds; ascii_wave's manifest note and BubuOS's "Windows 10 2004+" are evidence of that. Budget for a per-build test.
+- **Layered + composed.** `WS_EX_LAYERED` and DirectComposition are alternative presentation paths; the wallpaper slot that works for a layered child may not accept a DComp visual. Test before designing around it.
+- **Two shells fighting.** Replacing the taskbar means Explorer's taskbar still exists underneath; BubuOS keeps a watchdog process to restore it. Any Bilva shell needs the same escape hatch (`Ctrl+Alt+Shift+Q` equivalent, and restore on crash).
+- **Multi-monitor and DPI.** Both sources are primary-monitor-only. This is the first feature that will be asked for and it changes the window and capture design.
+- **GPU cost.** Two GPU workloads (wallpaper compute + capture + glass) on integrated graphics: BubuOS already ships a lighter shader for iGPUs and only redraws changed regions; the wallpaper must do the same (pause on fullscreen, lower resolution).
+- **Licence hygiene.** Bilva is Apache-2.0; MIT code (BubuOS shader, ascii_wave, PowerToys, Open-Shell, Files) is compatible but needs attribution and a NOTICE entry. ascii_wave has no LICENSE file, so attribution must name the repo explicitly.
+
+### Open questions
+
+1. Is Bilva the wallpaper, the shell, or both? (The three sources only make sense together if it is both.)
+2. Target: Windows 11 24H2+ only, or Windows 10 too?
+3. Rust + wgpu only, or is a D3D11 island for the glass acceptable?
+4. Should the ASCII shoreline be the wallpaper, or is the wallpaper a theme system that the shoreline is one theme of?
