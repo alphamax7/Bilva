@@ -90,6 +90,21 @@ pub fn covers_monitor(window: [i32; 4], monitor: [i32; 4], tolerance: i32) -> bo
         && window[3] >= monitor[3] - t
 }
 
+/// Is this a desktop window class? Focusing the desktop is not a full-screen
+/// app: `Progman`, `WorkerW` and `SHELLDLL_DefView` cover the whole screen but
+/// are just the desktop (found by the review, 2026-12-31).
+pub fn is_desktop_class(class: &str) -> bool {
+    matches!(class, "Progman" | "WorkerW" | "SHELLDLL_DefView")
+}
+
+/// Does the window cover any one of the monitors? (A game on one monitor is a
+/// full-screen app even when another monitor is free.)
+pub fn covers_any_monitor(window: [i32; 4], monitors: &[[i32; 4]], tolerance: i32) -> bool {
+    monitors
+        .iter()
+        .any(|m| covers_monitor(window, *m, tolerance))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,5 +202,35 @@ mod tests {
         let monitor = [1920, 0, 4480, 1440];
         assert!(covers_monitor([1920, 0, 4480, 1440], monitor, 0));
         assert!(!covers_monitor([0, 0, 1920, 1080], monitor, 0));
+    }
+}
+
+#[cfg(test)]
+mod desktop_tests {
+    use super::*;
+
+    #[test]
+    fn the_desktop_classes_are_not_fullscreen_apps() {
+        assert!(is_desktop_class("Progman"));
+        assert!(is_desktop_class("WorkerW"));
+        assert!(is_desktop_class("SHELLDLL_DefView"));
+        assert!(!is_desktop_class("UnityWndClass"));
+        assert!(!is_desktop_class("Chrome_WidgetWin_1"));
+    }
+
+    #[test]
+    fn a_game_on_one_monitor_covers_that_monitor() {
+        let left = [0, 0, 1920, 1080];
+        let right = [1920, 0, 3840, 1080];
+        let game = [0, 0, 1920, 1080];
+        assert!(covers_any_monitor(game, &[left, right], 2));
+        assert!(!covers_any_monitor(game, &[right], 2));
+    }
+
+    #[test]
+    fn a_small_window_covers_no_monitor() {
+        let left = [0, 0, 1920, 1080];
+        let right = [1920, 0, 3840, 1080];
+        assert!(!covers_any_monitor([100, 100, 900, 700], &[left, right], 2));
     }
 }

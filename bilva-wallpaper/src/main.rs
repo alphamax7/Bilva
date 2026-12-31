@@ -642,7 +642,7 @@ fn foreground_covers_the_screen() -> bool {
         let mut cls = [0u16; 64];
         let n = GetClassNameW(hwnd, cls.as_mut_ptr(), cls.len() as c_int).max(0) as usize;
         let class = String::from_utf16_lossy(&cls[..n.min(cls.len())]);
-        if matches!(class.as_str(), "Progman" | "WorkerW" | "SHELLDLL_DefView") {
+        if bilva::pause::is_desktop_class(&class) {
             return false;
         }
         let mut rect: RECT = std::mem::zeroed();
@@ -655,9 +655,7 @@ fn foreground_covers_the_screen() -> bool {
         if monitors.is_empty() {
             return false;
         }
-        monitors
-            .iter()
-            .any(|m| bilva::pause::covers_monitor(win, *m, 2))
+        bilva::pause::covers_any_monitor(win, &monitors, 2)
     }
 }
 
