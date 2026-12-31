@@ -148,6 +148,25 @@ fn battery_percent() -> Option<u8> {
     Some(st.battery_life_percent)
 }
 
+#[link(name = "shell32")]
+extern "system" {
+    fn ShellExecuteW(
+        hwnd: Hwnd,
+        verb: *const u16,
+        file: *const u16,
+        args: *const u16,
+        dir: *const u16,
+        show: i32,
+    ) -> isize;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GlobalAlloc(flags: u32, bytes: usize) -> *mut c_void;
+    fn GlobalLock(handle: *mut c_void) -> *mut c_void;
+    fn GlobalUnlock(handle: *mut c_void) -> i32;
+}
+
 #[link(name = "dwmapi")]
 extern "system" {
     fn DwmSetWindowAttribute(hwnd: Hwnd, attr: u32, value: *const c_void, size: u32) -> i32;
@@ -255,6 +274,10 @@ extern "system" {
     fn SetCursorPos(x: i32, y: i32) -> i32;
     fn RegisterHotKey(hwnd: Hwnd, id: i32, modifiers: u32, vk: u32) -> i32;
     fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> i32;
+    fn OpenClipboard(hwnd: Hwnd) -> i32;
+    fn EmptyClipboard() -> i32;
+    fn SetClipboardData(format: u32, mem: *mut c_void) -> *mut c_void;
+    fn CloseClipboard() -> i32;
     fn GetForegroundWindow() -> Hwnd;
     fn EnumWindows(proc_: unsafe extern "system" fn(Hwnd, isize) -> i32, lparam: isize) -> i32;
     fn IsWindowVisible(hwnd: Hwnd) -> i32;
@@ -291,6 +314,103 @@ fn capture_backdrop(capture: &mut Capture, out: &mut Vec<u8>) -> Option<(u32, u3
         std::thread::sleep(Duration::from_millis(50));
     }
     None
+}
+
+/// The screen rectangles the glass items cover, grown by `margin` (their
+/// shadows), as (left, top, right, bottom) — the capture skips these.
+fn glass_rects(items: &[GlassParams], margin: i32) -> Vec<(i32, i32, i32, i32)> {
+    items
+        .iter()
+        .map(|p| {
+            let half_w = p.b[0] * 0.5;
+            let half_h = p.b[1] * 0.5;
+            let m = margin as f32;
+            (
+                (p.a[2] - half_w - m) as i32,
+                (p.a[3] - half_h - m) as i32,
+                (p.a[2] + half_w + m) as i32,
+                (p.a[3] + half_h + m) as i32,
+            )
+        })
+        .collect()
+}
+
+/// The notification panel: a glass card under the menu bar, one pill per
+/// notification (`bilva::notifications::Panel`).
+fn notification_items(
+    panel: &bilva::notifications::Panel,
+    width: f32,
+    height: f32,
+    glass_config: &bilva::config::GlassParams,
+) -> Vec<GlassParams> {
+    let n = panel.items.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let row = 64.0;
+    let card_w = 340.0;
+    let card_h = 24.0 + row * n as f32;
+    let cx = width - 180.0;
+    let cy = 44.0 + 20.0 + card_h / 2.0;
+
+    let card = GlassParams::from_config(glass_config, [width, height], [cx, cy], [card_w, card_h]);
+
+    let mut out = vec![card];
+    for i in 0..n {
+        let mut pill = GlassParams::from_config(
+            glass_config,
+            [width, height],
+            [cx, cy - card_h / 2.0 + 24.0 + row * (i as f32 + 0.5)],
+            [card_w - 24.0, row - 12.0],
+        );
+        pill.i[0] = 1.0; // a pill
+        out.push(pill);
+    }
+    out
+}
+
+/// One pill row per entry inside a card rect `[x, y, w, h]`.
+fn card_rows(
+    card: [i32; 4],
+    n: usize,
+    glass_config: &bilva::config::GlassParams,
+    window: [f32; 2],
+) -> Vec<GlassParams> {
+    let row_h = 44.0;
+    let mut out = Vec::new();
+    for i in 0..n {
+        let cy = card[1] as f32 + 16.0 + row_h * (i as f32 + 0.5);
+        let mut p = GlassParams::from_config(
+            glass_config,
+            window,
+            [card[0] as f32 + card[2] as f32 / 2.0, cy],
+            [card[2] as f32 - 24.0, row_h - 10.0],
+        );
+        p.i[0] = 1.0; // a pill
+        out.push(p);
+    }
+    out
+}
+
+/// The entries of the current directory, sorted the way `bilva::filemanager`
+/// says (directories first, then by name).
+fn dir_entries() -> Vec<bilva::filemanager::Entry> {
+    let mut v: Vec<bilva::filemanager::Entry> = std::fs::read_dir(".")
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .map(|e| {
+                    let md = e.metadata().ok();
+                    bilva::filemanager::Entry {
+                        name: e.file_name().to_string_lossy().into_owned(),
+                        is_dir: md.as_ref().map(|m| m.is_dir()).unwrap_or(false),
+                        size: md.map(|m| m.len()).unwrap_or(0),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    bilva::filemanager::sort(&mut v, bilva::filemanager::SortKey::Name, true);
+    v
 }
 
 /// The screen rectangles the glass items cover, grown by `margin` (their
@@ -513,6 +633,64 @@ fn text_sdf(font_bytes: &[u8], text: &str, px: f32, w: usize, h: usize) -> Vec<f
         .collect()
 }
 
+/// Put an RGBA image on the clipboard as a DIB (CF_DIB) — a 40-byte
+/// BITMAPINFOHEADER followed by bottom-up BGRA rows.
+fn copy_to_clipboard(rgba: &[u8], width: u32, height: u32) -> bool {
+    if rgba.len() < (width * height * 4) as usize {
+        return false;
+    }
+    unsafe {
+        if OpenClipboard(null_mut()) == 0 {
+            return false;
+        }
+        EmptyClipboard();
+        let size = 40 + (width * height * 4) as usize;
+        let mem = GlobalAlloc(0x0002, size); // GMEM_MOVEABLE
+        if mem.is_null() {
+            CloseClipboard();
+            return false;
+        }
+        let dst = GlobalLock(mem) as *mut u8;
+        if dst.is_null() {
+            CloseClipboard();
+            return false;
+        }
+        let mut header = [0u8; 40];
+        header[0..4].copy_from_slice(&40u32.to_le_bytes());
+        header[4..8].copy_from_slice(&(width as i32).to_le_bytes());
+        header[8..12].copy_from_slice(&(height as i32).to_le_bytes()); // bottom-up
+        header[12..14].copy_from_slice(&1u16.to_le_bytes()); // planes
+        header[14..16].copy_from_slice(&32u16.to_le_bytes()); // bits
+        std::ptr::copy_nonoverlapping(header.as_ptr(), dst, 40);
+        for y in 0..height {
+            let src_row = ((height - 1 - y) * width * 4) as usize;
+            let dst_row = 40 + (y * width * 4) as usize;
+            for x in 0..width {
+                let i = src_row + (x * 4) as usize;
+                let o = dst_row + (x * 4) as usize;
+                *dst.add(o) = rgba[i + 2]; // B
+                *dst.add(o + 1) = rgba[i + 1]; // G
+                *dst.add(o + 2) = rgba[i]; // R
+                *dst.add(o + 3) = 255;
+            }
+        }
+        GlobalUnlock(mem);
+        let ok = !SetClipboardData(8, mem).is_null(); // CF_DIB
+        CloseClipboard();
+        ok
+    }
+}
+
+/// Launch a program for a dock item.
+fn launch(exe: &str) -> bool {
+    unsafe {
+        let verb = wide("open");
+        let file = wide(exe);
+        let r = ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), null(), null(), 1);
+        r > 32
+    }
+}
+
 /// Crop a rectangle out of an RGBA frame.
 fn crop_rgba(rgba: &[u8], width: u32, height: u32, rect: [i32; 4]) -> Option<Vec<u8>> {
     let (x0, y0) = (rect[0].max(0) as u32, rect[1].max(0) as u32);
@@ -693,6 +871,28 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
 
 /// A click on the notification card dismisses the newest note.
 static NOTIFY_CLICKED: AtomicBool = AtomicBool::new(false);
+
+/// The dock element windows, in dock order, and the index clicked.
+static DOCK_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+static DOCK_CLICK: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+
+unsafe extern "system" fn dock_wndproc(
+    hwnd: Hwnd,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if msg == WM_LBUTTONDOWN {
+        if let Ok(list) = DOCK_HWNDS.lock() {
+            if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
+                DOCK_CLICK.store(i, Ordering::SeqCst);
+            }
+        }
+        return 0;
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
 
 unsafe extern "system" fn notify_wndproc(
     hwnd: Hwnd,
@@ -971,13 +1171,45 @@ fn main() {
     });
 
     // the dock: six glass pills along the bottom
-    let dock: Vec<bilva::dock::DockItem> = ["Finder", "Mail", "Notes", "Music", "Photos", "Terminal"]
+    let dock_apps = [
+        ("Notepad", "notepad.exe"),
+        ("Calculator", "calc.exe"),
+        ("Paint", "mspaint.exe"),
+        ("Explorer", "explorer.exe"),
+        ("Terminal", "cmd.exe"),
+        ("Settings", "ms-settings:"),
+    ];
+    let dock_exe: Vec<&str> = dock_apps.iter().map(|(_, exe)| *exe).collect();
+    let dock: Vec<bilva::dock::DockItem> = dock_apps
         .iter()
-        .map(|name| bilva::dock::DockItem {
+        .map(|(name, _)| bilva::dock::DockItem {
             name: name.to_string(),
             width: 64.0,
         })
         .collect();
+
+    // one element window per dock icon: a click launches the app
+    let dock_elements: Vec<Hwnd> = {
+        let resting = bilva::dock::layout(&dock, None, 120.0, 1.6, 8.0);
+        let mut v = Vec::new();
+        if let Ok(mut list) = DOCK_HWNDS.lock() {
+            list.clear();
+        }
+        for (i, &(cx, _)) in resting.iter().enumerate() {
+            let size = dock[i].width as i32;
+            let x = (width as f32 / 2.0 + cx) as i32 - size / 2;
+            let y = height as i32 - 80 - size / 2;
+            let h = create_element_with("BilvaDock", "Bilva Dock", dock_wndproc, x, y, size, size);
+            if !h.is_null() {
+                if let Ok(mut list) = DOCK_HWNDS.lock() {
+                    list.push(h as isize);
+                }
+            }
+            v.push(h);
+        }
+        println!("[shell] dock: {} element windows", v.iter().filter(|h| !h.is_null()).count());
+        v
+    };
 
     // a text item: the clock, drawn from an SDF built from the font
     let font_bytes = std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
@@ -1242,7 +1474,11 @@ fn main() {
             if backdrop.len() == (width * height * 4) as usize {
                 match write_ppm("screenshot.ppm", &backdrop, width, height) {
                     Ok(()) => {
-                        println!("[shell] screenshot.ppm written ({width}x{height})");
+                        let clip = copy_to_clipboard(&backdrop, width, height);
+                        println!(
+                            "[shell] screenshot.ppm written ({width}x{height}), clipboard: {}",
+                            if clip { "yes" } else { "no" }
+                        );
                         thumb_until = Some(std::time::Instant::now() + Duration::from_secs(4));
                     }
                     Err(e) => println!("[shell] screenshot failed: {e}"),
@@ -1335,6 +1571,33 @@ fn main() {
         // the dock magnifies around the pointer
         let mut pointer = Point { x: 0, y: 0 };
         unsafe { GetCursorPos(&mut pointer) };
+        // the dock: magnified pills, with the element windows following
+        let mut pointer = Point { x: 0, y: 0 };
+        unsafe { GetCursorPos(&mut pointer) };
+        let dock_laid = bilva::dock::layout(&dock, Some(pointer.x as f32), 120.0, 1.6, 8.0);
+        for (i, &(cx, scale)) in dock_laid.iter().enumerate() {
+            if let Some(h) = dock_elements.get(i) {
+                if !h.is_null() {
+                    let size = (dock[i].width * scale) as i32;
+                    let x = (width as f32 / 2.0 + cx) as i32 - size / 2;
+                    let y = height as i32 - 80 - size / 2;
+                    unsafe { SetWindowPos(*h, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE) };
+                }
+            }
+        }
+
+        // a click on a dock icon launches its app
+        let clicked = DOCK_CLICK.swap(usize::MAX, Ordering::SeqCst);
+        if clicked != usize::MAX && clicked < dock_exe.len() {
+            let exe = dock_exe[clicked];
+            let ok = launch(exe);
+            println!(
+                "[shell] dock: {} -> {exe} ({})",
+                dock[clicked].name,
+                if ok { "launched" } else { "failed" }
+            );
+        }
+
         let mut frame_items = items.clone();
         if SEARCH_OPEN.load(Ordering::SeqCst) {
             let mut card = GlassParams::from_config(
@@ -1527,13 +1790,22 @@ fn main() {
             height as f32,
             &glass_config,
         ));
-        frame_items.extend(dock_items(
-            &dock,
-            pointer.x as f32,
-            width as f32,
-            height as f32,
-            &glass_config,
-        ));
+        frame_items.extend(
+            dock_laid
+                .iter()
+                .zip(dock.iter())
+                .map(|(&(cx, scale), item)| {
+                    let size = item.width * scale;
+                    let mut p = GlassParams::from_config(
+                        &glass_config,
+                        [width as f32, height as f32],
+                        [width as f32 / 2.0 + cx, height as f32 - 80.0],
+                        [size, size],
+                    );
+                    p.i[0] = 1.0; // a pill
+                    p
+                }),
+        );
 
         if performance_mode {
             // u.k.w = 1: the shader's 8-tap performance path
