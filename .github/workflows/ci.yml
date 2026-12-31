@@ -15,7 +15,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      - run: cargo test
+      # tests/windows.rs needs a live desktop (GitHub's runners have none), so
+      # CI runs the pure-logic targets only
+      - run: cargo test --lib --test spec --test geometry_wgsl
       - run: cargo test
         working-directory: temp
       - run: cargo clippy --all-targets -- -D warnings
