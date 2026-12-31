@@ -113,9 +113,32 @@ struct SystemTime {
     milliseconds: u16,
 }
 
+#[repr(C)]
+#[derive(Default)]
+struct SystemPowerStatus {
+    ac_line_status: u8,
+    battery_flag: u8,
+    battery_life_percent: u8,
+    system_status_flag: u8,
+    battery_life_time: u32,
+    battery_full_life_time: u32,
+}
+
 #[link(name = "kernel32")]
 extern "system" {
     fn GetLocalTime(time: *mut SystemTime);
+    fn GetSystemPowerStatus(status: *mut SystemPowerStatus) -> i32;
+}
+
+/// The battery percentage, or `None` when there is no battery.
+fn battery_percent() -> Option<u8> {
+    let mut st = SystemPowerStatus::default();
+    unsafe {
+        if GetSystemPowerStatus(&mut st) == 0 || st.battery_life_percent == 255 {
+            return None;
+        }
+    }
+    Some(st.battery_life_percent)
 }
 
 #[link(name = "dwmapi")]
@@ -1153,6 +1176,42 @@ fn main() {
             );
             field.i[0] = 1.0; // a pill
             frame_items.push(field);
+        }
+        // the menu bar status items: wifi, battery, clock (bilva::menubar)
+        {
+            let items_status: Vec<bilva::menubar::StatusItem> = vec![
+                bilva::menubar::StatusItem {
+                    title: "wifi".into(),
+                    width: 28.0,
+                },
+                bilva::menubar::StatusItem {
+                    title: match battery_percent() {
+                        Some(p) => format!("{p}%"),
+                        None => "ac".into(),
+                    },
+                    width: 56.0,
+                },
+                bilva::menubar::StatusItem {
+                    title: clock_text.clone(),
+                    width: 84.0,
+                },
+            ];
+            let bar_left = width as f32 - 340.0;
+            let bar_w = 320.0;
+            let shown = bilva::menubar::fit(&items_status, bar_w, 12.0);
+            let xs = bilva::menubar::positions(&items_status, &shown, bar_w, 12.0);
+            for (slot, &i) in shown.iter().enumerate() {
+                let w = items_status[i].width;
+                let cx = bar_left + xs[slot] + w / 2.0;
+                let mut pill = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [cx, 34.0],
+                    [w - 6.0, 24.0],
+                );
+                pill.i[0] = 1.0; // a pill
+                frame_items.push(pill);
+            }
         }
         if FLYOUT_OPEN.load(Ordering::SeqCst) {
             // the volume flyout: placed above the tray icon (bottom right)

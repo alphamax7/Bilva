@@ -250,3 +250,22 @@ fn the_text_shape_draws_from_the_sdf_texture() {
     let edge = at(&frame, 200, 92);
     assert!(edge[3] < 80, "the glyph edge should be outside: {edge:?}");
 }
+
+#[test]
+fn the_flow_shader_compiles() {
+    // Spike G: flow.wgsl is not used by the glass pipeline yet, but it must
+    // pass naga — create the module inside an error scope and check.
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())) {
+        Ok(a) => a,
+        Err(_) => return,
+    };
+    let (device, _queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let guard = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let _module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("flow.wgsl"),
+        source: wgpu::ShaderSource::Wgsl(bilva::shaders::FLOW.into()),
+    });
+    let error = pollster::block_on(guard.pop());
+    assert!(error.is_none(), "flow.wgsl failed to compile: {error:?}");
+}
