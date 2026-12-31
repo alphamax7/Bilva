@@ -66,6 +66,7 @@ Bilva is a combination of three studied sources, credited in
 | [`FINDINGS/`](FINDINGS/README.md) | one file per tool from the Themia list: what its repo and issues say is worth using |
 | [`PROBLEMS.md`](PROBLEMS.md) | the 15 problems Bilva will hit, each with ordered solution steps and its sources |
 | `src/`, `tests/` | the first code: the glass shader's maths, the desktop-slot decision, the window styles and desktop-tree lookup, the pause rules and the frame grid, with tests; `tests/windows.rs` checks the Win32 side |
+| `bilva-shell/` | the shell app: a click-through DirectComposition window drawing one glass item with `bilva-glass` — `cargo run --release` |
 | `bilva-glass/` | the glass shell layer: the WGSL glass shader on wgpu 31 — `cargo test` draws one rounded-rect glass item over a backdrop and checks the pixels |
 | `bilva-wallpaper/` | the wallpaper layer: the ascii_wave 7-pass shoreline pipeline as a crate (wgpu 0.19) — `cargo test` renders one 1920×1080 frame, `cargo run --bin frame -- out.ppm` writes it, `cargo run --bin bilva-wallpaper` puts it on the desktop |
 | `DISTRIBUTION.md` | what a release needs: zip, SHA-256, signing decision, Smart App Control |

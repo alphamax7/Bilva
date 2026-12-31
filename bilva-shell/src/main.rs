@@ -1,0 +1,246 @@
+//! bilva-shell — the glass layer on a click-through window over the desktop.
+//!
+//! ```text
+//! cargo run --release
+//! ```
+//!
+//! It creates the overlay window with the style bits `bilva::window` picked
+//! for `GlassOverlay` (layered + transparent + no redirection bitmap, always
+//! on top), makes a wgpu 31 DX12 surface on it with
+//! `Dx12SwapchainKind::DxgiFromVisual` (the Spike B recipe), and draws one
+//! rounded-rect glass item into the swap-chain image every frame with
+//! `bilva-glass`. Clicks pass through it; Ctrl+C stops it.
+
+use std::ffi::c_void;
+use std::num::NonZeroIsize;
+use std::ptr::{null, null_mut};
+use std::time::Duration;
+
+use bilva::window::{ex_style, WindowRole};
+use bilva_glass::{GlassParams, GlassRenderer};
+
+type Hwnd = *mut c_void;
+
+const WS_POPUP: u32 = 0x8000_0000;
+const WS_VISIBLE: u32 = 0x1000_0000;
+const WS_EX_TOPMOST: u32 = 0x0000_0008;
+const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+
+const SW_SHOWNOACTIVATE: i32 = 4;
+const HWND_TOPMOST: Hwnd = -1isize as Hwnd;
+const SWP_NOSIZE: u32 = 0x0001;
+const SWP_NOMOVE: u32 = 0x0002;
+const SWP_NOACTIVATE: u32 = 0x0010;
+const PM_REMOVE: u32 = 0x0001;
+
+#[repr(C)]
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+#[repr(C)]
+struct Msg {
+    hwnd: Hwnd,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+    time: u32,
+    pt: Point,
+    private: u32,
+}
+
+#[repr(C)]
+struct WndClassW {
+    style: u32,
+    wnd_proc: unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize,
+    class_extra: i32,
+    window_extra: i32,
+    instance: *mut c_void,
+    icon: *mut c_void,
+    cursor: *mut c_void,
+    background: *mut c_void,
+    menu_name: *const u16,
+    class_name: *const u16,
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn RegisterClassW(wc: *const WndClassW) -> u16;
+    fn CreateWindowExW(
+        ex_style: u32,
+        class: *const u16,
+        title: *const u16,
+        style: u32,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        parent: Hwnd,
+        menu: *mut c_void,
+        instance: *mut c_void,
+        param: *mut c_void,
+    ) -> Hwnd;
+    fn DefWindowProcW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize;
+    fn ShowWindow(hwnd: Hwnd, cmd: i32) -> i32;
+    fn SetWindowPos(
+        hwnd: Hwnd,
+        after: Hwnd,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        flags: u32,
+    ) -> i32;
+    fn DestroyWindow(hwnd: Hwnd) -> i32;
+    fn GetSystemMetrics(index: i32) -> i32;
+    fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
+    fn TranslateMessage(msg: *const Msg) -> i32;
+    fn DispatchMessageW(msg: *const Msg) -> isize;
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+fn main() {
+    let width = unsafe { GetSystemMetrics(0) }.max(1) as u32;
+    let height = unsafe { GetSystemMetrics(1) }.max(1) as u32;
+
+    // the click-through overlay: GlassOverlay's bits plus always-on-top
+    let ex = ex_style(WindowRole::GlassOverlay) | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+    let class = wide("BilvaShell");
+    let title = wide("Bilva Shell");
+    let hwnd = unsafe {
+        let wc = WndClassW {
+            style: 0,
+            wnd_proc: wndproc,
+            class_extra: 0,
+            window_extra: 0,
+            instance: null_mut(),
+            icon: null_mut(),
+            cursor: null_mut(),
+            background: null_mut(),
+            menu_name: null(),
+            class_name: class.as_ptr(),
+        };
+        RegisterClassW(&wc);
+        let hwnd = CreateWindowExW(
+            ex,
+            class.as_ptr(),
+            title.as_ptr(),
+            WS_POPUP | WS_VISIBLE,
+            0,
+            0,
+            width as i32,
+            height as i32,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+        );
+        if hwnd.is_null() {
+            eprintln!("[shell] CreateWindowExW failed");
+            std::process::exit(1);
+        }
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        hwnd
+    };
+    println!("[shell] overlay window {hwnd:p}, {width}x{height}");
+
+    // the wgpu surface: DX12 + DirectComposition (Spike B)
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.backends = wgpu::Backends::DX12;
+    desc.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+    let instance = wgpu::Instance::new(desc);
+
+    let handle = wgpu::rwh::Win32WindowHandle::new(NonZeroIsize::new(hwnd as isize).unwrap());
+    let surface = unsafe {
+        instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: Some(wgpu::rwh::RawDisplayHandle::Windows(
+                wgpu::rwh::WindowsDisplayHandle::new(),
+            )),
+            raw_window_handle: wgpu::rwh::RawWindowHandle::Win32(handle),
+        })
+    }
+    .expect("create_surface_unsafe");
+
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        compatible_surface: Some(&surface),
+        ..Default::default()
+    }))
+    .expect("no adapter for the surface");
+    println!("[shell] adapter {}", adapter.get_info().name);
+
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
+        .expect("request_device");
+
+    let caps = surface.get_capabilities(&adapter);
+    let mut config = surface
+        .get_default_config(&adapter, width, height)
+        .expect("no default surface config");
+    // a non-sRGB format keeps the shader's numbers as written
+    if caps.formats.contains(&wgpu::TextureFormat::Bgra8Unorm) {
+        config.format = wgpu::TextureFormat::Bgra8Unorm;
+    }
+    config.present_mode = wgpu::PresentMode::Fifo;
+    if caps
+        .alpha_modes
+        .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
+    {
+        config.alpha_mode = wgpu::CompositeAlphaMode::PreMultiplied;
+    }
+    surface.configure(&device, &config);
+    println!(
+        "[shell] surface {}x{} {:?} alpha {:?}",
+        config.width, config.height, config.format, config.alpha_mode
+    );
+
+    let mut glass = GlassRenderer::from_device(device.clone(), queue.clone(), width, height, config.format)
+        .expect("glass renderer");
+
+    let params = GlassParams::rounded_rect(
+        [width as f32, height as f32],
+        [width as f32 / 2.0, height as f32 / 2.0],
+        [600.0, 220.0],
+    );
+
+    println!("[shell] drawing; Ctrl+C to stop");
+
+    loop {
+        // pump whatever the window got
+        unsafe {
+            let mut msg: Msg = std::mem::zeroed();
+            while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+
+        let frame = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                std::thread::sleep(Duration::from_millis(16));
+                continue;
+            }
+            other => {
+                eprintln!("[shell] get_current_texture: {other:?}");
+                break;
+            }
+        };
+        let view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        glass.draw_to(&view, &params, true);
+        queue.present(frame);
+
+        std::thread::sleep(Duration::from_millis(16));
+    }
+
+    unsafe { DestroyWindow(hwnd) };
+}

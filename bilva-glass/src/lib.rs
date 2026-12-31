@@ -98,6 +98,7 @@ fn build_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     source: &str,
+    format: wgpu::TextureFormat,
 ) -> Result<wgpu::RenderPipeline, String> {
     let guard = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -121,7 +122,7 @@ fn build_pipeline(
             entry_point: Some("fs_main"),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba8Unorm,
+                format,
                 // the shader writes premultiplied colour: items composite
                 // over each other and over the wallpaper with this blend
                 blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
@@ -187,6 +188,7 @@ pub struct GlassRenderer {
     /// `width * 4` rounded up to 256 — the row stride a texture copy needs.
     padded_bytes_per_row: u32,
     pipeline_layout: wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
     /// The last good shader source and its version (hot reload, PROBLEMS §13).
     reloader: bilva::hot_reload::Reloader,
 }
@@ -194,9 +196,6 @@ pub struct GlassRenderer {
 impl GlassRenderer {
     /// A headless renderer: a `width` x `height` layer, no surface.
     pub fn new(width: u32, height: u32) -> Result<Self, String> {
-        if width == 0 || height == 0 {
-            return Err(format!("a glass layer cannot be {width}x{height}"));
-        }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             compatible_surface: None,
@@ -207,6 +206,21 @@ impl GlassRenderer {
         let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
             .map_err(|e| format!("request_device: {e}"))?;
 
+        Self::from_device(device, queue, width, height, wgpu::TextureFormat::Rgba8Unorm)
+    }
+
+    /// A renderer on an existing device, drawing to `format` — the format of
+    /// the surface the shell presents (`Bgra8Unorm`, say).
+    pub fn from_device(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> Result<Self, String> {
+        if width == 0 || height == 0 {
+            return Err(format!("a glass layer cannot be {width}x{height}"));
+        }
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glass params"),
             size: std::mem::size_of::<GlassParams>() as u64,
@@ -333,7 +347,7 @@ impl GlassRenderer {
             immediate_size: 0,
         });
 
-        let pipeline = build_pipeline(&device, &pipeline_layout, bilva::shaders::GLASS)
+        let pipeline = build_pipeline(&device, &pipeline_layout, bilva::shaders::GLASS, format)
             .map_err(|e| format!("glass shader: {e}"))?;
 
         let target = device.create_texture(&wgpu::TextureDescriptor {
@@ -346,7 +360,7 @@ impl GlassRenderer {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
             texture_binding_view_dimension: None,
@@ -381,6 +395,7 @@ impl GlassRenderer {
             height,
             padded_bytes_per_row,
             pipeline_layout,
+            format,
             reloader: bilva::hot_reload::Reloader::new(bilva::shaders::GLASS),
         })
     }
@@ -392,7 +407,7 @@ impl GlassRenderer {
         if source == self.reloader.source() {
             return Ok(self.reloader.version());
         }
-        let pipeline = build_pipeline(&self.device, &self.pipeline_layout, source)?;
+        let pipeline = build_pipeline(&self.device, &self.pipeline_layout, source, self.format)?;
         let version = self
             .reloader
             .on_change(source, |_| Ok(()))
@@ -503,6 +518,44 @@ impl GlassRenderer {
                 },
             ],
         });
+    }
+
+    /// Draw one glass item straight into `view` — the shell's swap-chain
+    /// image — clearing it first when `clear` is true. No readback.
+    pub fn draw_to(&mut self, view: &wgpu::TextureView, params: &GlassParams, clear: bool) {
+        self.queue
+            .write_buffer(&self.params, 0, bytemuck::bytes_of(params));
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("glass draw"),
+            });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("glass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: if clear {
+                            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        self.queue.submit(std::iter::once(encoder.finish()));
     }
 
     /// Draw one glass item and read the layer back: premultiplied RGBA8.

@@ -1,0 +1,15 @@
+[package]
+name = "bilva-shell"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Bilva's glass shell: a click-through DirectComposition window drawing the glass shader"
+
+[dependencies]
+pollster = "0.4"
+wgpu = "31"
+bilva = { path = ".." }
+bilva-glass = { path = "../bilva-glass" }
+
+# Its own workspace root, like spike-b, bilva-wallpaper and bilva-glass.
+[workspace]
