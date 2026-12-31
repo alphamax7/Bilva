@@ -70,11 +70,13 @@ calls the real Win32 API:
 
 ```sh
 cargo test                   # 53 pure-logic tests, any OS
-cargo test --test windows    # on Windows: the slot recipe, Desktop Duplication, capture exclusion, DWM, DPI, ...
+cargo test --test windows    # on Windows: the slot recipe, Desktop Duplication, capture exclusion, click-through input, DWM, DPI, ...
 ```
 
-The slot test parents a magenta window behind the desktop icons for a moment
-and destroys it — run it on an unlocked desktop.
+Two tests touch the desktop for a moment — the slot test parents a magenta
+window behind the icons, the exclusion test shows a full-screen magenta window
+— and both destroy their windows at the end. Run them on an unlocked desktop
+with no fullscreen app open.
 
 The planned toolchain is Rust with `wgpu` on Windows 10/11; the first Windows
 spike is Phase 1 of [`TODO.md`](TODO.md).

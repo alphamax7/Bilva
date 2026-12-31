@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use bilva::pause::NotificationState;
 use bilva::slot::{desktop_kind, slot_plan, DesktopKind, WallpaperHost};
-use bilva::window::{ex_style, is_click_through, WindowNode, WindowRole};
+use bilva::window::{ex_style, is_click_through, WindowNode, WindowRole, WS_EX_TOOLWINDOW, WS_EX_TOPMOST};
 
 type Hwnd = *mut c_void;
 type Hdc = *mut c_void;
@@ -59,6 +59,7 @@ const E_INVALIDARG: u32 = 0x8007_0057;
 const COLOR_MAGENTA: u32 = 0x00FF_00FF; // COLORREF is 0x00BBGGRR
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct Rect {
     left: i32,
     top: i32,
@@ -550,7 +551,8 @@ fn per_monitor_dpi_awareness_can_be_set() {
 // ---- Desktop Duplication (PROBLEMS.md §4) ---------------------------------
 //
 // COM is called through the vtable by hand: no crate dependency. Each call
-// names the interface method and its vtable slot.
+// names the interface method and its vtable slot, checked against the Windows
+// SDK headers (dxgi.h, dxgi1_2.h, dxgi1_5.h, d3d11.h).
 
 const D3D11_SDK_VERSION: u32 = 7;
 const D3D_DRIVER_TYPE_HARDWARE: u32 = 1;
@@ -558,6 +560,10 @@ const D3D11_CREATE_DEVICE_BGRA_SUPPORT: u32 = 0x20;
 const DXGI_FORMAT_B8G8R8A8_UNORM: u32 = 87;
 const DXGI_FORMAT_R16G16B16A16_FLOAT: u32 = 10;
 const DXGI_ERROR_WAIT_TIMEOUT: u32 = 0x887A_0027;
+
+const D3D11_USAGE_STAGING: u32 = 3;
+const D3D11_CPU_ACCESS_READ: u32 = 0x20000;
+const D3D11_MAP_READ: u32 = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -605,6 +611,13 @@ struct TextureDesc {
     misc_flags: u32,
 }
 
+#[repr(C)]
+struct MappedSubresource {
+    row_pitch: u32,
+    depth_pitch: u32,
+    data: *mut c_void,
+}
+
 #[link(name = "d3d11")]
 extern "system" {
     fn D3D11CreateDevice(
@@ -650,6 +663,231 @@ unsafe fn release(this: *mut c_void) {
     f(this);
 }
 
+struct Gpu {
+    device: *mut c_void,
+    context: *mut c_void,
+}
+
+/// A D3D11 device and its immediate context.
+unsafe fn create_device() -> Option<Gpu> {
+    let mut device: *mut c_void = null_mut();
+    let hr = D3D11CreateDevice(
+        null_mut(),
+        D3D_DRIVER_TYPE_HARDWARE,
+        null_mut(),
+        D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+        null(),
+        0,
+        D3D11_SDK_VERSION,
+        &mut device,
+        null_mut(),
+        null_mut(),
+    );
+    if hr != 0 || device.is_null() {
+        return None;
+    }
+    // ID3D11Device::GetImmediateContext — slot 40
+    let get_context: extern "system" fn(*mut c_void, *mut *mut c_void) =
+        std::mem::transmute(slot(device, 40));
+    let mut context: *mut c_void = null_mut();
+    get_context(device, &mut context);
+    if context.is_null() {
+        return None;
+    }
+    Some(Gpu { device, context })
+}
+
+/// Open the Desktop Duplication interface on the primary output, asking for
+/// both the HDR and the SDR format (`PROBLEMS.md` §4).
+unsafe fn open_duplication(gpu: &Gpu) -> Option<*mut c_void> {
+    let dxgi_device = qi(gpu.device, &IID_IDXGIDEVICE)?;
+
+    // IDXGIDevice::GetAdapter — slot 7
+    let get_adapter: extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+        std::mem::transmute(slot(dxgi_device, 7));
+    let mut adapter: *mut c_void = null_mut();
+    if get_adapter(dxgi_device, &mut adapter) != 0 || adapter.is_null() {
+        release(dxgi_device);
+        return None;
+    }
+
+    // IDXGIAdapter::EnumOutputs — slot 7
+    let enum_outputs: extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
+        std::mem::transmute(slot(adapter, 7));
+    let mut output: *mut c_void = null_mut();
+    if enum_outputs(adapter, 0, &mut output) != 0 || output.is_null() {
+        release(adapter);
+        release(dxgi_device);
+        return None;
+    }
+
+    let output5 = match qi(output, &IID_IDXGI_OUTPUT5) {
+        Some(o) => o,
+        None => {
+            release(output);
+            release(adapter);
+            release(dxgi_device);
+            return None;
+        }
+    };
+
+    // IDXGIOutput5::DuplicateOutput1 — slot 26
+    let duplicate_output1: extern "system" fn(
+        *mut c_void,
+        *mut c_void,
+        u32,
+        u32,
+        *const u32,
+        *mut *mut c_void,
+    ) -> i32 = std::mem::transmute(slot(output5, 26));
+
+    let formats = [DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM];
+    let mut duplication: *mut c_void = null_mut();
+    let hr = duplicate_output1(
+        output5,
+        gpu.device,
+        0,
+        formats.len() as u32,
+        formats.as_ptr(),
+        &mut duplication,
+    );
+
+    release(output5);
+    release(output);
+    release(adapter);
+    release(dxgi_device);
+
+    if hr != 0 || duplication.is_null() {
+        None
+    } else {
+        Some(duplication)
+    }
+}
+
+struct Frame {
+    resource: *mut c_void,
+    texture: *mut c_void,
+}
+
+/// `IDXGIOutputDuplication::AcquireNextFrame` — slot 8 — and the texture it
+/// hands back. `None` on timeout (a static desktop produces no frame).
+unsafe fn acquire_frame(duplication: *mut c_void, timeout_ms: u32) -> Option<Frame> {
+    let acquire: extern "system" fn(*mut c_void, u32, *mut u8, *mut *mut c_void) -> i32 =
+        std::mem::transmute(slot(duplication, 8));
+    let mut frame_info = [0u64; 16]; // DXGI_OUTDUPL_FRAME_INFO, 8-aligned
+    let mut resource: *mut c_void = null_mut();
+    let hr = acquire(
+        duplication,
+        timeout_ms,
+        frame_info.as_mut_ptr() as *mut u8,
+        &mut resource,
+    );
+    if hr as u32 == DXGI_ERROR_WAIT_TIMEOUT {
+        return None;
+    }
+    if hr != 0 || resource.is_null() {
+        panic!("AcquireNextFrame failed: {hr:#x}");
+    }
+    let texture = qi(resource, &IID_ID3D11_TEXTURE2D).expect("no ID3D11Texture2D");
+    Some(Frame { resource, texture })
+}
+
+/// `IDXGIOutputDuplication::ReleaseFrame` — slot 14.
+unsafe fn release_frame(duplication: *mut c_void) {
+    let f: extern "system" fn(*mut c_void) -> i32 =
+        std::mem::transmute(slot(duplication, 14));
+    let _ = f(duplication);
+}
+
+/// `ID3D11Texture2D::GetDesc` — slot 10.
+unsafe fn texture_desc(texture: *mut c_void) -> TextureDesc {
+    let get_desc: extern "system" fn(*mut c_void, *mut TextureDesc) =
+        std::mem::transmute(slot(texture, 10));
+    let mut desc = TextureDesc::default();
+    get_desc(texture, &mut desc);
+    desc
+}
+
+/// Copy the frame to a staging texture and count magenta pixels in it,
+/// sampling every 8th pixel in each direction. Returns the fraction.
+unsafe fn magenta_fraction(gpu: &Gpu, texture: *mut c_void, desc: &TextureDesc) -> f32 {
+    assert_eq!(
+        desc.format, DXGI_FORMAT_B8G8R8A8_UNORM,
+        "the scan only reads BGRA8"
+    );
+
+    let staging_desc = TextureDesc {
+        width: desc.width,
+        height: desc.height,
+        mip_levels: 1,
+        array_size: 1,
+        format: desc.format,
+        sample_count: 1,
+        sample_quality: 0,
+        usage: D3D11_USAGE_STAGING,
+        bind_flags: 0,
+        cpu_access_flags: D3D11_CPU_ACCESS_READ,
+        misc_flags: 0,
+    };
+
+    // ID3D11Device::CreateTexture2D — slot 5
+    let create_texture: extern "system" fn(
+        *mut c_void,
+        *const TextureDesc,
+        *const c_void,
+        *mut *mut c_void,
+    ) -> i32 = std::mem::transmute(slot(gpu.device, 5));
+    let mut staging: *mut c_void = null_mut();
+    let hr = create_texture(gpu.device, &staging_desc, null(), &mut staging);
+    assert_eq!(hr, 0, "CreateTexture2D(staging) failed: {hr:#x}");
+
+    // ID3D11DeviceContext::CopyResource — slot 47
+    let copy: extern "system" fn(*mut c_void, *mut c_void, *mut c_void) =
+        std::mem::transmute(slot(gpu.context, 47));
+    copy(gpu.context, staging, texture);
+
+    // ID3D11DeviceContext::Map — slot 14
+    let map: extern "system" fn(
+        *mut c_void,
+        *mut c_void,
+        u32,
+        u32,
+        u32,
+        *mut MappedSubresource,
+    ) -> i32 = std::mem::transmute(slot(gpu.context, 14));
+    let mut mapped: MappedSubresource = std::mem::zeroed();
+    let hr = map(gpu.context, staging, 0, D3D11_MAP_READ, 0, &mut mapped);
+    assert_eq!(hr, 0, "Map failed: {hr:#x}");
+
+    let mut hits = 0u32;
+    let mut total = 0u32;
+    for y in (0..desc.height).step_by(8) {
+        let row = (mapped.data as *const u8).add((y * mapped.row_pitch) as usize);
+        for x in (0..desc.width).step_by(8) {
+            let px = row.add((x * 4) as usize);
+            let b = *px;
+            let g = *px.add(1);
+            let r = *px.add(2);
+            if r > 200 && g < 60 && b > 200 {
+                hits += 1;
+            }
+            total += 1;
+        }
+    }
+
+    // ID3D11DeviceContext::Unmap — slot 15
+    let unmap: extern "system" fn(*mut c_void, *mut c_void, u32) =
+        std::mem::transmute(slot(gpu.context, 15));
+    unmap(gpu.context, staging, 0);
+    release(staging);
+
+    if total == 0 {
+        0.0
+    } else {
+        hits as f32 / total as f32
+    }
+}
+
 #[test]
 fn desktop_duplication_gives_a_frame_of_the_screen_size() {
     unsafe {
@@ -660,122 +898,314 @@ fn desktop_duplication_gives_a_frame_of_the_screen_size() {
         let _ = SetProcessDpiAwarenessContext(-4isize);
         let _ = SetThreadDpiAwarenessContext(-4isize);
 
-        let mut device: *mut c_void = null_mut();
-        let hr = D3D11CreateDevice(
-            null_mut(),
-            D3D_DRIVER_TYPE_HARDWARE,
-            null_mut(),
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-            null(),
-            0,
-            D3D11_SDK_VERSION,
-            &mut device,
-            null_mut(),
-            null_mut(),
+        let gpu = create_device().expect("D3D11CreateDevice failed");
+        let duplication = open_duplication(&gpu).expect("DuplicateOutput1 failed");
+
+        let frame = acquire_frame(duplication, 1000).expect("no frame in 1 s");
+        let desc = texture_desc(frame.texture);
+
+        println!(
+            "captured frame: {}x{}, format {}",
+            desc.width, desc.height, desc.format
         );
-        assert_eq!(hr, 0, "D3D11CreateDevice failed: {hr:#x}");
-        assert!(!device.is_null());
 
-        let dxgi_device = qi(device, &IID_IDXGIDEVICE).expect("no IDXGIDevice");
-
-        // IDXGIDevice::GetAdapter — slot 7
-        let get_adapter: extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
-            std::mem::transmute(slot(dxgi_device, 7));
-        let mut adapter: *mut c_void = null_mut();
-        let hr = get_adapter(dxgi_device, &mut adapter);
-        assert_eq!(hr, 0, "IDXGIDevice::GetAdapter failed: {hr:#x}");
-
-        // IDXGIAdapter::EnumOutputs — slot 7
-        let enum_outputs: extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
-            std::mem::transmute(slot(adapter, 7));
-        let mut output: *mut c_void = null_mut();
-        let hr = enum_outputs(adapter, 0, &mut output);
-        assert_eq!(hr, 0, "IDXGIAdapter::EnumOutputs failed: {hr:#x}");
-
-        let output5 = qi(output, &IID_IDXGI_OUTPUT5).expect("no IDXGIOutput5");
-
-        // IDXGIOutput5::DuplicateOutput1 — slot 26
-        let duplicate_output1: extern "system" fn(
-            *mut c_void,
-            *mut c_void,
-            u32,
-            u32,
-            *const u32,
-            *mut *mut c_void,
-        ) -> i32 = std::mem::transmute(slot(output5, 26));
-        let formats = [DXGI_FORMAT_B8G8R8A8_UNORM];
-        let mut duplication: *mut c_void = null_mut();
-        let hr = duplicate_output1(
-            output5,
-            device,
-            0,
-            formats.len() as u32,
-            formats.as_ptr(),
-            &mut duplication,
-        );
-        assert_eq!(hr, 0, "IDXGIOutput5::DuplicateOutput1 failed: {hr:#x}");
-        assert!(!duplication.is_null());
-
-        // IDXGIOutputDuplication::AcquireNextFrame — slot 8
-        // (0-2 IUnknown, 3-6 IDXGIObject, 7 GetDesc, 8 AcquireNextFrame)
-        let acquire_next_frame: extern "system" fn(
-            *mut c_void,
-            u32,
-            *mut u8,
-            *mut *mut c_void,
-        ) -> i32 = std::mem::transmute(slot(duplication, 8));
-        let mut frame_info = [0u64; 16]; // DXGI_OUTDUPL_FRAME_INFO, 8-aligned
-        let mut resource: *mut c_void = null_mut();
-        let hr = acquire_next_frame(
-            duplication,
-            1000,
-            frame_info.as_mut_ptr() as *mut u8,
-            &mut resource,
-        );
+        let width = GetSystemMetrics(0) as u32;
+        let height = GetSystemMetrics(1) as u32;
+        assert_eq!(desc.width, width, "frame width");
+        assert_eq!(desc.height, height, "frame height");
         assert!(
-            hr == 0 || hr as u32 == DXGI_ERROR_WAIT_TIMEOUT,
-            "AcquireNextFrame failed: {hr:#x}"
+            desc.format == DXGI_FORMAT_B8G8R8A8_UNORM
+                || desc.format == DXGI_FORMAT_R16G16B16A16_FLOAT,
+            "unexpected frame format {}",
+            desc.format
         );
 
+        // IDXGIOutputDuplication::GetFrameDirtyRects — slot 9
+        let get_dirty: extern "system" fn(*mut c_void, u32, *mut Rect, *mut u32) -> i32 =
+            std::mem::transmute(slot(duplication, 9));
+        let mut rects = [Rect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        }; 32];
+        let mut needed: u32 = 0;
+        let hr = get_dirty(
+            duplication,
+            std::mem::size_of::<Rect>() as u32 * rects.len() as u32,
+            rects.as_mut_ptr(),
+            &mut needed,
+        );
         if hr == 0 {
-            let texture = qi(resource, &IID_ID3D11_TEXTURE2D).expect("no ID3D11Texture2D");
-
-            // ID3D11Texture2D::GetDesc — slot 10
-            let get_desc: extern "system" fn(*mut c_void, *mut TextureDesc) =
-                std::mem::transmute(slot(texture, 10));
-            let mut desc = TextureDesc::default();
-            get_desc(texture, &mut desc);
-
             println!(
-                "captured frame: {}x{}, format {}",
-                desc.width, desc.height, desc.format
+                "dirty rects: {} (buffer {} bytes)",
+                needed as usize / std::mem::size_of::<Rect>(),
+                needed
             );
-
-            let width = GetSystemMetrics(0) as u32;
-            let height = GetSystemMetrics(1) as u32;
-            assert_eq!(desc.width, width, "frame width");
-            assert_eq!(desc.height, height, "frame height");
-            assert!(
-                desc.format == DXGI_FORMAT_B8G8R8A8_UNORM
-                    || desc.format == DXGI_FORMAT_R16G16B16A16_FLOAT,
-                "unexpected frame format {}",
-                desc.format
-            );
-
-            release(texture);
-            release(resource);
-
-            // IDXGIOutputDuplication::ReleaseFrame — slot 14
-            let release_frame: extern "system" fn(*mut c_void) -> i32 =
-                std::mem::transmute(slot(duplication, 14));
-            let _ = release_frame(duplication);
+        } else {
+            println!("GetFrameDirtyRects -> {hr:#x}");
         }
 
+        release(frame.texture);
+        release(frame.resource);
+        release_frame(duplication);
         release(duplication);
-        release(output5);
-        release(output);
-        release(adapter);
-        release(dxgi_device);
-        release(device);
+        release(gpu.context);
+        release(gpu.device);
+    }
+}
+
+/// Paint a window's client area magenta.
+unsafe fn paint_magenta(hwnd: Hwnd, w: i32, h: i32) {
+    let dc = GetDC(hwnd);
+    let brush = CreateSolidBrush(COLOR_MAGENTA);
+    let rect = Rect {
+        left: 0,
+        top: 0,
+        right: w,
+        bottom: h,
+    };
+    FillRect(dc, &rect, brush);
+    DeleteObject(brush);
+    ReleaseDC(hwnd, dc);
+}
+
+/// The frame the duplication returns after a change; `None` if none arrived.
+unsafe fn capture_fraction(gpu: &Gpu, duplication: *mut c_void) -> Option<f32> {
+    let frame = acquire_frame(duplication, 1000)?;
+    let desc = texture_desc(frame.texture);
+    let fraction = magenta_fraction(gpu, frame.texture, &desc);
+    release(frame.texture);
+    release(frame.resource);
+    release_frame(duplication);
+    Some(fraction)
+}
+
+/// Try a few times: a static desktop may hand back no frame at all.
+unsafe fn capture_fraction_retry(gpu: &Gpu, duplication: *mut c_void) -> Option<f32> {
+    for _ in 0..10 {
+        if let Some(f) = capture_fraction(gpu, duplication) {
+            return Some(f);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    None
+}
+
+#[test]
+fn an_excluded_window_is_absent_from_the_capture() {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(-4isize);
+        let _ = SetThreadDpiAwarenessContext(-4isize);
+
+        let gpu = create_device().expect("D3D11CreateDevice failed");
+        let duplication = open_duplication(&gpu).expect("DuplicateOutput1 failed");
+
+        let width = GetSystemMetrics(0);
+        let height = GetSystemMetrics(1);
+
+        // a full-screen, topmost, magenta window
+        let hwnd = create_test_window(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            WS_POPUP | WS_VISIBLE,
+            width,
+            height,
+        );
+        assert!(!hwnd.is_null(), "CreateWindowExW failed");
+        paint_magenta(hwnd, width, height);
+        std::thread::sleep(Duration::from_millis(300));
+
+        // nudge the window so the compositor produces a fresh frame
+        SetWindowPos(hwnd, HWND_TOPMOST, 1, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        let before = capture_fraction_retry(&gpu, duplication).unwrap_or(-1.0);
+        println!("magenta in the capture before exclusion: {before:.3}");
+
+        assert!(
+            SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) != 0,
+            "SetWindowDisplayAffinity failed: {}",
+            GetLastError()
+        );
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        std::thread::sleep(Duration::from_millis(300));
+
+        let after = capture_fraction_retry(&gpu, duplication).unwrap_or(-1.0);
+        println!("magenta in the capture after exclusion:  {after:.3}");
+
+        DestroyWindow(hwnd);
+        release(duplication);
+        release(gpu.context);
+        release(gpu.device);
+
+        assert!(before > 0.5, "the window was not in the capture: {before:.3}");
+        assert!(
+            after < 0.05,
+            "the excluded window is still in the capture: {after:.3}"
+        );
+    }
+}
+
+// ---- Click-through input (PROBLEMS.md §3) ---------------------------------
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const WM_LBUTTONDOWN: u32 = 0x0201;
+const PM_REMOVE: u32 = 1;
+const HWND_TOPMOST: Hwnd = -1isize as Hwnd;
+const MOUSEEVENTF_LEFTDOWN: u32 = 0x0002;
+const MOUSEEVENTF_LEFTUP: u32 = 0x0004;
+
+#[repr(C)]
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+#[repr(C)]
+struct Msg {
+    hwnd: Hwnd,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+    time: u32,
+    pt: Point,
+    private: u32,
+}
+
+static CLICKS: AtomicUsize = AtomicUsize::new(0);
+
+unsafe extern "system" fn click_target_proc(
+    hwnd: Hwnd,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if msg == WM_LBUTTONDOWN {
+        CLICKS.fetch_add(1, Ordering::SeqCst);
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
+    fn TranslateMessage(msg: *const Msg) -> i32;
+    fn DispatchMessageW(msg: *const Msg) -> isize;
+    fn SetCursorPos(x: i32, y: i32) -> i32;
+    fn GetCursorPos(point: *mut Point) -> i32;
+    fn mouse_event(flags: u32, dx: u32, dy: u32, data: u32, extra: usize);
+}
+
+/// Pump the thread's message queue for `ms`, dispatching to the window procs.
+unsafe fn pump(ms: u64) {
+    let start = std::time::Instant::now();
+    while start.elapsed() < Duration::from_millis(ms) {
+        let mut msg: Msg = std::mem::zeroed();
+        while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn register_click_class() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| unsafe {
+        let name = wide("BilvaClickTarget");
+        let wc = WndClassW {
+            style: 0,
+            wnd_proc: click_target_proc,
+            class_extra: 0,
+            window_extra: 0,
+            instance: null_mut(),
+            icon: null_mut(),
+            cursor: null_mut(),
+            background: null_mut(),
+            menu_name: null(),
+            class_name: name.as_ptr(),
+        };
+        RegisterClassW(&wc);
+    });
+}
+
+unsafe fn create_click_target(x: i32, y: i32, w: i32, h: i32) -> Hwnd {
+    register_click_class();
+    let class = wide("BilvaClickTarget");
+    let title = wide("Bilva click target");
+    CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        class.as_ptr(),
+        title.as_ptr(),
+        WS_POPUP | WS_VISIBLE,
+        x,
+        y,
+        w,
+        h,
+        null_mut(),
+        null_mut(),
+        null_mut(),
+        null_mut(),
+    )
+}
+
+/// Click at a screen point and pump the queue, returning how many clicks the
+/// target window received.
+unsafe fn click_at(x: i32, y: i32) -> usize {
+    let before = CLICKS.load(Ordering::SeqCst);
+    SetCursorPos(x, y);
+    mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+    mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+    pump(300);
+    CLICKS.load(Ordering::SeqCst) - before
+}
+
+#[test]
+fn a_click_passes_through_the_glass_overlay_but_not_through_an_element() {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(-4isize);
+        let _ = SetThreadDpiAwarenessContext(-4isize);
+
+        let mut old_cursor = Point { x: 0, y: 0 };
+        GetCursorPos(&mut old_cursor);
+
+        let x = 200;
+        let y = 200;
+        let size = 240;
+        let cx = x + size / 2;
+        let cy = y + size / 2;
+
+        let target = create_click_target(x, y, size, size);
+        assert!(!target.is_null(), "the click target window failed");
+
+        // the overlay: click-through glass (PROBLEMS.md §3)
+        let overlay = create_test_window(
+            ex_style(WindowRole::GlassOverlay) | WS_EX_TOPMOST,
+            WS_POPUP | WS_VISIBLE,
+            size,
+            size,
+        );
+        assert!(!overlay.is_null(), "the overlay window failed");
+        SetWindowPos(overlay, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE);
+        SetLayeredWindowAttributes(overlay, 0, 255, LWA_ALPHA);
+        std::thread::sleep(Duration::from_millis(100));
+
+        let through = click_at(cx, cy);
+        println!("clicks that reached the target through the overlay: {through}");
+        assert!(through >= 1, "the click did not pass through the overlay");
+
+        // now an element: not click-through, it takes the click itself
+        let element = create_test_window(ex_style(WindowRole::GlassElement), WS_POPUP | WS_VISIBLE, size, size);
+        assert!(!element.is_null(), "the element window failed");
+        SetWindowPos(element, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE);
+        std::thread::sleep(Duration::from_millis(100));
+
+        let blocked = click_at(cx, cy);
+        println!("clicks that reached the target through the element: {blocked}");
+        assert_eq!(blocked, 0, "the click went through the element");
+
+        DestroyWindow(element);
+        DestroyWindow(overlay);
+        DestroyWindow(target);
+        SetCursorPos(old_cursor.x, old_cursor.y);
     }
 }
