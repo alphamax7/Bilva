@@ -16,6 +16,7 @@ use std::num::NonZeroIsize;
 use std::ptr::{null, null_mut};
 use std::time::Duration;
 
+use ab_glyph::{point, Font, FontRef, ScaleFont};
 use bilva::window::{ex_style, WindowRole};
 use bilva_glass::{GlassParams, GlassRenderer};
 
@@ -131,6 +132,41 @@ fn capture_backdrop(capture: &mut Capture, out: &mut Vec<u8>) -> Option<(u32, u3
         std::thread::sleep(Duration::from_millis(50));
     }
     None
+}
+
+/// Rasterise `text` with the embedded monospace font and turn the coverage
+/// into a signed distance field (`bilva::sdf`), normalised to `SDF_RANGE`.
+fn text_sdf(font_bytes: &[u8], text: &str, px: f32, w: usize, h: usize) -> Vec<f32> {
+    let font = match FontRef::try_from_slice(font_bytes) {
+        Ok(f) => f,
+        Err(_) => return Vec::new(),
+    };
+    let scaled = font.as_scaled(px);
+    let mut cov = vec![0u8; w * h];
+    let mut pen = px * 0.1;
+    for ch in text.chars() {
+        let id = font.glyph_id(ch);
+        let glyph = id.with_scale_and_position(px, point(pen, px * 0.8));
+        if let Some(outlined) = font.outline_glyph(glyph) {
+            let b = outlined.px_bounds();
+            outlined.draw(|x, y, c| {
+                let gx = b.min.x as i32 + x as i32;
+                let gy = b.min.y as i32 + y as i32;
+                if gx >= 0 && gy >= 0 && (gx as usize) < w && (gy as usize) < h {
+                    let idx = gy as usize * w + gx as usize;
+                    let v = (c * 255.0).round().clamp(0.0, 255.0) as u8;
+                    if v > cov[idx] {
+                        cov[idx] = v;
+                    }
+                }
+            });
+        }
+        pen += scaled.h_advance(id);
+    }
+    bilva::sdf::coverage_to_sdf(&cov, w, h)
+        .into_iter()
+        .map(|d| d / 512.0) // SDF_RANGE
+        .collect()
 }
 
 /// The mean brightness of an RGBA frame, to tell a real capture from black.
@@ -301,7 +337,30 @@ fn main() {
     bubble.i[0] = 3.0; // the speech bubble
     bubble.j = [0.0, 16.0, 1.0, 0.0];
 
-    let items = vec![params, pill, bubble];
+    let mut items = vec![params, pill, bubble];
+
+    // a text item: the clock, drawn from an SDF built from the font
+    let font_bytes = std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
+        .or_else(|_| std::fs::read("../bilva-wallpaper/assets/DejaVuSansMono.ttf"));
+    match font_bytes {
+        Ok(bytes) => {
+            let (tw, th) = (512usize, 128usize);
+            let values = text_sdf(&bytes, "12:30", 96.0, tw, th);
+            if values.len() == tw * th {
+                glass.set_sdf(&values, tw as u32, th as u32);
+                let mut text_item =
+                    GlassParams::from_config(&glass_config, window, centre, size);
+                text_item.b = [256.0, 64.0, 0.0, 0.0];
+                text_item.a[2] = centre[0];
+                text_item.a[3] = centre[1] - 200.0;
+                text_item.i[0] = 2.0; // the text shape
+                text_item.j[0] = 0.5; // css px per SDF px (512 px bitmap over 256 css px)
+                items.push(text_item);
+                println!("[shell] text SDF built ({tw}x{th})");
+            }
+        }
+        Err(_) => println!("[shell] no font found — no text item"),
+    }
 
     // shader hot reload (TODO Phase 3, PROBLEMS.md §13): poll a WGSL file
     let shader_path = match std::env::var("BILVA_SHADER") {

@@ -6,6 +6,7 @@ publish = false
 description = "Bilva's glass shell: a click-through DirectComposition window drawing the glass shader"
 
 [dependencies]
+ab_glyph = "0.2"
 pollster = "0.4"
 wgpu = "31"
 bilva = { path = ".." }

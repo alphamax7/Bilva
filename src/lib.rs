@@ -33,6 +33,7 @@ pub mod pause;
 pub mod quality;
 pub mod screenshots;
 pub mod search;
+pub mod sdf;
 pub mod shaders;
 pub mod shapes;
 pub mod slot;
