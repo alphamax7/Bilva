@@ -648,6 +648,23 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
+/// A click on the notification card dismisses the newest note.
+static NOTIFY_CLICKED: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "system" fn notify_wndproc(
+    hwnd: Hwnd,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if msg == WM_LBUTTONDOWN {
+        NOTIFY_CLICKED.store(true, Ordering::SeqCst);
+        println!("[shell] notification clicked");
+        return 0;
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
 /// The click target of an interactive glass element: it is not click-through,
 /// so the click lands here instead of on the desktop (PROBLEMS.md §3).
 unsafe extern "system" fn element_wndproc(
@@ -667,13 +684,33 @@ unsafe extern "system" fn element_wndproc(
 /// The glass itself is drawn by the click-through overlay; this window only
 /// takes the input.
 fn create_element(x: i32, y: i32, w: i32, h: i32) -> Hwnd {
+    create_element_with(
+        "BilvaElement",
+        "Bilva Element",
+        element_wndproc,
+        x,
+        y,
+        w,
+        h,
+    )
+}
+
+fn create_element_with(
+    class_name: &str,
+    title_text: &str,
+    proc_: unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+) -> Hwnd {
     let ex = ex_style(WindowRole::GlassElement) | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
-    let class = wide("BilvaElement");
-    let title = wide("Bilva Element");
+    let class = wide(class_name);
+    let title = wide(title_text);
     unsafe {
         let wc = WndClassW {
             style: 0,
-            wnd_proc: element_wndproc,
+            wnd_proc: proc_,
             class_extra: 0,
             window_extra: 0,
             instance: null_mut(),
@@ -1066,6 +1103,21 @@ fn main() {
         println!("[shell] element window {element:p} over the pill ({pill_x},{pill_y} 160x60)");
     }
 
+    // the notification card is clickable too: clicking it dismisses a note
+    let notify_h = 24 + 64 * notifications.items.len() as i32;
+    let notify_el = create_element_with(
+        "BilvaNotify",
+        "Bilva Notify",
+        notify_wndproc,
+        width as i32 - 180 - 170,
+        64,
+        340,
+        notify_h,
+    );
+    if !notify_el.is_null() {
+        println!("[shell] notification element {notify_el:p} ({notify_h}px tall)");
+    }
+
     println!("[shell] drawing; Ctrl+C to stop");
 
     loop {
@@ -1114,6 +1166,14 @@ fn main() {
         // rounded corners on the foreground window
         if std::time::Instant::now() >= next_poll {
             round_foreground(&[hwnd, element]);
+        }
+
+        // a click on the notification card dismisses the newest note
+        if NOTIFY_CLICKED.swap(false, Ordering::SeqCst) {
+            if !notifications.items.is_empty() {
+                notifications.dismiss(0);
+                println!("[shell] notification dismissed ({} left)", notifications.items.len());
+            }
         }
 
         // screenshot: Ctrl+Alt+S wrote the last captured desktop to a PPM
