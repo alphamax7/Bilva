@@ -60,6 +60,21 @@ const HOTKEY_OVERVIEW: i32 = 4;
 const VK_O: u32 = 0x4F;
 static OVERVIEW_OPEN: AtomicBool = AtomicBool::new(false);
 
+/// Ctrl+Alt+V flyout, Ctrl+Alt+M start menu, Ctrl+Alt+F file panel,
+/// Ctrl+Alt+Shift+Q the escape hatch (PROBLEMS.md §12: always quits).
+const HOTKEY_FLYOUT: i32 = 5;
+const HOTKEY_START: i32 = 6;
+const HOTKEY_FILES: i32 = 7;
+const HOTKEY_QUIT: i32 = 8;
+const VK_V: u32 = 0x56;
+const VK_M: u32 = 0x4D;
+const VK_F: u32 = 0x46;
+const VK_Q: u32 = 0x51;
+const WM_CLOSE: u32 = 0x0010;
+static FLYOUT_OPEN: AtomicBool = AtomicBool::new(false);
+static START_OPEN: AtomicBool = AtomicBool::new(false);
+static FILES_OPEN: AtomicBool = AtomicBool::new(false);
+
 /// Alt+Space toggles the quick search panel.
 static SEARCH_OPEN: AtomicBool = AtomicBool::new(false);
 
@@ -209,6 +224,7 @@ extern "system" {
     fn GetCursorPos(point: *mut Point) -> i32;
     fn SetCursorPos(x: i32, y: i32) -> i32;
     fn RegisterHotKey(hwnd: Hwnd, id: i32, modifiers: u32, vk: u32) -> i32;
+    fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> i32;
     fn GetForegroundWindow() -> Hwnd;
     fn EnumWindows(proc_: unsafe extern "system" fn(Hwnd, isize) -> i32, lparam: isize) -> i32;
     fn IsWindowVisible(hwnd: Hwnd) -> i32;
@@ -298,6 +314,50 @@ fn notification_items(
         out.push(pill);
     }
     out
+}
+
+/// One pill row per entry inside a card rect `[x, y, w, h]`.
+fn card_rows(
+    card: [i32; 4],
+    n: usize,
+    glass_config: &bilva::config::GlassParams,
+    window: [f32; 2],
+) -> Vec<GlassParams> {
+    let row_h = 44.0;
+    let mut out = Vec::new();
+    for i in 0..n {
+        let cy = card[1] as f32 + 16.0 + row_h * (i as f32 + 0.5);
+        let mut p = GlassParams::from_config(
+            glass_config,
+            window,
+            [card[0] as f32 + card[2] as f32 / 2.0, cy],
+            [card[2] as f32 - 24.0, row_h - 10.0],
+        );
+        p.i[0] = 1.0; // a pill
+        out.push(p);
+    }
+    out
+}
+
+/// The entries of the current directory, sorted the way `bilva::filemanager`
+/// says (directories first, then by name).
+fn dir_entries() -> Vec<bilva::filemanager::Entry> {
+    let mut v: Vec<bilva::filemanager::Entry> = std::fs::read_dir(".")
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .map(|e| {
+                    let md = e.metadata().ok();
+                    bilva::filemanager::Entry {
+                        name: e.file_name().to_string_lossy().into_owned(),
+                        is_dir: md.as_ref().map(|m| m.is_dir()).unwrap_or(false),
+                        size: md.map(|m| m.len()).unwrap_or(0),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    bilva::filemanager::sort(&mut v, bilva::filemanager::SortKey::Name, true);
+    v
 }
 
 /// The dock: a row of pill-shaped glass icons at the bottom that grow near
@@ -514,6 +574,29 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             HOTKEY_TILE_DOWN => snap_foreground(3),
             _ => {}
         }
+    }
+    if msg == WM_HOTKEY && wparam == HOTKEY_QUIT as usize {
+        println!("[shell] escape hatch: quitting");
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        return 0;
+    }
+    if msg == WM_HOTKEY && wparam == HOTKEY_FLYOUT as usize {
+        let open = !FLYOUT_OPEN.load(Ordering::SeqCst);
+        FLYOUT_OPEN.store(open, Ordering::SeqCst);
+        println!("[shell] volume flyout {}", if open { "open" } else { "closed" });
+        return 0;
+    }
+    if msg == WM_HOTKEY && wparam == HOTKEY_START as usize {
+        let open = !START_OPEN.load(Ordering::SeqCst);
+        START_OPEN.store(open, Ordering::SeqCst);
+        println!("[shell] start menu {}", if open { "open" } else { "closed" });
+        return 0;
+    }
+    if msg == WM_HOTKEY && wparam == HOTKEY_FILES as usize {
+        let open = !FILES_OPEN.load(Ordering::SeqCst);
+        FILES_OPEN.store(open, Ordering::SeqCst);
+        println!("[shell] file panel {}", if open { "open" } else { "closed" });
+        return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_OVERVIEW as usize {
         let open = !OVERVIEW_OPEN.load(Ordering::SeqCst);
@@ -881,6 +964,21 @@ fn main() {
         }
     }
     println!("[shell] tiling hotkeys: {tiled} of 4 registered");
+    let more_keys = [
+        (HOTKEY_FLYOUT, MOD_CONTROL | MOD_ALT, VK_V, "Ctrl+Alt+V (volume flyout)"),
+        (HOTKEY_START, MOD_CONTROL | MOD_ALT, VK_M, "Ctrl+Alt+M (start menu)"),
+        (HOTKEY_FILES, MOD_CONTROL | MOD_ALT, VK_F, "Ctrl+Alt+F (file panel)"),
+        (
+            HOTKEY_QUIT,
+            MOD_CONTROL | MOD_ALT | MOD_SHIFT,
+            VK_Q,
+            "Ctrl+Alt+Shift+Q (escape hatch)",
+        ),
+    ];
+    for (id, mods, vk, name) in more_keys {
+        let ok = unsafe { RegisterHotKey(hwnd, id, mods | MOD_NOREPEAT, vk) };
+        println!("[shell] hotkey {name}: {}", if ok != 0 { "registered" } else { "not available" });
+    }
     let overview_key = unsafe {
         RegisterHotKey(hwnd, HOTKEY_OVERVIEW, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_O)
     };
@@ -1040,6 +1138,70 @@ fn main() {
             );
             field.i[0] = 1.0; // a pill
             frame_items.push(field);
+        }
+        if FLYOUT_OPEN.load(Ordering::SeqCst) {
+            // the volume flyout: placed above the tray icon (bottom right)
+            let tray = [width as i32 - 60, height as i32 - 40, 24, 24];
+            let r = bilva::flyouts::place_above(tray, [320, 90], [width as i32, height as i32], 8);
+            let cx = r[0] as f32 + r[2] as f32 / 2.0;
+            let cy = r[1] as f32 + r[3] as f32 / 2.0;
+            let card = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [cx, cy],
+                [r[2] as f32, r[3] as f32],
+            );
+            frame_items.push(card);
+            let mut level = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [cx, cy + 12.0],
+                [r[2] as f32 - 48.0, 14.0],
+            );
+            level.i[0] = 1.0; // the level bar, a pill
+            frame_items.push(level);
+        }
+        if START_OPEN.load(Ordering::SeqCst) {
+            // the start menu: a card with a row per app
+            let card_rect = [24, height as i32 - 560, 420, 520];
+            let card = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [
+                    card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
+                    card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
+                ],
+                [card_rect[2] as f32, card_rect[3] as f32],
+            );
+            frame_items.push(card);
+            frame_items.extend(card_rows(
+                card_rect,
+                8,
+                &glass_config,
+                [width as f32, height as f32],
+            ));
+        }
+        if FILES_OPEN.load(Ordering::SeqCst) {
+            // the file panel: the current directory, one row per entry
+            let entries = dir_entries();
+            let n = entries.len().min(10);
+            let card_rect = [width as i32 - 444, 120, 420, 40 + 44 * n as i32];
+            let card = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [
+                    card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
+                    card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
+                ],
+                [card_rect[2] as f32, card_rect[3] as f32],
+            );
+            frame_items.push(card);
+            frame_items.extend(card_rows(
+                card_rect,
+                n,
+                &glass_config,
+                [width as f32, height as f32],
+            ));
         }
         if OVERVIEW_OPEN.load(Ordering::SeqCst) {
             let previews = visible_windows(&[hwnd, element]);
