@@ -105,6 +105,20 @@ extern "system" {
     fn DispatchMessageW(msg: *const Msg) -> isize;
 }
 
+/// The mean brightness of an RGBA frame, to tell a real capture from black.
+fn mean_of(rgba: &[u8]) -> f32 {
+    if rgba.is_empty() {
+        return 0.0;
+    }
+    let mut sum = 0u64;
+    let mut n = 0u64;
+    for p in rgba.chunks_exact(4).step_by(997) {
+        sum += p[0] as u64 + p[1] as u64 + p[2] as u64;
+        n += 3;
+    }
+    sum as f32 / n as f32
+}
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -232,13 +246,17 @@ fn main() {
     let mut backdrop: Vec<u8> = Vec::new();
     match &mut capture {
         Some(c) => {
+            println!("[shell] Desktop Duplication open");
             if let Some((w, h)) = c.grab(&mut backdrop) {
                 if (w, h) == (width, height) {
+                    let mean = mean_of(&backdrop);
                     glass.set_backdrop(&backdrop);
-                    println!("[shell] backdrop captured ({w}x{h})");
+                    println!("[shell] backdrop captured ({w}x{h}), mean {mean:.1} of 255");
                 } else {
                     println!("[shell] capture is {w}x{h}, the layer is {width}x{height} — skipped");
                 }
+            } else {
+                println!("[shell] no frame yet (the loop will keep asking)");
             }
         }
         None => println!("[shell] no Desktop Duplication — drawing without a backdrop"),
