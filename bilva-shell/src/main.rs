@@ -52,6 +52,11 @@ const VK_S: u32 = 0x53;
 /// Ctrl+Alt+S asks for a screenshot of the last captured desktop.
 static SCREENSHOT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+/// Ctrl+Alt+O toggles the window overview.
+const HOTKEY_OVERVIEW: i32 = 4;
+const VK_O: u32 = 0x4F;
+static OVERVIEW_OPEN: AtomicBool = AtomicBool::new(false);
+
 /// Alt+Space toggles the quick search panel.
 static SEARCH_OPEN: AtomicBool = AtomicBool::new(false);
 
@@ -66,6 +71,15 @@ const PM_REMOVE: u32 = 0x0001;
 struct Point {
     x: i32,
     y: i32,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct Rect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
 }
 
 #[repr(C)]
@@ -193,6 +207,10 @@ extern "system" {
     fn SetCursorPos(x: i32, y: i32) -> i32;
     fn RegisterHotKey(hwnd: Hwnd, id: i32, modifiers: u32, vk: u32) -> i32;
     fn GetForegroundWindow() -> Hwnd;
+    fn EnumWindows(proc_: unsafe extern "system" fn(Hwnd, isize) -> i32, lparam: isize) -> i32;
+    fn IsWindowVisible(hwnd: Hwnd) -> i32;
+    fn GetWindowTextW(hwnd: Hwnd, buf: *mut u16, max: i32) -> i32;
+    fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
     fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
     fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
     fn TranslateMessage(msg: *const Msg) -> i32;
@@ -426,6 +444,45 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+unsafe extern "system" fn collect_window(hwnd: Hwnd, lparam: isize) -> i32 {
+    if IsWindowVisible(hwnd) != 0 {
+        let list = &mut *(lparam as *mut Vec<Hwnd>);
+        list.push(hwnd);
+    }
+    1
+}
+
+/// The visible top-level windows, for the overview (`bilva::overview`).
+fn visible_windows(own: &[Hwnd]) -> Vec<bilva::overview::WindowPreview> {
+    unsafe {
+        let mut list: Vec<Hwnd> = Vec::new();
+        EnumWindows(collect_window, &mut list as *mut Vec<Hwnd> as isize);
+        list.into_iter()
+            .filter(|h| !own.iter().any(|o| o == h))
+            .filter_map(|h| {
+                let mut buf = [0u16; 128];
+                let n = GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32);
+                if n <= 0 {
+                    return None;
+                }
+                let mut r = Rect::default();
+                if GetWindowRect(h, &mut r) == 0 {
+                    return None;
+                }
+                let w = r.right - r.left;
+                let hgt = r.bottom - r.top;
+                if w < 80 || hgt < 80 {
+                    return None;
+                }
+                Some(bilva::overview::WindowPreview {
+                    title: String::from_utf16_lossy(&buf[..n as usize]),
+                    rect: [r.left, r.top, w, hgt],
+                })
+            })
+            .collect()
+    }
+}
+
 /// Snap the foreground window into one zone of a 2x2 grid over the screen
 /// (`bilva::tiling`), with an 8 px gap.
 fn snap_foreground(zone: usize) {
@@ -454,6 +511,12 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             HOTKEY_TILE_DOWN => snap_foreground(3),
             _ => {}
         }
+    }
+    if msg == WM_HOTKEY && wparam == HOTKEY_OVERVIEW as usize {
+        let open = !OVERVIEW_OPEN.load(Ordering::SeqCst);
+        OVERVIEW_OPEN.store(open, Ordering::SeqCst);
+        println!("[shell] overview {}", if open { "open" } else { "closed" });
+        return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_SHOT as usize {
         SCREENSHOT_REQUESTED.store(true, Ordering::SeqCst);
@@ -802,6 +865,13 @@ fn main() {
         }
     }
     println!("[shell] tiling hotkeys: {tiled} of 4 registered");
+    let overview_key = unsafe {
+        RegisterHotKey(hwnd, HOTKEY_OVERVIEW, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_O)
+    };
+    println!(
+        "[shell] overview hotkey Ctrl+Alt+O: {}",
+        if overview_key != 0 { "registered" } else { "not available" }
+    );
     let hotkey = unsafe { RegisterHotKey(hwnd, HOTKEY_SEARCH, MOD_ALT | MOD_NOREPEAT, VK_SPACE) };
     println!(
         "[shell] quick search hotkey Alt+Space: {}",
@@ -954,6 +1024,23 @@ fn main() {
             );
             field.i[0] = 1.0; // a pill
             frame_items.push(field);
+        }
+        if OVERVIEW_OPEN.load(Ordering::SeqCst) {
+            let previews = visible_windows(&[hwnd, element]);
+            let area = [80, 120, width as i32 - 160, height as i32 - 240];
+            for tile in bilva::overview::grid_layout(&previews, area, 24) {
+                let mut t = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [
+                        tile.rect[0] as f32 + tile.rect[2] as f32 / 2.0,
+                        tile.rect[1] as f32 + tile.rect[3] as f32 / 2.0,
+                    ],
+                    [tile.rect[2] as f32, tile.rect[3] as f32],
+                );
+                t.e[1] = 16.0;
+                frame_items.push(t);
+            }
         }
         frame_items.extend(notification_items(
             &notifications,
