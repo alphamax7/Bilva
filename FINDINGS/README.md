@@ -20,6 +20,12 @@ file records is **what is worth using in Bilva** and **what breaks in practice**
 | [nimi-places.md](nimi-places.md) | Nimi Places | donationware | no repo — the desktop icon container model |
 | [8gadgetpack.md](8gadgetpack.md) | 8GadgetPack | free proprietary | no repo — the gadget package idea, and the security lesson |
 
+Not on the Themia list, but read the same day:
+
+| file | repo | licence | verdict |
+|---|---|---|---|
+| [rusty-hub.md](rusty-hub.md) | three repos called "Rusty Hub" (Leinnan, lKuroiKage, rusty-win-tools) | MIT, MIT, none | tray-icon hide/restore, per-app GPU/CPU usage via PDH, a declarative `mod.toml` settings schema, an egui command queue, snapshot UI tests |
+
 ## The three things this folder adds to FINDINGS.md
 
 1. **Lively documents the answer to Bilva's open question.** Its `WinDesktopCore.cs`
