@@ -6,6 +6,7 @@ use bilva::glass::{flow_sd, refraction_offset, sd_round_rect};
 use bilva::slot::{
     desktop_kind, wallpaper_host, DesktopKind, WallpaperHost, WS_EX_NOREDIRECTIONBITMAP,
 };
+use bilva::window::{ex_style, is_click_through, WindowRole};
 
 #[test]
 fn problem_1_classic_desktop_parents_to_the_workerw_sibling() {
@@ -56,4 +57,10 @@ fn liquid_merge_is_one_shape_while_two_touch() {
     // far apart, the union is the plain minimum
     let apart = flow_sd(0.5, &[40.0], 2.0);
     assert!((apart - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn problem_3_the_glass_overlay_passes_clicks_and_the_element_does_not() {
+    assert!(is_click_through(ex_style(WindowRole::GlassOverlay)));
+    assert!(!is_click_through(ex_style(WindowRole::GlassElement)));
 }
