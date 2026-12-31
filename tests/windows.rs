@@ -112,30 +112,16 @@ unsafe fn is_above(upper: Hwnd, lower: Hwnd) -> bool {
     false
 }
 
-/// The part of the screen not covered by another visible window above
-/// `hwnd` — how much of the wallpaper window should be on show.
-unsafe fn expected_visible_fraction(hwnd: Hwnd, sw: i32, sh: i32) -> f32 {
-    let my_root = GetAncestor(hwnd, GA_ROOT);
-    let mut covered = 0.0f64;
-    let mut cur = GetTopWindow(null_mut());
-    while !cur.is_null() && cur != my_root {
-        if IsWindowVisible(cur) != 0 && IsIconic(cur) == 0 {
-            let mut r = Rect {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            };
-            if GetWindowRect(cur, &mut r) != 0 {
-                let w = (r.right - r.left).clamp(0, sw);
-                let h = (r.bottom - r.top).clamp(0, sh);
-                covered += (w as f64) * (h as f64);
-            }
-        }
-        cur = GetWindow(cur, GW_HWNDNEXT);
+/// A window of the desktop itself: Progman, the wallpaper WorkerW, the icon
+/// list (DefView / SysListView32) or our own test window.
+unsafe fn is_desktop_window(hwnd: Hwnd) -> bool {
+    if hwnd.is_null() {
+        return false;
     }
-    let screen = (sw as f64) * (sh as f64);
-    (1.0 - covered / screen).max(0.0) as f32
+    matches!(
+        class_name(hwnd).as_str(),
+        "Progman" | "WorkerW" | "SHELLDLL_DefView" | "SysListView32" | "BilvaTestWindow"
+    )
 }
 
 #[repr(C)]
@@ -209,9 +195,7 @@ extern "system" {
     fn GetTopWindow(hwnd: Hwnd) -> Hwnd;
     fn GetWindow(hwnd: Hwnd, cmd: u32) -> Hwnd;
     fn GetAncestor(hwnd: Hwnd, flags: u32) -> Hwnd;
-    fn IsWindowVisible(hwnd: Hwnd) -> i32;
-    fn IsIconic(hwnd: Hwnd) -> i32;
-    fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
+    fn WindowFromPoint(point: Point) -> Hwnd;
     fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
     fn SetThreadDpiAwarenessContext(ctx: isize) -> isize;
 }
@@ -502,34 +486,40 @@ fn the_slot_recipe_puts_a_layered_window_behind_the_icons() {
 
         std::thread::sleep(Duration::from_millis(300));
 
-        // read the screen back and count magenta pixels on a grid
+        // read the screen back: at every sample point where the desktop is
+        // what shows (not another window), the pixel should be magenta
         let screen = GetDC(null_mut());
         let mut hits = 0;
-        let mut total = 0;
+        let mut desktop_points = 0;
+        let mut covered = 0;
         for gy in 0..9 {
             for gx in 0..9 {
                 let x = width * (2 * gx + 1) / 18;
                 let y = height * (2 * gy + 1) / 18;
-                if GetPixel(screen, x, y) == COLOR_MAGENTA {
-                    hits += 1;
+                let top = WindowFromPoint(Point { x, y });
+                if is_desktop_window(top) {
+                    desktop_points += 1;
+                    if GetPixel(screen, x, y) == COLOR_MAGENTA {
+                        hits += 1;
+                    }
+                } else {
+                    covered += 1;
                 }
-                total += 1;
             }
         }
         ReleaseDC(null_mut(), screen);
-
-        let expected = expected_visible_fraction(hwnd, width, height);
         DestroyWindow(hwnd);
 
-        let fraction = hits as f32 / total as f32;
-        println!("magenta points: {hits}/{total} ({fraction:.2}), expected visible about {expected:.2}");
-        assert!(
-            expected > 0.15,
-            "another window covers the desktop ({expected:.2} visible) — close it and re-run"
+        println!(
+            "magenta points: {hits}/{desktop_points} desktop points ({covered} of 81 covered by other windows)"
         );
         assert!(
-            fraction >= 0.6 * expected,
-            "the window is not visible behind the icons: {hits}/{total} magenta points, expected about {expected:.2} of the screen"
+            desktop_points >= 20,
+            "another window covers the desktop ({covered} of 81 points) — close it and re-run"
+        );
+        assert!(
+            hits * 2 >= desktop_points,
+            "the window is not visible behind the icons: {hits}/{desktop_points} desktop points magenta"
         );
     }
 }
