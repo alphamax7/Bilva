@@ -96,6 +96,72 @@ pub fn flow_own(d0: f32, others: &[f32]) -> bool {
     others.iter().all(|&d| d >= d0)
 }
 
+/// Anti-aliased coverage of the glass shape at a pixel: `saturate(0.5 - sd * dpr)`.
+/// One device pixel of transition at the edge; 1 inside, 0 outside.
+pub fn coverage(sd: f32, dpr: f32) -> f32 {
+    (0.5 - sd * dpr).clamp(0.0, 1.0)
+}
+
+/// The three sample multipliers for the chromatic split: red looks further
+/// out, blue further in, green straight through (`uvR/uvG/uvB` in PSMain).
+pub fn chromatic_offsets(aberration: f32) -> [f32; 3] {
+    [
+        1.0 + aberration * 4.0,
+        1.0,
+        1.0 - aberration * 4.0,
+    ]
+}
+
+/// The Gaussian CDF approximation the drop shadow is built from — `Cdf` in
+/// `glass.hlsl` (Abramowitz & Stegun 26.2.17).
+pub fn cdf(z: f32) -> f32 {
+    let t = 1.0 / (1.0 + 0.2316419 * z.abs());
+    let q = 0.3989423
+        * (-0.5 * z * z).exp()
+        * t
+        * (0.3193815
+            + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    if z > 0.0 {
+        1.0 - q
+    } else {
+        q
+    }
+}
+
+/// Drop-shadow alpha at a pixel `sd` px outside the shape:
+/// `shadowOpacity * exp(-max(sd, 0) / shadowSoftness)`.
+pub fn shadow_alpha(sd: f32, shadow_opacity: f32, shadow_softness: f32) -> f32 {
+    shadow_opacity * (-sd.max(0.0) / shadow_softness).exp()
+}
+
+/// Premultiplied "over": the glass on top of its shadow, then faded by the
+/// overall opacity (`uF.w`). Returns premultiplied RGBA, ready to blend with
+/// `ONE, ONE_MINUS_SRC_ALPHA`.
+pub fn premultiplied_over(
+    glass_rgb: [f32; 3],
+    cov: f32,
+    shadow_a: f32,
+    opacity: f32,
+) -> [f32; 4] {
+    let k = 1.0 - cov;
+    [
+        glass_rgb[0] * cov * opacity,
+        glass_rgb[1] * cov * opacity,
+        glass_rgb[2] * cov * opacity,
+        (cov + shadow_a * k) * opacity,
+    ]
+}
+
+/// Blur taps: 20 in the full path, 8 in the "performance mode" (`uK.w`) that
+/// integrated graphics get (`PROBLEMS.md` §11).
+pub fn blur_taps(performance_mode: bool) -> u32 {
+    if performance_mode {
+        8
+    } else {
+        20
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,5 +261,70 @@ mod tests {
         assert!(flow_own(1.0, &[2.0, 3.0]));
         assert!(!flow_own(3.0, &[1.0]));
         assert!(flow_own(1.0, &[1.0]));
+    }
+
+    #[test]
+    fn coverage_is_one_inside_and_zero_outside() {
+        near(coverage(-1.0, 1.0), 1.0);
+        near(coverage(0.0, 1.0), 0.5);
+        near(coverage(0.5, 1.0), 0.0);
+        near(coverage(1.0, 1.0), 0.0);
+        // the transition is one device pixel wide at any dpr
+        near(coverage(0.0, 2.0), 0.5);
+        near(coverage(0.2, 2.0), 0.1);
+    }
+
+    #[test]
+    fn chromatic_split_is_symmetric_around_green() {
+        assert_eq!(chromatic_offsets(0.0), [1.0, 1.0, 1.0]);
+        let c = chromatic_offsets(0.02);
+        near(c[0], 1.08);
+        near(c[1], 1.0);
+        near(c[2], 0.92);
+        near(c[0] - 1.0, 1.0 - c[2]);
+    }
+
+    #[test]
+    fn cdf_matches_the_gaussian() {
+        near(cdf(0.0), 0.5);
+        near(cdf(1.0), 0.841345);
+        near(cdf(-1.0), 0.158655);
+        near(cdf(2.0), 0.97725);
+        near(cdf(3.0), 0.99865);
+        near(cdf(-2.0), 1.0 - cdf(2.0));
+    }
+
+    #[test]
+    fn shadow_fades_with_distance() {
+        near(shadow_alpha(-5.0, 0.2, 8.0), 0.2); // inside: full
+        near(shadow_alpha(0.0, 0.2, 8.0), 0.2); // on the edge: full
+        near(shadow_alpha(8.0, 0.2, 8.0), 0.2 * 0.367879); // exp(-1)
+        assert!(shadow_alpha(16.0, 0.2, 8.0) < shadow_alpha(8.0, 0.2, 8.0));
+    }
+
+    #[test]
+    fn premultiplied_over_puts_glass_on_top_of_shadow() {
+        // fully covered, no shadow, opaque: the glass colour as it is
+        assert_eq!(
+            premultiplied_over([0.2, 0.4, 0.6], 1.0, 0.0, 1.0),
+            [0.2, 0.4, 0.6, 1.0]
+        );
+        // nothing covered: only the shadow's alpha
+        let a = premultiplied_over([0.2, 0.4, 0.6], 0.0, 0.5, 1.0);
+        assert_eq!(a, [0.0, 0.0, 0.0, 0.5]);
+        // half covered: shadow shows through the other half
+        let b = premultiplied_over([1.0, 1.0, 1.0], 0.5, 0.5, 1.0);
+        near(b[0], 0.5);
+        near(b[3], 0.5 + 0.5 * 0.5);
+        // overall opacity fades everything, alpha included
+        let c = premultiplied_over([0.2, 0.4, 0.6], 1.0, 0.0, 0.5);
+        near(c[0], 0.1);
+        near(c[3], 0.5);
+    }
+
+    #[test]
+    fn blur_taps_drop_in_performance_mode() {
+        assert_eq!(blur_taps(false), 20);
+        assert_eq!(blur_taps(true), 8);
     }
 }

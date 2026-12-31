@@ -49,6 +49,34 @@ pub fn wallpaper_host(kind: DesktopKind) -> WallpaperHost {
     }
 }
 
+/// What the slotting recipe does for a given desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlotPlan {
+    /// What the wallpaper window is parented to.
+    pub host: WallpaperHost,
+    /// Always true: the window sits directly below `SHELLDLL_DefView`.
+    pub z_below_defview: bool,
+    /// On the raised desktop the WorkerW child is pushed to `HWND_BOTTOM` so
+    /// it stays under the wallpaper window.
+    pub push_workerw_to_bottom: bool,
+}
+
+/// The plan from `PROBLEMS.md` §1, steps 7–10.
+pub fn slot_plan(kind: DesktopKind) -> SlotPlan {
+    match kind {
+        DesktopKind::Classic => SlotPlan {
+            host: WallpaperHost::WorkerW,
+            z_below_defview: true,
+            push_workerw_to_bottom: false,
+        },
+        DesktopKind::Raised => SlotPlan {
+            host: WallpaperHost::Progman,
+            z_below_defview: true,
+            push_workerw_to_bottom: true,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,5 +107,21 @@ mod tests {
     #[test]
     fn layered_alpha_is_opaque() {
         assert_eq!(LAYERED_ALPHA, 255);
+    }
+
+    #[test]
+    fn the_classic_plan_parents_to_the_workerw_and_slots_below_defview() {
+        let plan = slot_plan(DesktopKind::Classic);
+        assert_eq!(plan.host, WallpaperHost::WorkerW);
+        assert!(plan.z_below_defview);
+        assert!(!plan.push_workerw_to_bottom);
+    }
+
+    #[test]
+    fn the_raised_plan_parents_to_progman_and_pushes_the_workerw_down() {
+        let plan = slot_plan(DesktopKind::Raised);
+        assert_eq!(plan.host, WallpaperHost::Progman);
+        assert!(plan.z_below_defview);
+        assert!(plan.push_workerw_to_bottom);
     }
 }

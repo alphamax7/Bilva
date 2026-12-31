@@ -8,6 +8,10 @@
 //!   `shader/glass.hlsl` (MIT), so the WGSL port has something to match.
 //! * [`slot`] — which desktop we are on and where the wallpaper window goes
 //!   (`PROBLEMS.md` §1).
+//! * [`pause`] — when the wallpaper and the glass must stop (`PROBLEMS.md` §6).
+//! * [`geometry`] — the wallpaper's frame grid (ascii_wave's constants).
 
+pub mod geometry;
 pub mod glass;
+pub mod pause;
 pub mod slot;
