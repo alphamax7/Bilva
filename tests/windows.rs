@@ -568,17 +568,19 @@ struct Guid {
     data4: [u8; 8],
 }
 
+// The three GUIDs and the vtable slots below were checked against the Windows
+// SDK headers (dxgi.h, dxgi1_2.h, dxgi1_5.h, d3d11.h).
 const IID_IDXGIDEVICE: Guid = Guid {
-    data1: 0x77db_970f,
-    data2: 0x6276,
-    data3: 0x48ba,
-    data4: [0xba, 0x28, 0x07, 0x01, 0x46, 0xb3, 0xa6, 0xa5],
+    data1: 0x54ec_77fa,
+    data2: 0x1377,
+    data3: 0x44e6,
+    data4: [0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c],
 };
 const IID_IDXGI_OUTPUT5: Guid = Guid {
     data1: 0x80a0_7424,
     data2: 0xab52,
     data3: 0x42eb,
-    data4: [0x83, 0x3c, 0x0c, 0x42, 0xfc, 0x32, 0xa5, 0x65],
+    data4: [0x83, 0x3c, 0x0c, 0x42, 0xfd, 0x28, 0x2d, 0x98],
 };
 const IID_ID3D11_TEXTURE2D: Guid = Guid {
     data1: 0x6f15_aaf2,
@@ -714,13 +716,14 @@ fn desktop_duplication_gives_a_frame_of_the_screen_size() {
         assert_eq!(hr, 0, "IDXGIOutput5::DuplicateOutput1 failed: {hr:#x}");
         assert!(!duplication.is_null());
 
-        // IDXGIOutputDuplication::AcquireNextFrame — slot 4
+        // IDXGIOutputDuplication::AcquireNextFrame — slot 8
+        // (0-2 IUnknown, 3-6 IDXGIObject, 7 GetDesc, 8 AcquireNextFrame)
         let acquire_next_frame: extern "system" fn(
             *mut c_void,
             u32,
             *mut u8,
             *mut *mut c_void,
-        ) -> i32 = std::mem::transmute(slot(duplication, 4));
+        ) -> i32 = std::mem::transmute(slot(duplication, 8));
         let mut frame_info = [0u64; 16]; // DXGI_OUTDUPL_FRAME_INFO, 8-aligned
         let mut resource: *mut c_void = null_mut();
         let hr = acquire_next_frame(
@@ -762,9 +765,9 @@ fn desktop_duplication_gives_a_frame_of_the_screen_size() {
             release(texture);
             release(resource);
 
-            // IDXGIOutputDuplication::ReleaseFrame — slot 10
+            // IDXGIOutputDuplication::ReleaseFrame — slot 14
             let release_frame: extern "system" fn(*mut c_void) -> i32 =
-                std::mem::transmute(slot(duplication, 10));
+                std::mem::transmute(slot(duplication, 14));
             let _ = release_frame(duplication);
         }
 
