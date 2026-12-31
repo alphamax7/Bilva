@@ -114,6 +114,16 @@ cd bilva-shell && cargo run --release             # the glass shell over the des
 #   bilva.toml (see bilva.toml.example) sets the glass numbers; edit it while running
 #   editing src/shaders/glass.wgsl hot-reloads the shader
 
+#   shell hotkeys (each prints whether it registered at start-up):
+#     Alt+Space        quick search panel
+#     Ctrl+Alt+O       window overview
+#     Ctrl+Alt+V       volume flyout
+#     Ctrl+Alt+M       start menu
+#     Ctrl+Alt+F       file panel (the current directory)
+#     Ctrl+Alt+S       screenshot -> screenshot.ppm  (falls back to Ctrl+Alt+Shift+S, Ctrl+Alt+P, Ctrl+Alt+PrintScreen)
+#     Ctrl+Alt+arrows  tile the foreground window into a 2x2 grid zone
+#     Ctrl+Alt+Shift+Q quit (the escape hatch)
+
 cd spike-b && cargo run --release                 # the Spike B proof (DComp below the icons)
 cd spike-b && cargo test                          # the click test on a DComp window
 ```

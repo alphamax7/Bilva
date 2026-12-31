@@ -258,3 +258,15 @@ Intel UHD, 1920x1080 at 125% scaling), not read in a document.
   button works: the overlay passes clicks through, the element takes them.
 - Hot reload (wgpu error scope + `Reloader`) and live config reload (mtime
   polling) both work in the running shell.
+- `RegisterHotKey` is the shell's input for global actions (search, overview,
+  flyout, start menu, file panel, screenshot, tiling, the escape hatch). A
+  hotkey that is already taken simply fails to register — `Ctrl+Alt+S` was
+  taken on the test machine, so the screenshot key falls back through a list.
+- The glass item list is rebuilt every frame from the state: panel, pill,
+  bubble, menu-bar pill, live clock text (SDF rebuilt on the minute), the
+  notification card, the widget card, the dock pills (magnified around the
+  pointer via `bilva::dock::layout`), and the toggled panels.
+- Rounded corners on the foreground window come from DWM
+  (`DWMWA_WINDOW_CORNER_PREFERENCE`), gated by `bilva::corners::should_round`;
+  tiling snaps the foreground window with `SetWindowPos` to a
+  `bilva::tiling::grid` zone.
