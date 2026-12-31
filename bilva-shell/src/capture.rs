@@ -9,6 +9,7 @@
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
+#[repr(C)]
 #[derive(Clone, Copy)]
 struct Guid {
     data1: u32,
@@ -29,6 +30,12 @@ const IID_IDXGI_OUTPUT5: Guid = Guid {
     data3: 0x42eb,
     data4: [0x83, 0x3c, 0x0c, 0x42, 0xfd, 0x28, 0x2d, 0x98],
 };
+const IID_IDXGIFACTORY1: Guid = Guid {
+    data1: 0x770a_ae78,
+    data2: 0xf26f,
+    data3: 0x4dba,
+    data4: [0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87],
+};
 const IID_ID3D11_TEXTURE2D: Guid = Guid {
     data1: 0x6f15_aaf2,
     data2: 0xd208,
@@ -37,7 +44,8 @@ const IID_ID3D11_TEXTURE2D: Guid = Guid {
 };
 
 const D3D11_SDK_VERSION: u32 = 7;
-const D3D_DRIVER_TYPE_HARDWARE: u32 = 1;
+/// `D3D_DRIVER_TYPE_UNKNOWN` — required when an adapter is passed explicitly.
+const D3D_DRIVER_TYPE_UNKNOWN: u32 = 0;
 const D3D11_CREATE_DEVICE_BGRA_SUPPORT: u32 = 0x20;
 const DXGI_FORMAT_B8G8R8A8_UNORM: u32 = 87;
 const DXGI_ERROR_WAIT_TIMEOUT: u32 = 0x887A_0027;
@@ -66,6 +74,11 @@ struct MappedSubresource {
     data: *mut c_void,
     row_pitch: u32,
     depth_pitch: u32,
+}
+
+#[link(name = "dxgi")]
+extern "system" {
+    fn CreateDXGIFactory1(riid: *const Guid, factory: *mut *mut c_void) -> i32;
 }
 
 #[link(name = "d3d11")]
@@ -111,41 +124,75 @@ struct Gpu {
     context: *mut c_void,
 }
 
-unsafe fn create_device() -> Option<Gpu> {
-    let mut device: *mut c_void = null_mut();
-    let hr = D3D11CreateDevice(
-        null_mut(),
-        D3D_DRIVER_TYPE_HARDWARE,
-        null_mut(),
-        D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-        null(),
-        0,
-        D3D11_SDK_VERSION,
-        &mut device,
-        null_mut(),
-        null_mut(),
-    );
-    if hr != 0 || device.is_null() {
-        return None;
+/// A D3D11 device on the adapter that actually drives a display — on a
+/// hybrid laptop the default adapter may have no outputs and then
+/// `EnumOutputs` (and Desktop Duplication) fails.
+unsafe fn create_device() -> Result<Gpu, String> {
+    let mut factory: *mut c_void = null_mut();
+    let hr = CreateDXGIFactory1(&IID_IDXGIFACTORY1, &mut factory);
+    if hr != 0 || factory.is_null() {
+        return Err(format!("CreateDXGIFactory1 failed: {hr:#x}"));
     }
-    let get_context: extern "system" fn(*mut c_void, *mut *mut c_void) =
-        std::mem::transmute(slot(device, 40));
-    let mut context: *mut c_void = null_mut();
-    get_context(device, &mut context);
-    if context.is_null() {
-        return None;
+
+    // IDXGIFactory1::EnumAdapters1 — slot 12
+    let enum_adapters: extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
+        std::mem::transmute(slot(factory, 12));
+
+    let mut found: Option<Gpu> = None;
+    for index in 0..8u32 {
+        let mut adapter: *mut c_void = null_mut();
+        if enum_adapters(factory, index, &mut adapter) != 0 || adapter.is_null() {
+            break;
+        }
+        // IDXGIAdapter::EnumOutputs — slot 7
+        let enum_outputs: extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
+            std::mem::transmute(slot(adapter, 7));
+        let mut output: *mut c_void = null_mut();
+        if enum_outputs(adapter, 0, &mut output) == 0 && !output.is_null() {
+            release(output);
+            let mut device: *mut c_void = null_mut();
+            let hr = D3D11CreateDevice(
+                adapter,
+                D3D_DRIVER_TYPE_UNKNOWN,
+                null_mut(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                null(),
+                0,
+                D3D11_SDK_VERSION,
+                &mut device,
+                null_mut(),
+                null_mut(),
+            );
+            release(adapter);
+            if hr != 0 || device.is_null() {
+                release(factory);
+                return Err(format!("D3D11CreateDevice on adapter {index}: {hr:#x}"));
+            }
+            let get_context: extern "system" fn(*mut c_void, *mut *mut c_void) =
+                std::mem::transmute(slot(device, 40));
+            let mut context: *mut c_void = null_mut();
+            get_context(device, &mut context);
+            if context.is_null() {
+                release(factory);
+                return Err("no immediate context".to_string());
+            }
+            found = Some(Gpu { device, context });
+            break;
+        }
+        release(adapter);
     }
-    Some(Gpu { device, context })
+    release(factory);
+    found.ok_or_else(|| "no adapter with a display output".to_string())
 }
 
-unsafe fn open_duplication(gpu: &Gpu) -> Option<*mut c_void> {
-    let dxgi_device = qi(gpu.device, &IID_IDXGIDEVICE)?;
+unsafe fn open_duplication(gpu: &Gpu) -> Result<*mut c_void, String> {
+    let dxgi_device = qi(gpu.device, &IID_IDXGIDEVICE).ok_or("no IDXGIDevice")?;
     let get_adapter: extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
         std::mem::transmute(slot(dxgi_device, 7));
     let mut adapter: *mut c_void = null_mut();
     if get_adapter(dxgi_device, &mut adapter) != 0 || adapter.is_null() {
         release(dxgi_device);
-        return None;
+        return Err("GetAdapter failed".to_string());
     }
     let enum_outputs: extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
         std::mem::transmute(slot(adapter, 7));
@@ -153,7 +200,7 @@ unsafe fn open_duplication(gpu: &Gpu) -> Option<*mut c_void> {
     if enum_outputs(adapter, 0, &mut output) != 0 || output.is_null() {
         release(adapter);
         release(dxgi_device);
-        return None;
+        return Err("EnumOutputs(0) failed".to_string());
     }
     let output5 = match qi(output, &IID_IDXGI_OUTPUT5) {
         Some(o) => o,
@@ -161,7 +208,7 @@ unsafe fn open_duplication(gpu: &Gpu) -> Option<*mut c_void> {
             release(output);
             release(adapter);
             release(dxgi_device);
-            return None;
+            return Err("no IDXGIOutput5".to_string());
         }
     };
     let duplicate_output1: extern "system" fn(
@@ -188,9 +235,9 @@ unsafe fn open_duplication(gpu: &Gpu) -> Option<*mut c_void> {
     release(adapter);
     release(dxgi_device);
     if hr != 0 || duplication.is_null() {
-        None
+        Err(format!("DuplicateOutput1 failed: {hr:#x}"))
     } else {
-        Some(duplication)
+        Ok(duplication)
     }
 }
 
@@ -203,11 +250,11 @@ pub struct Capture {
 }
 
 impl Capture {
-    pub fn new() -> Option<Capture> {
+    pub fn new() -> Result<Capture, String> {
         unsafe {
             let gpu = create_device()?;
             let duplication = open_duplication(&gpu)?;
-            Some(Capture {
+            Ok(Capture {
                 gpu,
                 duplication,
                 staging: null_mut(),

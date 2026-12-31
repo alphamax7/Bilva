@@ -242,7 +242,13 @@ fn main() {
     );
 
     // the backdrop: the desktop behind the glass, via Desktop Duplication
-    let mut capture = Capture::new();
+    let mut capture = match Capture::new() {
+        Ok(c) => Some(c),
+        Err(e) => {
+            println!("[shell] no Desktop Duplication ({e}) — drawing without a backdrop");
+            None
+        }
+    };
     let mut backdrop: Vec<u8> = Vec::new();
     match &mut capture {
         Some(c) => {
@@ -259,7 +265,7 @@ fn main() {
                 println!("[shell] no frame yet (the loop will keep asking)");
             }
         }
-        None => println!("[shell] no Desktop Duplication — drawing without a backdrop"),
+        None => {}
     }
 
     println!("[shell] drawing; Ctrl+C to stop");
