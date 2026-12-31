@@ -1,0 +1,594 @@
+//! The Windows desktop wallpaper host: draws the wgpu ASCII shoreline on the
+//! desktop, behind the icons. Ported from ascii_wave (MIT OR Apache-2.0).
+//!
+//! Draws the wgpu ASCII shoreline on the desktop, behind the icons. No preview,
+//! no flags, no fallbacks - just the one sequence that was measured to work on
+//! Windows 11 24H2:
+//!
+//!   1. ask the shell for its wallpaper WorkerW       (Progman + 0x052C)
+//!   2. create a top-level WS_EX_LAYERED popup        (a layered *child*
+//!      cannot be created directly)
+//!   3. convert it to a child of Progman              (style flip, then SetParent)
+//!   4. apply the alpha *after* parenting
+//!   5. show it, then slot it below SHELLDLL_DefView with the shell's WorkerW
+//!      pushed to the bottom
+//!   6. paint from WM_PAINT with StretchDIBits
+//!
+//! Ctrl+C restores your real wallpaper.
+
+use std::cell::RefCell;
+use std::ffi::c_void;
+use std::os::raw::c_int;
+use std::ptr;
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::time::{Duration, Instant};
+
+use bilva_wallpaper::{Renderer, HEIGHT, WIDTH};
+
+// --------------------------------------------------------------- win32 types
+type HWND = isize;
+type HDC = isize;
+type HINSTANCE = isize;
+type HMODULE = isize;
+type HICON = isize;
+type HCURSOR = isize;
+type HBRUSH = isize;
+type HMENU = isize;
+type LPCWSTR = *const u16;
+type LPVOID = *mut c_void;
+type WPARAM = usize;
+type LPARAM = isize;
+type LRESULT = isize;
+type BOOL = c_int;
+type UINT = u32;
+type DWORD = u32;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct POINT {
+    x: i32,
+    y: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct RECT {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct MSG {
+    hwnd: HWND,
+    message: UINT,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    time: DWORD,
+    pt: POINT,
+}
+
+impl Default for MSG {
+    fn default() -> Self {
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+#[repr(C)]
+struct PAINTSTRUCT {
+    hdc: HDC,
+    erase: BOOL,
+    rc: RECT,
+    restore: BOOL,
+    inc: BOOL,
+    reserved: [u8; 32],
+}
+
+#[repr(C)]
+struct WNDCLASSW {
+    style: UINT,
+    wnd_proc: Option<unsafe extern "system" fn(HWND, UINT, WPARAM, LPARAM) -> LRESULT>,
+    cls_extra: c_int,
+    wnd_extra: c_int,
+    instance: HINSTANCE,
+    icon: HICON,
+    cursor: HCURSOR,
+    background: HBRUSH,
+    menu: LPCWSTR,
+    class_name: LPCWSTR,
+}
+
+#[repr(C)]
+struct BITMAPINFOHEADER {
+    size: DWORD,
+    width: i32,
+    height: i32,
+    planes: u16,
+    bit_count: u16,
+    compression: DWORD,
+    size_image: DWORD,
+    x_ppm: i32,
+    y_ppm: i32,
+    clr_used: DWORD,
+    clr_important: DWORD,
+}
+
+// ------------------------------------------------------------------- win32
+#[link(name = "user32")]
+extern "system" {
+    fn FindWindowW(class: LPCWSTR, name: LPCWSTR) -> HWND;
+    fn FindWindowExW(parent: HWND, after: HWND, class: LPCWSTR, name: LPCWSTR) -> HWND;
+    fn EnumChildWindows(
+        parent: HWND,
+        cb: Option<unsafe extern "system" fn(HWND, LPARAM) -> BOOL>,
+        lparam: LPARAM,
+    ) -> BOOL;
+    fn GetClassNameW(hwnd: HWND, buf: *mut u16, len: c_int) -> c_int;
+    fn SendMessageTimeoutW(
+        hwnd: HWND,
+        msg: UINT,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        flags: UINT,
+        timeout: UINT,
+        result: *mut usize,
+    ) -> LRESULT;
+    fn RegisterClassW(class: *const WNDCLASSW) -> u16;
+    fn CreateWindowExW(
+        ex_style: DWORD,
+        class: LPCWSTR,
+        name: LPCWSTR,
+        style: DWORD,
+        x: c_int,
+        y: c_int,
+        width: c_int,
+        height: c_int,
+        parent: HWND,
+        menu: HMENU,
+        instance: HINSTANCE,
+        param: LPVOID,
+    ) -> HWND;
+    fn DefWindowProcW(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) -> LRESULT;
+    fn SetParent(hwnd: HWND, parent: HWND) -> HWND;
+    fn SetWindowLongW(hwnd: HWND, index: c_int, value: i32) -> i32;
+    fn GetWindowLongW(hwnd: HWND, index: c_int) -> i32;
+    fn GetParent(hwnd: HWND) -> HWND;
+    fn ShowWindow(hwnd: HWND, cmd: c_int) -> BOOL;
+    fn SetWindowPos(hwnd: HWND, after: HWND, x: c_int, y: c_int, cx: c_int, cy: c_int, flags: UINT)
+        -> BOOL;
+    fn DestroyWindow(hwnd: HWND) -> BOOL;
+    fn SetLayeredWindowAttributes(hwnd: HWND, key: DWORD, alpha: u8, flags: DWORD) -> BOOL;
+    fn InvalidateRect(hwnd: HWND, rect: *const RECT, erase: BOOL) -> BOOL;
+    fn BeginPaint(hwnd: HWND, ps: *mut PAINTSTRUCT) -> HDC;
+    fn EndPaint(hwnd: HWND, ps: *const PAINTSTRUCT) -> BOOL;
+    fn GetCursorPos(point: *mut POINT) -> BOOL;
+    fn ScreenToClient(hwnd: HWND, point: *mut POINT) -> BOOL;
+    fn GetSystemMetrics(index: c_int) -> c_int;
+    fn SetProcessDPIAware() -> BOOL;
+    fn GetMessageW(msg: *mut MSG, hwnd: HWND, min: UINT, max: UINT) -> BOOL;
+    fn TranslateMessage(msg: *const MSG) -> BOOL;
+    fn DispatchMessageW(msg: *const MSG) -> LRESULT;
+    fn PostQuitMessage(code: c_int);
+    fn PostMessageW(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) -> BOOL;
+    fn SetTimer(hwnd: HWND, id: usize, interval: UINT, proc_: LPVOID) -> usize;
+    fn GetLastError() -> DWORD;
+}
+
+#[link(name = "gdi32")]
+extern "system" {
+    fn StretchDIBits(
+        hdc: HDC,
+        x_dst: c_int,
+        y_dst: c_int,
+        w_dst: c_int,
+        h_dst: c_int,
+        x_src: c_int,
+        y_src: c_int,
+        w_src: c_int,
+        h_src: c_int,
+        bits: *const c_void,
+        bmi: *const BITMAPINFOHEADER,
+        usage: UINT,
+        rop: DWORD,
+    ) -> c_int;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetModuleHandleW(name: LPCWSTR) -> HMODULE;
+    fn GetCurrentProcess() -> isize;
+    fn SetPriorityClass(process: isize, class: DWORD) -> BOOL;
+    fn SetThreadExecutionState(flags: DWORD) -> DWORD;
+    fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> BOOL>, add: BOOL)
+        -> BOOL;
+}
+
+// ---------------------------------------------------------------- constants
+const WS_CHILD: DWORD = 0x4000_0000;
+const WS_POPUP: DWORD = 0x8000_0000;
+const WS_VISIBLE: DWORD = 0x1000_0000;
+const WS_EX_LAYERED: DWORD = 0x0008_0000;
+const WS_EX_NOACTIVATE: DWORD = 0x0800_0000;
+const GWL_STYLE: c_int = -16;
+const LWA_ALPHA: DWORD = 2;
+
+const HWND_BOTTOM: HWND = 1;
+const SWP_NOSIZE: UINT = 0x0001;
+const SWP_NOMOVE: UINT = 0x0002;
+const SWP_NOZORDER: UINT = 0x0004;
+const SWP_NOACTIVATE: UINT = 0x0010;
+const SWP_FRAMECHANGED: UINT = 0x0020;
+
+const WM_PAINT: UINT = 0x000F;
+const WM_TIMER: UINT = 0x0113;
+const WM_CLOSE: UINT = 0x0010;
+const WM_DESTROY: UINT = 0x0002;
+const WM_ERASEBKGND: UINT = 0x0014;
+const WM_NCCREATE: UINT = 0x0081;
+const WM_CREATE: UINT = 0x0001;
+
+const SM_CXSCREEN: c_int = 0;
+const SM_CYSCREEN: c_int = 1;
+const HIGH_PRIORITY_CLASS: DWORD = 0x0000_0080;
+const ES_CONTINUOUS: DWORD = 0x8000_0000;
+const ES_SYSTEM_REQUIRED: DWORD = 0x0000_0001;
+const SRCCOPY: DWORD = 0x00CC_0020;
+
+// -------------------------------------------------------------------- state
+static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
+
+thread_local! {
+    static STATE: RefCell<Option<Host>> = RefCell::new(None);
+}
+
+struct Host {
+    renderer: Renderer,
+    start: Instant,
+    screen_w: i32,
+    screen_h: i32,
+    frame: Vec<u8>, // BGRA, HEIGHT * WIDTH * 4
+    bmi: BITMAPINFOHEADER,
+    profile_start: Instant,
+    frames: u32,
+    render_ms: f64,
+    paint_ms: f64,
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn class_name(hwnd: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), 128) };
+    if n <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..n as usize])
+}
+
+unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    (*(lparam as *mut Vec<HWND>)).push(hwnd);
+    1
+}
+
+/// The desktop's own SHELLDLL_DefView - never one belonging to a File Explorer
+/// window, which also contains one.
+fn desktop_defview(progman: HWND) -> HWND {
+    let mut kids: Vec<HWND> = Vec::new();
+    unsafe { EnumChildWindows(progman, Some(collect), &mut kids as *mut Vec<HWND> as LPARAM) };
+    for k in kids {
+        if class_name(k) == "SHELLDLL_DefView" {
+            return k;
+        }
+    }
+    0
+}
+
+/// Below the icons, with the shell's wallpaper WorkerW underneath us.
+fn place(hwnd: HWND, def_view: HWND, worker: HWND) {
+    unsafe {
+        if def_view != 0 {
+            SetWindowPos(
+                hwnd,
+                def_view,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
+            );
+        }
+        if worker != 0 {
+            SetWindowPos(
+                worker,
+                HWND_BOTTOM,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
+// ------------------------------------------------------------------ painting
+fn draw_frame(hwnd: HWND) {
+    STATE.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        let host = match borrow.as_mut() {
+            Some(h) => h,
+            None => return,
+        };
+
+        let start = Instant::now();
+
+        let mut point = POINT::default();
+        unsafe {
+            GetCursorPos(&mut point);
+            ScreenToClient(hwnd, &mut point);
+        }
+        let t = host.start.elapsed().as_secs_f32();
+        let mx = point.x as f32 * WIDTH as f32 / host.screen_w as f32;
+        let my = point.y as f32 * HEIGHT as f32 / host.screen_h as f32;
+
+        host.renderer.render(t, Some((mx, my)));
+        let rgba = host.renderer.read_pixels();
+
+        for (dst, src) in host.frame.chunks_exact_mut(4).zip(rgba.chunks_exact(4)) {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
+            dst[3] = 255;
+        }
+        host.render_ms += start.elapsed().as_secs_f64() * 1000.0;
+        host.frames += 1;
+
+        unsafe {
+            InvalidateRect(hwnd, ptr::null(), 0);
+        }
+
+        let now = Instant::now();
+        let elapsed = now.duration_since(host.profile_start).as_secs_f64();
+        if elapsed >= 5.0 {
+            let frames = host.frames as f64;
+            println!(
+                "[wallpaper] {:.1} fps, render {:.1} ms, paint {:.1} ms",
+                frames / elapsed,
+                host.render_ms / frames,
+                host.paint_ms / frames,
+            );
+            host.profile_start = now;
+            host.frames = 0;
+            host.render_ms = 0.0;
+            host.paint_ms = 0.0;
+        }
+    });
+}
+
+fn paint(hwnd: HWND) {
+    unsafe {
+        let mut ps: PAINTSTRUCT = std::mem::zeroed();
+        let hdc = BeginPaint(hwnd, &mut ps);
+        let start = Instant::now();
+
+        STATE.with(|cell| {
+            if let Some(host) = cell.borrow_mut().as_mut() {
+                StretchDIBits(
+                    hdc,
+                    0,
+                    0,
+                    host.screen_w,
+                    host.screen_h,
+                    0,
+                    0,
+                    WIDTH as c_int,
+                    HEIGHT as c_int,
+                    host.frame.as_ptr() as *const c_void,
+                    &host.bmi,
+                    0,
+                    SRCCOPY,
+                );
+                host.paint_ms += start.elapsed().as_secs_f64() * 1000.0;
+            }
+        });
+
+        EndPaint(hwnd, &ps);
+    }
+}
+
+// -------------------------------------------------------------- window proc
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match msg {
+        WM_NCCREATE => 1,
+        WM_CREATE => 0,
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            paint(hwnd);
+            0
+        }
+        WM_TIMER => {
+            if wparam == 1 {
+                draw_frame(hwnd);
+            } else {
+                // watchdog: keep the slot if the shell rebuilt its layers
+                let progman = FindWindowW(wide("Progman").as_ptr(), ptr::null());
+                if GetParent(hwnd) != progman {
+                    SetParent(hwnd, progman);
+                }
+                place(
+                    hwnd,
+                    desktop_defview(progman),
+                    FindWindowExW(progman, 0, wide("WorkerW").as_ptr(), ptr::null()),
+                );
+            }
+            0
+        }
+        WM_CLOSE => {
+            DestroyWindow(hwnd);
+            0
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+unsafe extern "system" fn on_ctrl(_t: u32) -> BOOL {
+    let hwnd = MAIN_HWND.load(Ordering::SeqCst);
+    if hwnd != 0 {
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    }
+    1
+}
+
+// ---------------------------------------------------------------------- main
+fn main() {
+    println!(
+        "bilva-wallpaper {}",
+        bilva_wallpaper::VERSION
+    );
+
+    let (screen_w, screen_h) = unsafe {
+        SetProcessDPIAware();
+        let _ = SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+        SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
+        (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN))
+    };
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
+    let renderer = match pollster::block_on(Renderer::new(&instance)) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("[wallpaper] {e}");
+            return;
+        }
+    };
+
+    let host = Host {
+        renderer,
+        start: Instant::now(),
+        screen_w,
+        screen_h,
+        frame: vec![0u8; (WIDTH * HEIGHT * 4) as usize],
+        bmi: BITMAPINFOHEADER {
+            size: 40,
+            width: WIDTH as i32,
+            height: -(HEIGHT as i32), // top-down
+            planes: 1,
+            bit_count: 32,
+            compression: 0,
+            size_image: 0,
+            x_ppm: 0,
+            y_ppm: 0,
+            clr_used: 0,
+            clr_important: 0,
+        },
+        profile_start: Instant::now(),
+        frames: 0,
+        render_ms: 0.0,
+        paint_ms: 0.0,
+    };
+    STATE.with(|c| *c.borrow_mut() = Some(host));
+
+    // 1. the shell's wallpaper layer
+    let progman = unsafe { FindWindowW(wide("Progman").as_ptr(), ptr::null()) };
+    unsafe {
+        SendMessageTimeoutW(progman, 0x052C, 0xD, 1, 0, 1000, ptr::null_mut());
+    }
+    std::thread::sleep(Duration::from_millis(300));
+
+    let def_view = desktop_defview(progman);
+    let worker = unsafe { FindWindowExW(progman, 0, wide("WorkerW").as_ptr(), ptr::null()) };
+    if progman == 0 || def_view == 0 {
+        eprintln!("[wallpaper] desktop shell not found (progman={progman:#x} defview={def_view:#x})");
+        return;
+    }
+    println!(
+        "[wallpaper] progman={progman:#x} defview={def_view:#x} worker={worker:#x} screen {screen_w}x{screen_h}"
+    );
+
+    let class = wide("MiniWP");
+    let empty = wide("");
+
+    let hwnd = unsafe {
+        let instance_handle = GetModuleHandleW(ptr::null());
+        let mut wc: WNDCLASSW = std::mem::zeroed();
+        wc.wnd_proc = Some(wndproc);
+        wc.instance = instance_handle;
+        wc.class_name = class.as_ptr();
+        if RegisterClassW(&wc) == 0 {
+            eprintln!("[wallpaper] RegisterClassW failed: {}", GetLastError());
+            return;
+        }
+
+        // 2. a layered popup: a layered child cannot be created directly
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_NOACTIVATE,
+            class.as_ptr(),
+            empty.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            screen_w,
+            screen_h,
+            0,
+            0,
+            instance_handle,
+            ptr::null_mut(),
+        );
+        if hwnd == 0 {
+            eprintln!("[wallpaper] CreateWindowEx failed: {}", GetLastError());
+            return;
+        }
+
+        // 3. become a child of Progman, then apply the alpha
+        SetWindowLongW(hwnd, GWL_STYLE, (WS_CHILD | WS_VISIBLE) as i32);
+        SetParent(hwnd, progman);
+        SetWindowPos(
+            hwnd,
+            0,
+            0,
+            0,
+            screen_w,
+            screen_h,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+
+        // 4. show, refresh the frame, then take the slot below the icons
+        ShowWindow(hwnd, 5);
+        SetWindowPos(
+            hwnd,
+            0,
+            0,
+            0,
+            screen_w,
+            screen_h,
+            SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+        place(hwnd, def_view, worker);
+
+        MAIN_HWND.store(hwnd, Ordering::SeqCst);
+        SetConsoleCtrlHandler(Some(on_ctrl), 1);
+        SetTimer(hwnd, 1, 16, ptr::null_mut());
+        SetTimer(hwnd, 2, 1000, ptr::null_mut());
+        hwnd
+    };
+
+    println!("[wallpaper] running, hwnd {hwnd}. Ctrl+C to stop.");
+
+    unsafe {
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, 0, 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        DestroyWindow(hwnd);
+    }
+}

@@ -20,4 +20,6 @@ pub mod consts;
 pub mod renderer;
 
 pub use consts::{COLS, HEIGHT, PERIOD, ROWS, WIDTH};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub use renderer::Renderer;

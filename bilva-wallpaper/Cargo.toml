@@ -15,5 +15,9 @@ bilva = { path = ".." }
 [build-dependencies]
 bilva = { path = ".." }
 
+[[bin]]
+name = "bilva-wallpaper"
+path = "src/main.rs"
+
 # Its own workspace root, like spike-b and temp.
 [workspace]
