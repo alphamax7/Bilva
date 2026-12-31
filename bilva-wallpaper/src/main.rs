@@ -173,6 +173,16 @@ extern "system" {
     fn DispatchMessageW(msg: *const MSG) -> LRESULT;
     fn PostQuitMessage(code: c_int);
     fn PostMessageW(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) -> BOOL;
+    fn SetWinEventHook(
+        event_min: u32,
+        event_max: u32,
+        module: HMODULE,
+        proc_: Option<unsafe extern "system" fn(isize, u32, HWND, i32, i32, u32, u32)>,
+        process: u32,
+        thread: u32,
+        flags: u32,
+    ) -> isize;
+    fn UnhookWinEvent(hook: isize) -> BOOL;
     fn SetTimer(hwnd: HWND, id: usize, interval: UINT, proc_: LPVOID) -> usize;
     fn GetLastError() -> DWORD;
 }
@@ -243,6 +253,16 @@ static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 /// The id of the shell's `TaskbarCreated` message — Explorer broadcasts it
 /// whenever it restarts (`PROBLEMS.md` §7). 0 until it is registered.
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+
+/// The shell windows the window is slotted into, so the destroy hook can tell
+/// when the shell is rebuilt (PROBLEMS.md §7, step 3).
+static SHELL_PROGMAN: AtomicIsize = AtomicIsize::new(0);
+static SHELL_WORKER: AtomicIsize = AtomicIsize::new(0);
+
+/// `EVENT_OBJECT_DESTROY` from the WinEvent hook, posted to the window thread.
+const EVENT_OBJECT_DESTROY: u32 = 0x8001;
+const WINEVENT_OUTOFCONTEXT: u32 = 0x0000;
+const WM_APP_RESLOT: UINT = 0x8001;
 
 thread_local! {
     static STATE: RefCell<Option<Host>> = RefCell::new(None);
@@ -418,15 +438,37 @@ fn reslot(hwnd: HWND) {
     if progman == 0 {
         return;
     }
+    let worker = unsafe { FindWindowExW(progman, 0, wide("WorkerW").as_ptr(), ptr::null()) };
+    SHELL_PROGMAN.store(progman, Ordering::SeqCst);
+    SHELL_WORKER.store(worker, Ordering::SeqCst);
     unsafe {
         if GetParent(hwnd) != progman {
             SetParent(hwnd, progman);
         }
-        place(
-            hwnd,
-            desktop_defview(progman),
-            FindWindowExW(progman, 0, wide("WorkerW").as_ptr(), ptr::null()),
-        );
+        place(hwnd, desktop_defview(progman), worker);
+    }
+}
+
+/// A shell window was destroyed — Explorer is restarting. Post the re-slot to
+/// the window thread; the WinEvent callback runs on this thread's message
+/// loop, so it must not do the work itself.
+unsafe extern "system" fn on_object_destroy(
+    _hook: isize,
+    event: u32,
+    hwnd: HWND,
+    _id_object: i32,
+    _id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if event != EVENT_OBJECT_DESTROY {
+        return;
+    }
+    if hwnd == SHELL_WORKER.load(Ordering::SeqCst) || hwnd == SHELL_PROGMAN.load(Ordering::SeqCst) {
+        let main = MAIN_HWND.load(Ordering::SeqCst);
+        if main != 0 && main != hwnd {
+            PostMessageW(main, WM_APP_RESLOT, 0, 0);
+        }
     }
 }
 
@@ -460,6 +502,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam:
     // re-slot into the new shell as soon as it has one.
     let taskbar_created = TASKBAR_CREATED.load(Ordering::SeqCst);
     if taskbar_created != 0 && msg == taskbar_created {
+        reslot(hwnd);
+        return 0;
+    }
+    if msg == WM_APP_RESLOT {
         reslot(hwnd);
         return 0;
     }
@@ -572,6 +618,22 @@ fn main() {
     // re-slots on it (PROBLEMS.md §7).
     let taskbar_created = unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) };
     TASKBAR_CREATED.store(taskbar_created, Ordering::SeqCst);
+
+    // PROBLEMS.md §7, step 3: watch the shell windows die (Explorer restart).
+    let destroy_hook = unsafe {
+        SetWinEventHook(
+            EVENT_OBJECT_DESTROY,
+            EVENT_OBJECT_DESTROY,
+            0,
+            Some(on_object_destroy),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        )
+    };
+    if destroy_hook != 0 {
+        println!("[wallpaper] watching the shell for restarts (hook {destroy_hook:#x})");
+    }
 
     let class = wide("MiniWP");
     let empty = wide("");
