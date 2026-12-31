@@ -150,3 +150,51 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [x] `assets/DejaVu-LICENSE.txt` shipped with the font.
 - [x] No code copied from GPL tools (Rainmeter, Lively Wallpaper, TranslucentTB, ModernFlyouts), proprietary ones (Themia, Nimi Places, 8GadgetPack), FancyWM (PolyForm Perimeter), or Open-Shell's `StartMenu.cpp` (confidential header).
 - [x] MIT code (PowerToys, TaskbarX, Files, ModernFlyouts) is usable only with attribution — if any is borrowed.
+
+## Review fixes (2026-12-31)
+
+A code review of the Windows-facing code (the 213 pure-logic tests do not
+reach it) found 16 real defects. All fixed in the shell and the wallpaper host:
+
+- [x] **Pause on desktop focus** — `foreground_covers_the_screen` now skips
+  `Progman` / `WorkerW` / `SHELLDLL_DefView` and tests each monitor
+  (`EnumDisplayMonitors` + `GetMonitorInfoW`) instead of the virtual-screen
+  union.
+- [x] **Null duplication after a failed reopen** — `Capture::grab` re-tries
+  `reopen()` and returns `None` while `duplication` is null.
+- [x] **Refresh skipped only the static items** — the skip list is now the last
+  drawn frame's full item list (`last_items`: dock, status pills, notification
+  card, widgets, open panels).
+- [x] **Changed rects dropped whole at glass** — `Capture::subtract_rect` cuts
+  the glass rectangles out of each dirty rect instead of discarding it, and the
+  dirty-rect buffer is sized from `GetFrameDirtyRects` (no 64 cap).
+- [x] **Notification click target never resized** — it is resized with the card
+  and hidden when the last note is dismissed.
+- [x] **Window screenshot header vs pixels** — the rect is clamped to the
+  screen before both the crop and the PPM header.
+- [x] **Ctrl+Alt+B changed the process cwd** — the file panel keeps its own
+  `FILE_DIR` path; `set_current_dir` is gone.
+- [x] **Quit hotkey did not end the loop** — the shell wndproc handles
+  `WM_CLOSE` → `DestroyWindow`, `WM_DESTROY` → `PostQuitMessage(0)`, and the
+  loop breaks on `WM_QUIT`.
+- [x] **Ctrl+Alt+Up went to the bottom-left** — left/right use a 2×1 grid,
+  up/down a 1×2 grid.
+- [x] **Rounded corners checked only `layered`** — `has_region` (`GetWindowRgn`)
+  and `cloaked` (`DWMWA_CLOAKED`) are read too.
+- [x] **Overview listed Bilva's own element windows** — every element handle
+  (dock, start rows, search, notify, pill) is filtered.
+- [x] **A game on one monitor was not detected** — covered by the per-monitor
+  pause check above.
+- [x] **Screenshots were the start-up desktop** — a fresh grab happens when a
+  screenshot is requested.
+- [x] **README said one binary / one process** — corrected: two binaries.
+- [x] **Both apps registered Ctrl+Alt+Shift+Q** — the shell falls back to
+  Ctrl+Alt+Shift+X when the host owns Q.
+- [x] **The shell never paused** — it now reads `SHQueryUserNotificationState`
+  and skips drawing while `pause::should_pause` says so.
+- [x] **README said the shell features were "not yet UI"** — the status block
+  now says they are glass surfaces in the shell.
+
+Not done from the review's suggestions: moving the rect/crop/pause decisions
+into more pure functions (the helpers are in `bilva-shell` with unit tests for
+crop and mean; the dirty-rect subtraction is still untested).

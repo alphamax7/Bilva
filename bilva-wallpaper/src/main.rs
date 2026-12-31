@@ -52,6 +52,15 @@ struct POINT {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+struct MonitorInfo {
+    cb_size: u32,
+    monitor: RECT,
+    work: RECT,
+    flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
 struct RECT {
     left: i32,
     top: i32,
@@ -157,6 +166,13 @@ extern "system" {
     fn GetWindowLongW(hwnd: HWND, index: c_int) -> i32;
     fn GetParent(hwnd: HWND) -> HWND;
     fn GetForegroundWindow() -> HWND;
+    fn EnumDisplayMonitors(
+        hdc: *mut c_void,
+        clip: *const RECT,
+        proc_: Option<unsafe extern "system" fn(HWND, *mut c_void, *mut RECT, isize) -> i32>,
+        data: isize,
+    ) -> i32;
+    fn GetMonitorInfoW(monitor: HWND, info: *mut MonitorInfo) -> i32;
     fn GetWindowRect(hwnd: HWND, rect: *mut RECT) -> BOOL;
     fn RegisterHotKey(hwnd: HWND, id: i32, modifiers: UINT, vk: UINT) -> BOOL;
     fn UnregisterHotKey(hwnd: HWND, id: i32) -> BOOL;
@@ -554,25 +570,68 @@ fn update_pause() {
 
 /// Is the foreground window a fullscreen one? Checked against the primary
 /// monitor with a 2 px tolerance for a borderless window's overshoot.
+unsafe extern "system" fn collect_monitor(
+    monitor: HWND,
+    _hdc: *mut c_void,
+    _rect: *mut RECT,
+    data: isize,
+) -> i32 {
+    let list = &mut *(data as *mut Vec<[i32; 4]>);
+    let mut info = MonitorInfo {
+        cb_size: std::mem::size_of::<MonitorInfo>() as u32,
+        ..Default::default()
+    };
+    if GetMonitorInfoW(monitor, &mut info) != 0 {
+        list.push([
+            info.monitor.left,
+            info.monitor.top,
+            info.monitor.right,
+            info.monitor.bottom,
+        ]);
+    }
+    1
+}
+
+/// Every monitor's rectangle in virtual-screen pixels.
+fn monitor_rects() -> Vec<[i32; 4]> {
+    let mut list: Vec<[i32; 4]> = Vec::new();
+    unsafe {
+        EnumDisplayMonitors(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            Some(collect_monitor),
+            &mut list as *mut Vec<[i32; 4]> as isize,
+        );
+    }
+    list
+}
+
 fn foreground_covers_the_screen() -> bool {
     unsafe {
         let hwnd = GetForegroundWindow();
         if hwnd == 0 || hwnd == MAIN_HWND.load(Ordering::SeqCst) {
             return false;
         }
+        // the desktop itself covers the screen — focusing it is not a game
+        let mut cls = [0u16; 64];
+        let n = GetClassNameW(hwnd, cls.as_mut_ptr(), cls.len() as c_int).max(0) as usize;
+        let class = String::from_utf16_lossy(&cls[..n.min(cls.len())]);
+        if matches!(class.as_str(), "Progman" | "WorkerW" | "SHELLDLL_DefView") {
+            return false;
+        }
         let mut rect: RECT = std::mem::zeroed();
         if GetWindowRect(hwnd, &mut rect) == 0 {
             return false;
         }
-        let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
-        let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
-        let w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-        let h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-        bilva::pause::covers_monitor(
-            [rect.left, rect.top, rect.right, rect.bottom],
-            [x, y, x + w, y + h],
-            2,
-        )
+        let win = [rect.left, rect.top, rect.right, rect.bottom];
+        // per monitor: a game on one monitor covers that monitor, not the union
+        let monitors = monitor_rects();
+        if monitors.is_empty() {
+            return false;
+        }
+        monitors
+            .iter()
+            .any(|m| bilva::pause::covers_monitor(win, *m, 2))
     }
 }
 

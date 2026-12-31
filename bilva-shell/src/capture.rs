@@ -282,7 +282,62 @@ impl Capture {
         }
     }
 
-    /// Re-open the duplication after `DXGI_ERROR_ACCESS_LOST` (a display mode
+    /// Subtract the `avoid` rectangles from `r`, returning the pieces that are
+/// left (at most four per cut, applied one avoid rect at a time).
+fn subtract_rect(r: Rect, avoid: &[(i32, i32, i32, i32)]) -> Vec<Rect> {
+    let mut pieces = vec![r];
+    for &(l, t, rr, b) in avoid {
+        let mut next = Vec::new();
+        for p in pieces {
+            if p.left >= rr || p.right <= l || p.top >= b || p.bottom <= t {
+                next.push(p); // no overlap
+                continue;
+            }
+            // left strip
+            if l > p.left {
+                next.push(Rect {
+                    left: p.left,
+                    top: p.top,
+                    right: l.min(p.right),
+                    bottom: p.bottom,
+                });
+            }
+            // right strip
+            if rr < p.right {
+                next.push(Rect {
+                    left: rr.max(p.left),
+                    top: p.top,
+                    right: p.right,
+                    bottom: p.bottom,
+                });
+            }
+            // top and bottom strips inside the overlap columns
+            let (xl, xr) = (p.left.max(l), p.right.min(rr));
+            if xl < xr {
+                if t > p.top {
+                    next.push(Rect {
+                        left: xl,
+                        top: p.top,
+                        right: xr,
+                        bottom: t.min(p.bottom),
+                    });
+                }
+                if b < p.bottom {
+                    next.push(Rect {
+                        left: xl,
+                        top: b.max(p.top),
+                        right: xr,
+                        bottom: p.bottom,
+                    });
+                }
+            }
+        }
+        pieces = next;
+    }
+    pieces
+}
+
+/// Re-open the duplication after `DXGI_ERROR_ACCESS_LOST` (a display mode
     /// change, a full-screen app, the lock screen).
     fn reopen(&mut self) {
         unsafe {
@@ -300,6 +355,13 @@ impl Capture {
     /// Returns the frame size when a new frame arrived; `None` on a timeout
     /// (a still desktop produces no frame) or on an unexpected format.
     pub fn grab(&mut self, out: &mut Vec<u8>, avoid: &[(i32, i32, i32, i32)]) -> Option<(u32, u32)> {
+        // after a failed reopen the duplication is null: try again, never deref it
+        if self.duplication.is_null() {
+            self.reopen();
+            if self.duplication.is_null() {
+                return None;
+            }
+        }
         unsafe {
             let acquire: extern "system" fn(*mut c_void, u32, *mut u8, *mut *mut c_void) -> i32 =
                 std::mem::transmute(slot(self.duplication, 8));
@@ -407,16 +469,20 @@ impl Capture {
             // was redrawn since the last frame; the rest of the buffer is kept
             let get_dirty: extern "system" fn(*mut c_void, u32, *mut Rect, *mut u32) -> i32 =
                 std::mem::transmute(slot(self.duplication, 9));
-            let mut rects = [Rect::default(); 64];
+            // ask for the size first, then for that many rects — no cap
             let mut needed: u32 = 0;
+            let _ = get_dirty(self.duplication, 0, null_mut(), &mut needed);
+            let n = (needed as usize / std::mem::size_of::<Rect>()).max(1);
+            let mut rects: Vec<Rect> = vec![Rect::default(); n];
+            let mut needed2: u32 = 0;
             let hr = get_dirty(
                 self.duplication,
                 (std::mem::size_of::<Rect>() * rects.len()) as u32,
                 rects.as_mut_ptr(),
-                &mut needed,
+                &mut needed2,
             );
             let count = if hr == 0 {
-                (needed as usize / std::mem::size_of::<Rect>()).min(rects.len())
+                (needed2 as usize / std::mem::size_of::<Rect>()).min(rects.len())
             } else {
                 0
             };
@@ -435,21 +501,19 @@ impl Capture {
                 }
             };
 
-            if out.len() == full && count > 0 {
+            if out.len() == full {
+                // subtract the glass rectangles from every changed rect instead
+                // of dropping the whole rect: a full-screen change still
+                // refreshes everything the glass does not cover
                 for r in rects.iter().take(count) {
-                    // a rect under a glass item is our own drawing: skip it
-                    let hidden = avoid.iter().any(|&(l, t, rr, b)| {
-                        r.left < rr && r.right > l && r.top < b && r.bottom > t
-                    });
-                    if hidden {
-                        continue;
-                    }
-                    let x0 = r.left.max(0) as u32;
-                    let y0 = r.top.max(0) as u32;
-                    let x1 = (r.right.max(0) as u32).min(w);
-                    let y1 = (r.bottom.max(0) as u32).min(h);
-                    if x1 > x0 && y1 > y0 {
-                        copy_rect(out, x0, y0, x1, y1);
+                    for piece in Self::subtract_rect(*r, avoid) {
+                        let x0 = piece.left.max(0) as u32;
+                        let y0 = piece.top.max(0) as u32;
+                        let x1 = (piece.right.max(0) as u32).min(w);
+                        let y1 = (piece.bottom.max(0) as u32).min(h);
+                        if x1 > x0 && y1 > y0 {
+                            copy_rect(out, x0, y0, x1, y1);
+                        }
                     }
                 }
             } else {

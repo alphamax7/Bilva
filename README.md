@@ -2,9 +2,10 @@
 
 A Windows desktop shell made of glass, over a wallpaper that is alive.
 
-Bilva is a single Rust binary that aims to do two things at once: draw an
-animated wallpaper **behind** the desktop icons, and draw a refractive glass UI
-**above** the windows. One process, one GPU stack, one look.
+Bilva is two Rust binaries — `bilva-wallpaper` (the wallpaper host) and
+`bilva-shell` (the glass shell) — that together draw an animated wallpaper
+**behind** the desktop icons and a refractive glass UI **above** the windows.
+One GPU stack (wgpu), one look.
 
 Decided (Phase 0, 2026-12-31): **both** the wallpaper and the shell in one
 process, **Windows 11 24H2+ only**, **Rust + wgpu only** (no D3D11 island),
@@ -21,8 +22,11 @@ whole UI is drawn by the one GPU process.
 > glass items (panel, pill, speech bubble, clock text) on a click-through
 > DirectComposition window over the desktop, refracting a captured backdrop;
 > the Win32 spikes (slot, capture, exclusion, click-through, DWM, DPI) pass on
-> Windows 11. The shell features (dock, widgets, …) are maths in `src/` and
-> not yet UI. What the program should be, what it borrows, what will break and
+> Windows 11. The shell features are glass surfaces in `bilva-shell` — dock,
+> menu bar, quick search, widgets, notification card, overview, flyouts, file
+> panel, start menu, tiling, rounded corners — with their maths in `src/`; what
+> is not implemented yet is listed under *Known limits*. What the program
+> should be, what it borrows, what will break and
 > in what order it gets built are in [`FINDINGS.md`](FINDINGS.md),
 > [`FINDINGS/`](FINDINGS/README.md), [`PROBLEMS.md`](PROBLEMS.md) and
 > [`TODO.md`](TODO.md).
@@ -125,7 +129,7 @@ cd bilva-shell && cargo run --release             # the glass shell over the des
 #     Ctrl+Alt+W       foreground-window screenshot -> screenshot-window.ppm
 #     click the notification card / the pill: dismiss a note / element click
 #     Ctrl+Alt+arrows  tile the foreground window into a 2x2 grid zone
-#     Ctrl+Alt+Shift+Q quit (the escape hatch)
+#     Ctrl+Alt+Shift+Q quit (the escape hatch; Ctrl+Alt+Shift+X if the wallpaper host took Q)
 
 cd spike-b && cargo run --release                 # the Spike B proof (DComp below the icons)
 cd spike-b && cargo test                          # the click test on a DComp window

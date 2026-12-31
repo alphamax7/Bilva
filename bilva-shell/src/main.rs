@@ -77,7 +77,10 @@ const VK_V: u32 = 0x56;
 const VK_M: u32 = 0x4D;
 const VK_F: u32 = 0x46;
 const VK_Q: u32 = 0x51;
+const VK_X: u32 = 0x58;
 const WM_CLOSE: u32 = 0x0010;
+const WM_DESTROY: u32 = 0x0002;
+const WM_QUIT: u32 = 0x0012;
 static FLYOUT_OPEN: AtomicBool = AtomicBool::new(false);
 static START_OPEN: AtomicBool = AtomicBool::new(false);
 static FILES_OPEN: AtomicBool = AtomicBool::new(false);
@@ -171,6 +174,8 @@ extern "system" {
 #[link(name = "dwmapi")]
 extern "system" {
     fn DwmSetWindowAttribute(hwnd: Hwnd, attr: u32, value: *const c_void, size: u32) -> i32;
+    fn DwmGetWindowAttribute(hwnd: Hwnd, attr: u32, value: *mut c_void, size: u32) -> i32;
+    fn GetWindowRgn(hwnd: Hwnd, rgn: *mut c_void) -> i32;
 }
 
 /// The apps the dock and the start menu launch.
@@ -186,6 +191,7 @@ const APPS: [(&str, &str); 6] = [
 const GWL_EXSTYLE: i32 = -20;
 const WS_EX_LAYERED: isize = 0x0008_0000;
 const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+const DWMWA_CLOAKED: u32 = 14;
 const DWMWCP_ROUND: u32 = 2;
 
 /// Ask DWM to round the corners of the foreground window when
@@ -198,8 +204,18 @@ fn round_foreground(own: &[Hwnd]) {
             return;
         }
         let ex = GetWindowLongPtrW(fg, GWL_EXSTYLE);
+        let mut cloaked: u32 = 0;
+        let _ = DwmGetWindowAttribute(
+            fg,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let has_region = GetWindowRgn(fg, null_mut()) != 0;
         let facts = bilva::corners::WindowFacts {
             layered: ex & WS_EX_LAYERED != 0,
+            has_region,
+            cloaked: cloaked != 0,
             ..Default::default()
         };
         if bilva::corners::should_round(facts) {
@@ -285,6 +301,8 @@ extern "system" {
     fn SetCursorPos(x: i32, y: i32) -> i32;
     fn RegisterHotKey(hwnd: Hwnd, id: i32, modifiers: u32, vk: u32) -> i32;
     fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> i32;
+    fn PostQuitMessage(exit_code: i32);
+    fn SHQueryUserNotificationState(state: *mut u32) -> i32;
     fn OpenClipboard(hwnd: Hwnd) -> i32;
     fn EmptyClipboard() -> i32;
     fn SetClipboardData(format: u32, mem: *mut c_void) -> *mut c_void;
@@ -406,8 +424,8 @@ fn card_rows(
 
 /// The entries of the current directory, sorted the way `bilva::filemanager`
 /// says (directories first, then by name).
-fn dir_entries() -> Vec<bilva::filemanager::Entry> {
-    let mut v: Vec<bilva::filemanager::Entry> = std::fs::read_dir(".")
+fn dir_entries(dir: &std::path::Path) -> Vec<bilva::filemanager::Entry> {
+    let mut v: Vec<bilva::filemanager::Entry> = std::fs::read_dir(dir)
         .map(|rd| {
             rd.filter_map(|e| e.ok())
                 .map(|e| {
@@ -671,7 +689,7 @@ fn visible_windows(own: &[Hwnd]) -> Vec<bilva::overview::WindowPreview> {
 
 /// Snap the foreground window into one zone of a 2x2 grid over the screen
 /// (`bilva::tiling`), with an 8 px gap.
-fn snap_foreground(zone: usize) {
+fn snap_foreground(cols: i32, rows: i32, zone: usize) {
     unsafe {
         let fg = GetForegroundWindow();
         if fg.is_null() {
@@ -679,22 +697,31 @@ fn snap_foreground(zone: usize) {
         }
         let w = GetSystemMetrics(0);
         let h = GetSystemMetrics(1);
-        let zones = bilva::tiling::grid([0, 0, w, h], 2, 2);
+        let zones = bilva::tiling::grid([0, 0, w, h], cols, rows);
         if let Some(z) = zones.get(zone) {
             let [x, y, zw, zh] = z.window_rect(8);
             SetWindowPos(fg, null_mut(), x, y, zw, zh, SWP_NOZORDER | SWP_NOACTIVATE);
-            println!("[shell] tiled the foreground window to zone {zone}");
+            println!("[shell] tiled the foreground window to {cols}x{rows} zone {zone}");
         }
     }
 }
 
 unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+    if msg == WM_CLOSE {
+        DestroyWindow(hwnd);
+        return 0;
+    }
+    if msg == WM_DESTROY {
+        PostQuitMessage(0);
+        return 0;
+    }
     if msg == WM_HOTKEY {
         match wparam as i32 {
-            HOTKEY_TILE_LEFT => snap_foreground(0),
-            HOTKEY_TILE_RIGHT => snap_foreground(1),
-            HOTKEY_TILE_UP => snap_foreground(2),
-            HOTKEY_TILE_DOWN => snap_foreground(3),
+            // left/right split the screen into halves; up/down into rows
+            HOTKEY_TILE_LEFT => snap_foreground(2, 1, 0),
+            HOTKEY_TILE_RIGHT => snap_foreground(2, 1, 1),
+            HOTKEY_TILE_UP => snap_foreground(1, 2, 0),
+            HOTKEY_TILE_DOWN => snap_foreground(1, 2, 1),
             _ => {}
         }
     }
@@ -728,14 +755,12 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_DIR_UP as usize {
-        match std::env::set_current_dir("..") {
-            Ok(()) => {
-                let cwd = std::env::current_dir()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_default();
-                println!("[shell] file panel: {cwd}");
+        // the panel has its own directory: the process cwd is left alone
+        if let Ok(mut d) = FILE_DIR.lock() {
+            if let Some(parent) = d.parent().map(|p| p.to_path_buf()) {
+                *d = parent;
+                println!("[shell] file panel: {}", d.display());
             }
-            Err(e) => println!("[shell] cannot go up: {e}"),
         }
         return 0;
     }
@@ -772,6 +797,13 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
 
 /// A click on the notification card dismisses the newest note.
 static NOTIFY_CLICKED: AtomicBool = AtomicBool::new(false);
+
+/// The directory the file panel shows (the process cwd is never changed).
+/// Set by the pause rule (full-screen app, lock screen).
+static PAUSED: AtomicBool = AtomicBool::new(false);
+
+static FILE_DIR: std::sync::Mutex<std::path::PathBuf> =
+    std::sync::Mutex::new(std::path::PathBuf::new());
 
 /// What has been typed in the quick search.
 static SEARCH_QUERY: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
@@ -1329,16 +1361,31 @@ fn main() {
         (HOTKEY_FLYOUT, MOD_CONTROL | MOD_ALT, VK_V, "Ctrl+Alt+V (volume flyout)"),
         (HOTKEY_START, MOD_CONTROL | MOD_ALT, VK_M, "Ctrl+Alt+M (start menu)"),
         (HOTKEY_FILES, MOD_CONTROL | MOD_ALT, VK_F, "Ctrl+Alt+F (file panel)"),
-        (
-            HOTKEY_QUIT,
-            MOD_CONTROL | MOD_ALT | MOD_SHIFT,
-            VK_Q,
-            "Ctrl+Alt+Shift+Q (escape hatch)",
-        ),
     ];
     for (id, mods, vk, name) in more_keys {
         let ok = unsafe { RegisterHotKey(hwnd, id, mods | MOD_NOREPEAT, vk) };
         println!("[shell] hotkey {name}: {}", if ok != 0 { "registered" } else { "not available" });
+    }
+    // the escape hatch: the wallpaper host owns Ctrl+Alt+Shift+Q when it runs,
+    // so the shell falls back to Ctrl+Alt+Shift+X
+    let mut quit_name = None;
+    for (vk, name) in [(VK_Q, "Ctrl+Alt+Shift+Q"), (VK_X, "Ctrl+Alt+Shift+X")] {
+        let ok = unsafe {
+            RegisterHotKey(
+                hwnd,
+                HOTKEY_QUIT,
+                MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+                vk,
+            )
+        };
+        if ok != 0 {
+            quit_name = Some(name);
+            break;
+        }
+    }
+    match quit_name {
+        Some(name) => println!("[shell] hotkey {name} (escape hatch): registered"),
+        None => println!("[shell] hotkey escape hatch: none available"),
     }
     let overview_key = unsafe {
         RegisterHotKey(hwnd, HOTKEY_OVERVIEW, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_O)
@@ -1379,6 +1426,14 @@ fn main() {
 
     let mut thumb_until: Option<std::time::Instant> = None;
     let mut start_rows_shown = false;
+    let mut quit = false;
+    // the file panel starts in the directory the shell was started from
+    let file_dir: std::path::PathBuf = std::env::current_dir().unwrap_or_default();
+    if let Ok(mut d) = FILE_DIR.lock() {
+        *d = file_dir.clone();
+    }
+    // the item list of the last drawn frame (the refresh skips these rects)
+    let mut last_items: Vec<GlassParams> = Vec::new();
 
     // the search input: a small focusable window that takes the typing
     let search_input = create_element_with(
@@ -1429,10 +1484,18 @@ fn main() {
     println!("[shell] drawing; Ctrl+C to stop");
 
     loop {
+        if quit {
+            break;
+        }
+
         // pump whatever the window got
         unsafe {
             let mut msg: Msg = std::mem::zeroed();
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                if msg.message == WM_QUIT {
+                    quit = true;
+                    break;
+                }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
@@ -1447,7 +1510,9 @@ fn main() {
         if refresh_ms > 0 && std::time::Instant::now() >= next_refresh {
             next_refresh = std::time::Instant::now() + Duration::from_millis(refresh_ms);
             if let Some(c) = capture.as_mut() {
-                let avoid = glass_rects(&items, 70);
+                // every glass item drawn last frame: the panel, pill, bubble,
+                // menu bar, dock, notifications, widgets and open panels
+                let avoid = glass_rects(&last_items, 70);
                 if let Some((w, h)) = c.grab(&mut backdrop, &avoid) {
                     if (w, h) == (width, height) {
                         glass.set_backdrop(&backdrop);
@@ -1481,11 +1546,35 @@ fn main() {
             if !notifications.items.is_empty() {
                 notifications.dismiss(0);
                 println!("[shell] notification dismissed ({} left)", notifications.items.len());
+                if !notify_el.is_null() {
+                    unsafe {
+                        if notifications.items.is_empty() {
+                            ShowWindow(notify_el, SW_HIDE);
+                        } else {
+                            let h = 24 + 64 * notifications.items.len() as i32;
+                            SetWindowPos(
+                                notify_el,
+                                HWND_TOPMOST,
+                                width as i32 - 180 - 170,
+                                64,
+                                340,
+                                h,
+                                SWP_NOACTIVATE,
+                            );
+                        }
+                    }
+                }
             }
         }
 
         // screenshot: Ctrl+Alt+S wrote the last captured desktop to a PPM
         if SCREENSHOT_REQUESTED.swap(false, Ordering::SeqCst) {
+            // take a fresh frame first: with refresh off the backdrop would be
+            // the desktop as it was when the shell started
+            if let Some(c) = capture.as_mut() {
+                let avoid = glass_rects(&last_items, 70);
+                let _ = c.grab(&mut backdrop, &avoid);
+            }
             if backdrop.len() == (width * height * 4) as usize {
                 match write_ppm("screenshot.ppm", &backdrop, width, height) {
                     Ok(()) => {
@@ -1509,7 +1598,12 @@ fn main() {
                 let fg = GetForegroundWindow();
                 let mut r = Rect::default();
                 if !fg.is_null() && GetWindowRect(fg, &mut r) != 0 {
-                    let rect = [r.left, r.top, r.right - r.left, r.bottom - r.top];
+                    // clamp to the screen first: the header must match the pixels
+                    let x0 = r.left.max(0) as i32;
+                    let y0 = r.top.max(0) as i32;
+                    let x1 = r.right.min(width as i32).max(x0);
+                    let y1 = r.bottom.min(height as i32).max(y0);
+                    let rect = [x0, y0, x1 - x0, y1 - y0];
                     match crop_rgba(&backdrop, width, height, rect) {
                         Some(crop) => {
                             let cw = rect[2].max(1) as u32;
@@ -1527,6 +1621,20 @@ fn main() {
                     }
                 }
             }
+        }
+
+        // the pause rule: no drawing over a full-screen app or the lock screen
+        if std::time::Instant::now() >= next_poll {
+            let mut raw: u32 = 0;
+            let paused = unsafe { SHQueryUserNotificationState(&mut raw) } == 0
+                && bilva::pause::NotificationState::from_raw(raw)
+                    .map(|st| bilva::pause::should_pause(st, bilva::pause::PauseRules::default()))
+                    .unwrap_or(false);
+            PAUSED.store(paused, Ordering::SeqCst);
+        }
+        if PAUSED.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(250));
+            continue;
         }
 
         // the notification panel ages once a second
@@ -1788,7 +1896,7 @@ fn main() {
         }
         if FILES_OPEN.load(Ordering::SeqCst) {
             // the file panel: the current directory, one row per entry
-            let entries = dir_entries();
+            let entries = dir_entries(&file_dir);
             let n = entries.len().min(10);
             let card_rect = [width as i32 - 444, 120, 420, 40 + 44 * n as i32];
             let card = GlassParams::from_config(
@@ -1809,7 +1917,10 @@ fn main() {
             ));
         }
         if OVERVIEW_OPEN.load(Ordering::SeqCst) {
-            let previews = visible_windows(&[hwnd, element]);
+            let mut own: Vec<Hwnd> = vec![hwnd, element, notify_el, search_input];
+            own.extend(dock_elements.iter().copied());
+            own.extend(start_elements.iter().copied());
+            let previews = visible_windows(&own);
             let area = [80, 120, width as i32 - 160, height as i32 - 240];
             for tile in bilva::overview::grid_layout(&previews, area, 24) {
                 let mut t = GlassParams::from_config(
@@ -1860,6 +1971,7 @@ fn main() {
             .create_view(&wgpu::TextureViewDescriptor::default());
         glass.draw_items_to(&view, &frame_items, true);
         queue.present(frame);
+        last_items = frame_items.clone();
 
         // the frame cap: 30 fps on the performance path, 60 otherwise
         let frame_ms = 1000 / bilva::quality::frame_cap(quality) as u64;
