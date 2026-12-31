@@ -64,6 +64,15 @@ const VK_B: u32 = 0x42;
 /// Ctrl+Alt+A: drag out an area to screenshot.
 const HOTKEY_SHOT_AREA: i32 = 15;
 const VK_A: u32 = 0x41;
+/// Ctrl+Alt+T: a new file-panel tab; Ctrl+Alt+Y: the next tab.
+const HOTKEY_TAB_NEW: i32 = 16;
+const HOTKEY_TAB_NEXT: i32 = 17;
+const VK_T: u32 = 0x54;
+const VK_Y: u32 = 0x59;
+
+/// The file panel's tabs (directories) and which one is shown.
+static FILE_TABS: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+static FILE_TAB: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_CAPTURECHANGED: u32 = 0x0215;
@@ -303,6 +312,20 @@ fn round_foreground(own: &[Hwnd]) {
 }
 
 /// The clock text for the menu bar: the local time as `HH:MM`
+/// The foreground window's title (the menu bar shows it next to the clock).
+fn foreground_title() -> String {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return String::new();
+        }
+        let mut buf = [0u16; 128];
+        let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
+        let t = String::from_utf16_lossy(&buf[..n.min(buf.len())]);
+        t.chars().take(18).collect()
+    }
+}
+
 /// (`bilva::menubar::clock_text`).
 fn local_clock_text() -> String {
     let mut st = SystemTime::default();
@@ -826,6 +849,28 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         println!("[shell] overview {}", if open { "open" } else { "closed" });
         return 0;
     }
+    if msg == WM_HOTKEY && wparam == HOTKEY_TAB_NEW as usize {
+        if let Ok(mut tabs) = FILE_TABS.lock() {
+            let here = FILE_DIR.lock().map(|d| d.clone()).unwrap_or_default();
+            tabs.push(here);
+            FILE_TAB.store(tabs.len() - 1, Ordering::SeqCst);
+            println!("[shell] file panel tab {} of {}", tabs.len(), tabs.len());
+        }
+        return 0;
+    }
+    if msg == WM_HOTKEY && wparam == HOTKEY_TAB_NEXT as usize {
+        if let Ok(tabs) = FILE_TABS.lock() {
+            if !tabs.is_empty() {
+                let next = (FILE_TAB.load(Ordering::SeqCst) + 1) % tabs.len();
+                FILE_TAB.store(next, Ordering::SeqCst);
+                if let Ok(mut d) = FILE_DIR.lock() {
+                    *d = tabs[next].clone();
+                    println!("[shell] file panel tab {}/{}: {}", next + 1, tabs.len(), d.display());
+                }
+            }
+        }
+        return 0;
+    }
     if msg == WM_HOTKEY && wparam == HOTKEY_SHOT_AREA as usize {
         let sel = SELECTOR_HWND.load(Ordering::SeqCst) as Hwnd;
         if !sel.is_null() {
@@ -1302,14 +1347,16 @@ fn main() {
         .ok();
     let (tw, th) = (512usize, 128usize);
     let mut clock_text = local_clock_text();
+    let mut menu_text = String::new();
     match &font_bytes {
         Some(bytes) => {
-            let values = text_sdf(bytes, &clock_text, 96.0, tw, th);
+            menu_text = format!("{}  {}", foreground_title(), clock_text);
+            let values = text_sdf(bytes, &menu_text, 96.0, tw, th);
             if values.len() == tw * th {
                 glass.set_sdf(&values, tw as u32, th as u32);
                 has_text = true;
                 items = make_items(&glass_config, window, centre, size, has_text, widget_pos);
-                println!("[shell] text SDF built ({tw}x{th}) for {clock_text}");
+                println!("[shell] text SDF built ({tw}x{th}) for {menu_text}");
             }
         }
         None => println!("[shell] no font found — no text item"),
@@ -1394,6 +1441,13 @@ fn main() {
 
     // the screenshot hotkey: Ctrl+Alt+S is often taken by another program,
     // so try a few combinations and use the first one that registers
+    for (id, vk, name) in [
+        (HOTKEY_TAB_NEW, VK_T, "Ctrl+Alt+T (new file tab)"),
+        (HOTKEY_TAB_NEXT, VK_Y, "Ctrl+Alt+Y (next file tab)"),
+    ] {
+        let ok = unsafe { RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk) };
+        println!("[shell] hotkey {name}: {}", if ok != 0 { "registered" } else { "not available" });
+    }
     let shot_area = unsafe {
         RegisterHotKey(hwnd, HOTKEY_SHOT_AREA, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_A)
     };
@@ -1524,6 +1578,11 @@ fn main() {
     if let Ok(mut d) = FILE_DIR.lock() {
         *d = file_dir.clone();
     }
+    if let Ok(mut tabs) = FILE_TABS.lock() {
+        tabs.clear();
+        tabs.push(file_dir.clone());
+    }
+    FILE_TAB.store(0, Ordering::SeqCst);
     // the item list of the last drawn frame (the refresh skips these rects)
     let mut last_items: Vec<GlassParams> = Vec::new();
 
@@ -1779,16 +1838,21 @@ fn main() {
             notifications.tick(0.5);
         }
 
-        // the clock: rebuild the text SDF when the minute changes
+        // the menu bar text: the active app's title and the clock; the SDF is
+        // rebuilt when the minute or the title changes
         if std::time::Instant::now() >= next_poll {
             if let Some(bytes) = &font_bytes {
-                let text = local_clock_text();
-                if text != clock_text {
-                    clock_text = text;
-                    let values = text_sdf(bytes, &clock_text, 96.0, tw, th);
+                let clock = local_clock_text();
+                if clock != clock_text {
+                    clock_text = clock;
+                }
+                let text = format!("{}  {}", foreground_title(), clock_text);
+                if text != menu_text {
+                    menu_text = text.clone();
+                    let values = text_sdf(bytes, &menu_text, 96.0, tw, th);
                     if values.len() == tw * th {
                         glass.set_sdf(&values, tw as u32, th as u32);
-                        println!("[shell] clock {clock_text}");
+                        println!("[shell] menu bar text: {menu_text}");
                     }
                 }
             }
