@@ -12,7 +12,7 @@
 //! `bilva-glass`. Clicks pass through it; Ctrl+C stops it.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::num::NonZeroIsize;
 use std::ptr::{null, null_mut};
 use std::time::Duration;
@@ -85,6 +85,7 @@ static FILES_OPEN: AtomicBool = AtomicBool::new(false);
 /// Alt+Space toggles the quick search panel.
 static SEARCH_OPEN: AtomicBool = AtomicBool::new(false);
 
+const SW_HIDE: i32 = 0;
 const SW_SHOWNOACTIVATE: i32 = 4;
 const HWND_TOPMOST: Hwnd = -1isize as Hwnd;
 const SWP_NOSIZE: u32 = 0x0001;
@@ -171,6 +172,16 @@ extern "system" {
 extern "system" {
     fn DwmSetWindowAttribute(hwnd: Hwnd, attr: u32, value: *const c_void, size: u32) -> i32;
 }
+
+/// The apps the dock and the start menu launch.
+const APPS: [(&str, &str); 6] = [
+    ("Notepad", "notepad.exe"),
+    ("Calculator", "calc.exe"),
+    ("Paint", "mspaint.exe"),
+    ("Explorer", "explorer.exe"),
+    ("Terminal", "cmd.exe"),
+    ("Settings", "ms-settings:"),
+];
 
 const GWL_EXSTYLE: i32 = -20;
 const WS_EX_LAYERED: isize = 0x0008_0000;
@@ -279,6 +290,7 @@ extern "system" {
     fn SetClipboardData(format: u32, mem: *mut c_void) -> *mut c_void;
     fn CloseClipboard() -> i32;
     fn GetForegroundWindow() -> Hwnd;
+    fn SetForegroundWindow(hwnd: Hwnd) -> i32;
     fn EnumWindows(proc_: unsafe extern "system" fn(Hwnd, isize) -> i32, lparam: isize) -> i32;
     fn IsWindowVisible(hwnd: Hwnd) -> i32;
     fn GetWindowTextW(hwnd: Hwnd, buf: *mut u16, max: i32) -> i32;
@@ -740,6 +752,18 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
     if msg == WM_HOTKEY && wparam == HOTKEY_SEARCH as usize {
         let open = !SEARCH_OPEN.load(Ordering::SeqCst);
         SEARCH_OPEN.store(open, Ordering::SeqCst);
+        let input = SEARCH_HWND.load(Ordering::SeqCst) as Hwnd;
+        if !input.is_null() {
+            if open {
+                if let Ok(mut q) = SEARCH_QUERY.lock() {
+                    q.clear();
+                }
+                ShowWindow(input, SW_SHOWNOACTIVATE);
+                SetForegroundWindow(input);
+            } else {
+                ShowWindow(input, SW_HIDE);
+            }
+        }
         println!("[shell] quick search {}", if open { "open" } else { "closed" });
         return 0;
     }
@@ -748,6 +772,58 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
 
 /// A click on the notification card dismisses the newest note.
 static NOTIFY_CLICKED: AtomicBool = AtomicBool::new(false);
+
+/// What has been typed in the quick search.
+static SEARCH_QUERY: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// The search input window (it takes the keyboard focus while search is open).
+static SEARCH_HWND: AtomicIsize = AtomicIsize::new(0);
+const WM_CHAR: u32 = 0x0102;
+const WM_KEYDOWN: u32 = 0x0100;
+const VK_RETURN: usize = 0x0D;
+const VK_ESCAPE: usize = 0x1B;
+
+unsafe extern "system" fn search_wndproc(
+    hwnd: Hwnd,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if msg == WM_CHAR {
+        if let Ok(mut q) = SEARCH_QUERY.lock() {
+            if wparam == 8 {
+                q.pop();
+            } else if (32..127).contains(&wparam) && q.len() < 40 {
+                q.push(wparam as u8 as char);
+            }
+            println!("[shell] search: \"{}\"", *q);
+        }
+        return 0;
+    }
+    if msg == WM_KEYDOWN {
+        if wparam == VK_ESCAPE {
+            SEARCH_OPEN.store(false, Ordering::SeqCst);
+            ShowWindow(hwnd, SW_HIDE);
+            return 0;
+        }
+        if wparam == VK_RETURN {
+            // launch the best match for what was typed
+            let query = SEARCH_QUERY.lock().map(|q| q.clone()).unwrap_or_default();
+            let names: Vec<&str> = APPS.iter().map(|(n, _)| *n).collect();
+            let best = bilva::search::rank(&query, &names).into_iter().next();
+            if let Some(name) = best {
+                if let Some((_, exe)) = APPS.iter().find(|(n, _)| *n == name) {
+                    let ok = launch(exe);
+                    println!(
+                        "[shell] search \"{query}\" -> {name} ({exe}) {}",
+                        if ok { "launched" } else { "failed" }
+                    );
+                }
+            }
+            return 0;
+        }
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
 
 /// The dock element windows, in dock order, and the index clicked.
 static DOCK_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
@@ -1048,14 +1124,7 @@ fn main() {
     });
 
     // the dock: six glass pills along the bottom
-    let dock_apps = [
-        ("Notepad", "notepad.exe"),
-        ("Calculator", "calc.exe"),
-        ("Paint", "mspaint.exe"),
-        ("Explorer", "explorer.exe"),
-        ("Terminal", "cmd.exe"),
-        ("Settings", "ms-settings:"),
-    ];
+    let dock_apps = APPS;
     let dock_exe: Vec<&str> = dock_apps.iter().map(|(_, exe)| *exe).collect();
     let dock: Vec<bilva::dock::DockItem> = dock_apps
         .iter()
@@ -1288,6 +1357,22 @@ fn main() {
 
     let mut thumb_until: Option<std::time::Instant> = None;
 
+    // the search input: a small focusable window that takes the typing
+    let search_input = create_element_with(
+        "BilvaSearch",
+        "Bilva Search",
+        search_wndproc,
+        (width as i32 / 2) - 200,
+        (height as f32 * 0.28) as i32 + 10,
+        400,
+        40,
+    );
+    SEARCH_HWND.store(search_input as isize, Ordering::SeqCst);
+    if !search_input.is_null() {
+        unsafe { ShowWindow(search_input, SW_HIDE) };
+        println!("[shell] search input window {search_input:p}");
+    }
+
     println!("[shell] drawing; Ctrl+C to stop");
 
     loop {
@@ -1497,7 +1582,8 @@ fn main() {
             // results: the dock apps, ranked by bilva::search (empty query =
             // all of them), drawn as rows under the field
             let names: Vec<&str> = dock.iter().map(|d| d.name.as_str()).collect();
-            let ranked = bilva::search::rank("", &names);
+            let query = SEARCH_QUERY.lock().map(|q| q.clone()).unwrap_or_default();
+            let ranked = bilva::search::rank(&query, &names);
             let card_rect = [
                 (width as i32 / 2 - 360),
                 (height as f32 * 0.28) as i32 + 48,
