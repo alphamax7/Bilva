@@ -135,6 +135,44 @@ fn capture_backdrop(capture: &mut Capture, out: &mut Vec<u8>) -> Option<(u32, u3
     None
 }
 
+/// The item list: the rounded-rect panel, a pill, a speech bubble and (when
+/// the text SDF was built) the clock text.
+fn make_items(
+    glass_config: &bilva::config::GlassParams,
+    window: [f32; 2],
+    centre: [f32; 2],
+    size: [f32; 2],
+    has_text: bool,
+) -> Vec<GlassParams> {
+    let panel = GlassParams::from_config(glass_config, window, centre, size);
+
+    let mut pill = GlassParams::from_config(glass_config, window, centre, size);
+    pill.b = [160.0, 60.0, 0.0, 0.0];
+    pill.a[2] = centre[0] - 320.0;
+    pill.a[3] = centre[1] + 220.0;
+    pill.i[0] = 1.0;
+
+    let mut bubble = GlassParams::from_config(glass_config, window, centre, size);
+    bubble.b = [260.0, 80.0, 0.0, 0.0];
+    bubble.a[2] = centre[0] + 320.0;
+    bubble.a[3] = centre[1] + 220.0;
+    bubble.i[0] = 3.0;
+    bubble.j = [0.0, 16.0, 1.0, 0.0];
+
+    let mut items = vec![panel, pill, bubble];
+
+    if has_text {
+        let mut text_item = GlassParams::from_config(glass_config, window, centre, size);
+        text_item.b = [256.0, 64.0, 0.0, 0.0];
+        text_item.a[2] = centre[0];
+        text_item.a[3] = centre[1] - 200.0;
+        text_item.i[0] = 2.0; // the text shape
+        text_item.j[0] = 0.5; // css px per SDF px (512 px bitmap over 256 css px)
+        items.push(text_item);
+    }
+    items
+}
+
 /// Rasterise `text` with the embedded monospace font and turn the coverage
 /// into a signed distance field (`bilva::sdf`), normalised to `SDF_RANGE`.
 fn text_sdf(font_bytes: &[u8], text: &str, px: f32, w: usize, h: usize) -> Vec<f32> {
@@ -322,23 +360,8 @@ fn main() {
     } else {
         Default::default()
     };
-    let params = GlassParams::from_config(&glass_config, window, centre, size);
-
-    // the item list: the rounded-rect panel, a pill and a speech bubble
-    let mut pill = GlassParams::from_config(&glass_config, window, centre, size);
-    pill.b = [160.0, 60.0, 0.0, 0.0];
-    pill.a[2] = centre[0] - 320.0;
-    pill.a[3] = centre[1] + 220.0;
-    pill.i[0] = 1.0; // the pill shape
-
-    let mut bubble = GlassParams::from_config(&glass_config, window, centre, size);
-    bubble.b = [260.0, 80.0, 0.0, 0.0];
-    bubble.a[2] = centre[0] + 320.0;
-    bubble.a[3] = centre[1] + 220.0;
-    bubble.i[0] = 3.0; // the speech bubble
-    bubble.j = [0.0, 16.0, 1.0, 0.0];
-
-    let mut items = vec![params, pill, bubble];
+    let mut items = make_items(&glass_config, window, centre, size, false);
+    let mut has_text = false;
 
     // a text item: the clock, drawn from an SDF built from the font
     let font_bytes = std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
@@ -349,14 +372,8 @@ fn main() {
             let values = text_sdf(&bytes, "12:30", 96.0, tw, th);
             if values.len() == tw * th {
                 glass.set_sdf(&values, tw as u32, th as u32);
-                let mut text_item =
-                    GlassParams::from_config(&glass_config, window, centre, size);
-                text_item.b = [256.0, 64.0, 0.0, 0.0];
-                text_item.a[2] = centre[0];
-                text_item.a[3] = centre[1] - 200.0;
-                text_item.i[0] = 2.0; // the text shape
-                text_item.j[0] = 0.5; // css px per SDF px (512 px bitmap over 256 css px)
-                items.push(text_item);
+                has_text = true;
+                items = make_items(&glass_config, window, centre, size, has_text);
                 println!("[shell] text SDF built ({tw}x{th})");
             }
         }
@@ -379,6 +396,9 @@ fn main() {
         println!("[shell] watching {} for hot reload", shader_path.display());
     }
     let mut next_poll = std::time::Instant::now() + Duration::from_millis(500);
+    let mut config_mtime = std::fs::metadata(config_path)
+        .and_then(|m| m.modified())
+        .ok();
 
     // Optional live backdrop: every `BILVA_REFRESH_MS` milliseconds the overlay
     // is hidden for a moment, the desktop is captured again, and the overlay
@@ -478,6 +498,25 @@ fn main() {
                         0,
                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                     );
+                }
+            }
+        }
+
+        // config live reload: an edited bilva.toml changes the glass
+        if std::time::Instant::now() >= next_poll {
+            if let Ok(mtime) = std::fs::metadata(config_path).and_then(|m| m.modified()) {
+                if config_mtime.map_or(true, |last| mtime > last) {
+                    config_mtime = Some(mtime);
+                    match std::fs::read_to_string(config_path)
+                        .map_err(|e| e.to_string())
+                        .and_then(|text| bilva::config::parse(&text).map_err(|e| e.to_string()))
+                    {
+                        Ok(config) => {
+                            items = make_items(&config.glass, window, centre, size, has_text);
+                            println!("[shell] config reloaded from {}", config_path.display());
+                        }
+                        Err(e) => println!("[shell] config error: {e} — keeping the last one"),
+                    }
                 }
             }
         }
