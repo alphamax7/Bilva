@@ -405,13 +405,21 @@ fn main() {
     // is shown. Hiding is needed because an excluded window blacks out its
     // area in the capture. Off by default (0): the backdrop stays the frame
     // taken at start-up.
-    let refresh_ms: u64 = std::env::var("BILVA_REFRESH_MS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
+    let refresh_ms: u64 = match std::env::var("BILVA_REFRESH_MS") {
+        Ok(v) => match v.trim().parse::<u64>() {
+            Ok(ms) => ms,
+            Err(_) => {
+                println!("[shell] BILVA_REFRESH_MS=\"{v}\" is not a number — refresh off");
+                0
+            }
+        },
+        Err(_) => 0,
+    };
     let mut next_refresh = std::time::Instant::now() + Duration::from_millis(refresh_ms.max(1));
     if refresh_ms > 0 {
         println!("[shell] backdrop refresh every {refresh_ms} ms");
+    } else {
+        println!("[shell] backdrop refresh off (set BILVA_REFRESH_MS, e.g. 1000)");
     }
 
     // the backdrop: the desktop behind the glass, via Desktop Duplication
