@@ -12,6 +12,7 @@
 //! `bilva-glass`. Clicks pass through it; Ctrl+C stops it.
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::num::NonZeroIsize;
 use std::ptr::{null, null_mut};
 use std::time::Duration;
@@ -30,6 +31,14 @@ const WS_EX_TOPMOST: u32 = 0x0000_0008;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 
 const WM_LBUTTONDOWN: u32 = 0x0201;
+const WM_HOTKEY: u32 = 0x0312;
+const HOTKEY_SEARCH: i32 = 2;
+const MOD_ALT: u32 = 0x0001;
+const MOD_NOREPEAT: u32 = 0x4000;
+const VK_SPACE: u32 = 0x20;
+
+/// Alt+Space toggles the quick search panel.
+static SEARCH_OPEN: AtomicBool = AtomicBool::new(false);
 
 const SW_SHOWNOACTIVATE: i32 = 4;
 const HWND_TOPMOST: Hwnd = -1isize as Hwnd;
@@ -131,6 +140,7 @@ extern "system" {
     fn SetWindowDisplayAffinity(hwnd: Hwnd, affinity: u32) -> i32;
     fn GetCursorPos(point: *mut Point) -> i32;
     fn SetCursorPos(x: i32, y: i32) -> i32;
+    fn RegisterHotKey(hwnd: Hwnd, id: i32, modifiers: u32, vk: u32) -> i32;
     fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
     fn TranslateMessage(msg: *const Msg) -> i32;
     fn DispatchMessageW(msg: *const Msg) -> isize;
@@ -340,6 +350,12 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+    if msg == WM_HOTKEY && wparam == HOTKEY_SEARCH as usize {
+        let open = !SEARCH_OPEN.load(Ordering::SeqCst);
+        SEARCH_OPEN.store(open, Ordering::SeqCst);
+        println!("[shell] quick search {}", if open { "open" } else { "closed" });
+        return 0;
+    }
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
@@ -653,6 +669,13 @@ fn main() {
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
+    // Alt+Space opens the quick search panel
+    let hotkey = unsafe { RegisterHotKey(hwnd, HOTKEY_SEARCH, MOD_ALT | MOD_NOREPEAT, VK_SPACE) };
+    println!(
+        "[shell] quick search hotkey Alt+Space: {}",
+        if hotkey != 0 { "registered" } else { "not available" }
+    );
+
     // the input layer: one GlassElement window over the pill takes clicks;
     // the overlay stays click-through
     let pill_x = (centre[0] - 320.0 - 80.0) as i32;
@@ -765,6 +788,24 @@ fn main() {
         let mut pointer = Point { x: 0, y: 0 };
         unsafe { GetCursorPos(&mut pointer) };
         let mut frame_items = items.clone();
+        if SEARCH_OPEN.load(Ordering::SeqCst) {
+            let mut card = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [width as f32 / 2.0, height as f32 * 0.28],
+                [720.0, 76.0],
+            );
+            card.e[1] = 30.0; // a softer corner radius for the search field
+            frame_items.push(card);
+            let mut field = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [width as f32 / 2.0, height as f32 * 0.28],
+                [660.0, 52.0],
+            );
+            field.i[0] = 1.0; // a pill
+            frame_items.push(field);
+        }
         frame_items.extend(notification_items(
             &notifications,
             width as f32,
