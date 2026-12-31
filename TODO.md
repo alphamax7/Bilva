@@ -76,15 +76,15 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [ ] **Dock**: magnification, launch bounce, drag to reorder, minimise-to-dock. **Maths in the crate 2026-12-31:** `src/dock.rs` (`magnification`, `layout` — icons grow near the pointer and the dock stays centred; 7 tests). **Done when** icons launch and windows minimise into it.
 - [ ] **Quick search** (`Alt+Space`): apps, files, settings, sums. **Scoring in the crate 2026-12-31:** `src/search.rs` (`score`, `rank` — prefix > word start > substring > subsequence; 7 tests). **Done when** typing a name launches the app.
 - [ ] **Widgets**: clock, calendar, weather, battery, music; drag and snap. **Maths in the crate 2026-12-31:** `src/widgets.rs` (`snap` to a grid, clamped to the screen; `to_toml`/`from_toml` persist positions; 6 tests). **Done when** they persist position across restarts.
-- [ ] **Menu bar** with the active app's menus, network, battery, volume, clock.
+- [ ] **Menu bar** with the active app's menus, network, battery, volume, clock. **Status bar in the crate 2026-12-31:** `src/menubar.rs` (`fit` drops items that do not fit, right to left, keeping the clock; `positions`; `clock_text` 24 h and 12 h; 6 tests).
 - [ ] **Notification panel** under a large glass clock. **Queue in the crate 2026-12-31:** `src/notifications.rs` (`Panel`: newest first, capacity, dismiss, lifetime tick; 6 tests).
 - [ ] **Overview** (`Win+Tab`) and **app switcher** (`Alt+Tab`) with live previews. **Layout in the crate 2026-12-31:** `src/overview.rs` (`grid_layout` keeps each window's aspect ratio, `tile_at` for the selection; 6 tests).
 - [ ] **Screenshots** (screen / area / window) with a floating thumbnail. **Maths in the crate 2026-12-31:** `src/screenshots.rs` (`drag_rect` in any direction, clamped; `full_screen`; `thumbnail_rect`; 6 tests).
 - [ ] **Rounded corners on other apps' windows** (PROBLEMS.md §9): `DwmSetWindowAttribute` with `DWMWA_WINDOW_CORNER_PREFERENCE` on Windows 11 build 22000+; skip elevated windows and windows with per-pixel alpha or window regions. **Decision logic in the crate 2026-12-31:** `src/corners.rs` (`should_round`: skip elevated, layered, region, cloaked, own windows; 4 tests) — the DWM call itself is the existing `tests/windows.rs` test. **Done when** the corners round without Bilva drawing anything.
-- [ ] **Flyouts**: replace the volume/brightness popups (the ModernFlyouts idea — hook + helper + one window).
+- [ ] **Flyouts**: replace the volume/brightness popups (the ModernFlyouts idea — hook + helper + one window). **Placement in the crate 2026-12-31:** `src/flyouts.rs` (`place_above` centres on the tray icon and clamps to the screen, `should_hide`, `clamp_level`; 5 tests).
 - [ ] **Taskbar** (PROBLEMS.md §8): decide tint vs replace first; do not replace in v1; if tinted, keep the injected part tiny and never block Explorer. **Decided 2026-12-31: leave the taskbar alone in v1 — no tint, no replace, no hook into Explorer.** **Done when** the fallback path exists.
 - [ ] **Tiling**: FancyZones-style snap zones or FancyWM-style keyboard tiling. **Zones in the crate 2026-12-31:** `src/tiling.rs` (`grid` splits a monitor with no gap, `zone_at`, `window_rect` with a gap; 6 tests).
-- [ ] **File manager** with tabs, columns, tags — last, it is the biggest.
+- [ ] **File manager** with tabs, columns, tags — last, it is the biggest. **Listing in the crate 2026-12-31:** `src/filemanager.rs` (`sort` with directories first, name/size/kind, `select_range`; 5 tests).
 - [ ] **Start menu** replacement — last, and the riskiest (hooks into Explorer).
 
 ---
