@@ -614,11 +614,13 @@ struct TextureDesc {
     misc_flags: u32,
 }
 
+/// `D3D11_MAPPED_SUBRESOURCE` — pData comes first, then the two pitches
+/// (d3d11.h).
 #[repr(C)]
 struct MappedSubresource {
+    data: *mut c_void,
     row_pitch: u32,
     depth_pitch: u32,
-    data: *mut c_void,
 }
 
 #[link(name = "d3d11")]
