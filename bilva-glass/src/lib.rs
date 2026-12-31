@@ -210,7 +210,9 @@ impl GlassRenderer {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: None,
+                    // the shader writes premultiplied colour: items composite
+                    // over each other and over the wallpaper with this blend
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
@@ -283,36 +285,71 @@ impl GlassRenderer {
 
     /// Draw one glass item and read the layer back: premultiplied RGBA8.
     pub fn render(&mut self, params: &GlassParams) -> Vec<u8> {
-        self.queue
-            .write_buffer(&self.params, 0, bytemuck::bytes_of(params));
+        self.render_items(&[params])
+    }
+
+    /// Draw a list of glass items back to front and read the layer back.
+    ///
+    /// Each item is drawn with its own parameter block and scissored to its
+    /// bounding box plus the shadow (`bilva::items::scissor_rect`); the first
+    /// pass clears the layer, the rest load it, and the pipeline's
+    /// premultiplied blend does the "over".
+    pub fn render_items(&mut self, items: &[GlassParams]) -> Vec<u8> {
+        let screen = [self.width, self.height];
+
+        for (index, params) in items.iter().enumerate() {
+            self.queue
+                .write_buffer(&self.params, 0, bytemuck::bytes_of(params));
+
+            let rect = [
+                params.a[2] - params.b[0] * 0.5,
+                params.a[3] - params.b[1] * 0.5,
+                params.b[0],
+                params.b[1],
+            ];
+            let scissor = bilva::items::scissor_rect(rect, screen, params.e[3]);
+
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("glass pass"),
+                });
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("glass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.target_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: if index == 0 {
+                                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                            } else {
+                                wgpu::LoadOp::Load
+                            },
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                if let Some([x, y, w, h]) = scissor {
+                    pass.set_scissor_rect(x, y, w, h);
+                }
+                pass.draw(0..3, 0..1);
+            }
+            self.queue.submit(std::iter::once(encoder.finish()));
+        }
 
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("glass pass"),
+                label: Some("glass readback"),
             });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("glass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.target_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.bind_group, &[]);
-            pass.draw(0..3, 0..1);
-        }
-
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.target,
