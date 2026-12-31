@@ -198,11 +198,11 @@ Full list with fixes: [`PROBLEMS.md`](PROBLEMS.md) (15 problems). The short form
 - **GPU cost.** Two GPU workloads (wallpaper compute + capture + glass) on integrated graphics: BubuOS already ships a lighter shader for iGPUs and only redraws changed regions; the wallpaper must do the same (pause on fullscreen, lower resolution).
 - **Licence hygiene.** Bilva is Apache-2.0; MIT code (BubuOS shader, ascii_wave, PowerToys, Open-Shell, Files) is compatible but needs attribution and a NOTICE entry. ascii_wave has no LICENSE file, so attribution must name the repo explicitly.
 
-### Open questions
+### Decisions (answered 2026-12-31)
 
-These four are still open — they are Phase 0 of [`TODO.md`](TODO.md).
+These four were the open questions; they are now settled — Phase 0 of [`TODO.md`](TODO.md).
 
-1. Is Bilva the wallpaper, the shell, or both? (The three sources only make sense together if it is both.)
-2. Target: Windows 11 24H2+ only, or Windows 10 too?
-3. Rust + wgpu only, or is a D3D11 island for the glass acceptable?
-4. Should the ASCII shoreline be the wallpaper, or is the wallpaper a theme system that the shoreline is one theme of?
+1. **Both** — one process: the wallpaper behind the icons and the glass shell above the windows.
+2. **Windows 11 24H2+ only.** The raised desktop is the layout that was tested; the classic branch (Windows 10 / pre-24H2) stays in the code but is not supported — no matrix row, no testing budget.
+3. **Rust + wgpu only.** No D3D11 island: Spike B proved wgpu 31's `Dx12SwapchainKind::DxgiFromVisual` presents below the icons on the Intel UHD, so the glass and the wallpaper share one GPU stack.
+4. **A theme system.** The wallpaper is a WGSL shader theme; the ASCII shoreline is the first theme, not the only one.

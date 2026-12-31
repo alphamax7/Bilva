@@ -10,11 +10,11 @@ pass on Windows 11 (see "Results so far").
 
 ## Phase 0 — Decide (no code)
 
-- [ ] Write one paragraph defining Bilva: wallpaper engine, glass shell, or both. **Done when** the README says what the program is in one sentence.
-- [ ] Answer the four open questions at the end of FINDINGS.md. **Done when** the answers are in the README or recorded here.
-- [ ] Pick the Windows target: 11 24H2+ only, or Windows 10 2004+ too. **Done when** `Cargo.toml` and the manifest agree.
-- [ ] Pick the GPU stack: wgpu-only (port the glass shader to WGSL) vs wgpu + a D3D11 island for the glass. **Done when** the choice and its reason are in the README.
-- [ ] Pick the wallpaper presentation path: `StretchDIBits` readback (proven) or DirectComposition (the plan). **Done when** Spike B answers it.
+- [x] Write one paragraph defining Bilva: wallpaper engine, glass shell, or both. **Done when** the README says what the program is in one sentence. — **both**, 2026-12-31.
+- [x] Answer the four open questions at the end of FINDINGS.md. **Done when** the answers are in the README or recorded here. — answered in `FINDINGS.md` "Decisions", 2026-12-31.
+- [x] Pick the Windows target: 11 24H2+ only, or Windows 10 2004+ too. — **Windows 11 24H2+ only**, 2026-12-31; the classic branch stays in code but is unsupported.
+- [x] Pick the GPU stack: wgpu-only (port the glass shader to WGSL) vs wgpu + a D3D11 island for the glass. — **Rust + wgpu only**, 2026-12-31 (Spike B: `DxgiFromVisual` works).
+- [x] Pick the wallpaper presentation path: `StretchDIBits` readback (proven) or DirectComposition (the plan). — **DirectComposition**, answered by Spike B, 2026-12-31.
 - [x] Crate skeleton: `Cargo.toml` (name `bilva`, edition 2021), `src/lib.rs`, and the first tests — `src/glass.rs` (the shader maths), `src/slot.rs` (the desktop decision), `src/pause.rs` (PROBLEMS.md §6), `src/geometry.rs` (the frame grid), `src/window.rs` (styles, slotting order, desktop-tree lookup), `tests/spec.rs`. **Done when** `cargo test` passes: 53 tests.
 - [ ] `rustfmt.toml` and `cargo clippy -- -D warnings` clean. `rustfmt.toml` added 2026-12-31; clippy has not been run yet (no clippy in the sandbox that wrote it). **Done when** both run without a warning.
 - [x] Fill the licence: replace `Copyright [yyyy] [name of copyright owner]` in `LICENSE` with the real year and name; create the `NOTICE` file (PROBLEMS.md §14). **Done when** the appendix has no placeholder and `NOTICE` names BubuOS and ascii_wave. — done 2026-12-31 (`Copyright 2026 alphamax7`, `NOTICE` written).
@@ -82,7 +82,7 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [ ] **Screenshots** (screen / area / window) with a floating thumbnail.
 - [ ] **Rounded corners on other apps' windows** (PROBLEMS.md §9): `DwmSetWindowAttribute` with `DWMWA_WINDOW_CORNER_PREFERENCE` on Windows 11 build 22000+; skip elevated windows and windows with per-pixel alpha or window regions. **Done when** the corners round without Bilva drawing anything.
 - [ ] **Flyouts**: replace the volume/brightness popups (the ModernFlyouts idea — hook + helper + one window).
-- [ ] **Taskbar** (PROBLEMS.md §8): decide tint vs replace first; do not replace in v1; if tinted, keep the injected part tiny and never block Explorer. **Done when** the decision is recorded and the fallback path exists.
+- [ ] **Taskbar** (PROBLEMS.md §8): decide tint vs replace first; do not replace in v1; if tinted, keep the injected part tiny and never block Explorer. **Decided 2026-12-31: leave the taskbar alone in v1 — no tint, no replace, no hook into Explorer.** **Done when** the fallback path exists.
 - [ ] **Tiling**: FancyZones-style snap zones or FancyWM-style keyboard tiling.
 - [ ] **File manager** with tabs, columns, tags — last, it is the biggest.
 - [ ] **Start menu** replacement — last, and the riskiest (hooks into Explorer).

@@ -6,6 +6,11 @@ Bilva is a single Rust binary that aims to do two things at once: draw an
 animated wallpaper **behind** the desktop icons, and draw a refractive glass UI
 **above** the windows. One process, one GPU stack, one look.
 
+Decided (Phase 0, 2026-12-31): **both** the wallpaper and the shell in one
+process, **Windows 11 24H2+ only**, **Rust + wgpu only** (no D3D11 island),
+and the wallpaper is a **theme system** with the ASCII shoreline as its first
+theme.
+
 **The engine is native — Rust and wgpu on Win32. No web technology inside it:**
 no WebView2, no HTML, no JavaScript, no browser process. (Lively's WebView2
 host is also where its biggest leaks came from — `FINDINGS/lively.md`.) The
@@ -100,7 +105,7 @@ window behind the icons, the exclusion test shows a full-screen magenta window
 — and both destroy their windows at the end. Run them on an unlocked desktop
 with no fullscreen app open.
 
-The planned toolchain is Rust with `wgpu` on Windows 10/11; the first Windows
+The toolchain is Rust with `wgpu` only, on Windows 11 24H2+; the first Windows
 spike is Phase 1 of [`TODO.md`](TODO.md).
 
 ## Licence
