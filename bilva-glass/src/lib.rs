@@ -79,6 +79,8 @@ pub struct GlassRenderer {
     readback: wgpu::Buffer,
     width: u32,
     height: u32,
+    /// `width * 4` rounded up to 256 — the row stride a texture copy needs.
+    padded_bytes_per_row: u32,
 }
 
 impl GlassRenderer {
@@ -238,9 +240,11 @@ impl GlassRenderer {
         });
         let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
 
+        // a texture copy needs the row stride to be a multiple of 256
+        let padded_bytes_per_row = (width * 4 + 255) / 256 * 256;
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glass readback"),
-            size: (width * height * 4) as u64,
+            size: (padded_bytes_per_row * height) as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -257,6 +261,7 @@ impl GlassRenderer {
             readback,
             width,
             height,
+            padded_bytes_per_row,
         })
     }
 
@@ -363,7 +368,7 @@ impl GlassRenderer {
                 buffer: &self.readback,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(self.width * 4),
+                    bytes_per_row: Some(self.padded_bytes_per_row),
                     rows_per_image: Some(self.height),
                 },
             },
@@ -385,7 +390,14 @@ impl GlassRenderer {
         if rx.recv().unwrap_or(false) {
             match slice.get_mapped_range() {
                 Ok(view) => {
-                    let data = view.to_vec();
+                    // drop the padding at the end of every row
+                    let row = (self.width * 4) as usize;
+                    let stride = self.padded_bytes_per_row as usize;
+                    let mut data = Vec::with_capacity(row * self.height as usize);
+                    for y in 0..self.height as usize {
+                        let start = y * stride;
+                        data.extend_from_slice(&view[start..start + row]);
+                    }
                     self.readback.unmap();
                     data
                 }
