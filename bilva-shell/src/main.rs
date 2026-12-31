@@ -45,6 +45,33 @@ struct Point {
 }
 
 #[repr(C)]
+#[derive(Default)]
+struct SystemTime {
+    year: u16,
+    month: u16,
+    day_of_week: u16,
+    day: u16,
+    hour: u16,
+    minute: u16,
+    second: u16,
+    milliseconds: u16,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetLocalTime(time: *mut SystemTime);
+}
+
+/// The clock text for the menu bar: the local time as `HH:MM`
+/// (`bilva::menubar::clock_text`).
+fn local_clock_text() -> String {
+    let mut st = SystemTime::default();
+    unsafe { GetLocalTime(&mut st) };
+    let seconds = st.hour as u32 * 3600 + st.minute as u32 * 60;
+    bilva::menubar::clock_text(seconds, true)
+}
+
+#[repr(C)]
 struct Msg {
     hwnd: Hwnd,
     message: u32,
@@ -205,7 +232,13 @@ fn make_items(
     bubble.i[0] = 3.0;
     bubble.j = [0.0, 16.0, 1.0, 0.0];
 
-    let mut items = vec![panel, pill, bubble];
+    let mut menu_bar = GlassParams::from_config(glass_config, window, centre, size);
+    menu_bar.b = [320.0, 44.0, 0.0, 0.0];
+    menu_bar.a[2] = window[0] - 180.0;
+    menu_bar.a[3] = 34.0;
+    menu_bar.i[0] = 1.0; // a pill
+
+    let mut items = vec![panel, pill, bubble, menu_bar];
 
     if has_text {
         let mut text_item = GlassParams::from_config(glass_config, window, centre, size);
@@ -477,19 +510,21 @@ fn main() {
 
     // a text item: the clock, drawn from an SDF built from the font
     let font_bytes = std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
-        .or_else(|_| std::fs::read("../bilva-wallpaper/assets/DejaVuSansMono.ttf"));
-    match font_bytes {
-        Ok(bytes) => {
-            let (tw, th) = (512usize, 128usize);
-            let values = text_sdf(&bytes, "12:30", 96.0, tw, th);
+        .or_else(|_| std::fs::read("../bilva-wallpaper/assets/DejaVuSansMono.ttf"))
+        .ok();
+    let (tw, th) = (512usize, 128usize);
+    let mut clock_text = local_clock_text();
+    match &font_bytes {
+        Some(bytes) => {
+            let values = text_sdf(bytes, &clock_text, 96.0, tw, th);
             if values.len() == tw * th {
                 glass.set_sdf(&values, tw as u32, th as u32);
                 has_text = true;
                 items = make_items(&glass_config, window, centre, size, has_text);
-                println!("[shell] text SDF built ({tw}x{th})");
+                println!("[shell] text SDF built ({tw}x{th}) for {clock_text}");
             }
         }
-        Err(_) => println!("[shell] no font found — no text item"),
+        None => println!("[shell] no font found — no text item"),
     }
 
     // shader hot reload (TODO Phase 3, PROBLEMS.md §13): poll a WGSL file
@@ -622,6 +657,21 @@ fn main() {
         // No per-frame capture: the overlay is visible now, and an excluded
         // window blacks out its area in the capture. The backdrop stays the
         // one taken before the glass appeared.
+
+        // the clock: rebuild the text SDF when the minute changes
+        if std::time::Instant::now() >= next_poll {
+            if let Some(bytes) = &font_bytes {
+                let text = local_clock_text();
+                if text != clock_text {
+                    clock_text = text;
+                    let values = text_sdf(bytes, &clock_text, 96.0, tw, th);
+                    if values.len() == tw * th {
+                        glass.set_sdf(&values, tw as u32, th as u32);
+                        println!("[shell] clock {clock_text}");
+                    }
+                }
+            }
+        }
 
         // config live reload: an edited bilva.toml changes the glass
         if std::time::Instant::now() >= next_poll {
