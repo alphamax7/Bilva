@@ -138,6 +138,23 @@ with no fullscreen app open.
 The toolchain is Rust with `wgpu` only, on Windows 11 24H2+; the first Windows
 spike is Phase 1 of [`TODO.md`](TODO.md).
 
+## Known limits
+
+- The glass refracts a **captured** desktop, not the live one: the backdrop is
+  taken before the glass appears and refreshed (with `BILVA_REFRESH_MS`) only
+  outside the glass items — a window moving behind a glass item does not bend
+  until the item moves.
+- The shell features are glass surfaces with their maths wired (dock, search,
+  widgets, menu bar, notifications, overview, flyouts, tiling, file panel,
+  start menu); launching apps, typing in the search field and live window
+  thumbnails are not implemented.
+- One monitor only for the glass (the wallpaper covers the virtual screen);
+  the two layers pick different adapters (Intel UHD for the glass, RTX 3050
+  for the wallpaper).
+- wgpu versions differ: `bilva-glass` and `bilva-shell` on 31, `bilva-wallpaper`
+  on 0.19 (ascii_wave's).
+- Windows 11 24H2+ only (see `COMPATIBILITY.md`).
+
 ## Licence
 
 Apache-2.0 — see [`LICENSE`](LICENSE).
