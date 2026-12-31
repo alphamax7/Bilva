@@ -71,6 +71,42 @@ extern "system" {
     fn GetLocalTime(time: *mut SystemTime);
 }
 
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(hwnd: Hwnd, attr: u32, value: *const c_void, size: u32) -> i32;
+}
+
+const GWL_EXSTYLE: i32 = -20;
+const WS_EX_LAYERED: isize = 0x0008_0000;
+const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+const DWMWCP_ROUND: u32 = 2;
+
+/// Ask DWM to round the corners of the foreground window when
+/// `bilva::corners::should_round` says it is safe to (not elevated, not
+/// layered, no region, not ours). Runs on the 500 ms poll.
+fn round_foreground(own: &[Hwnd]) {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_null() || own.iter().any(|&h| h == fg) {
+            return;
+        }
+        let ex = GetWindowLongPtrW(fg, GWL_EXSTYLE);
+        let facts = bilva::corners::WindowFacts {
+            layered: ex & WS_EX_LAYERED != 0,
+            ..Default::default()
+        };
+        if bilva::corners::should_round(facts) {
+            let pref: u32 = DWMWCP_ROUND;
+            let _ = DwmSetWindowAttribute(
+                fg,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &pref as *const u32 as *const c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+}
+
 /// The clock text for the menu bar: the local time as `HH:MM`
 /// (`bilva::menubar::clock_text`).
 fn local_clock_text() -> String {
@@ -141,6 +177,8 @@ extern "system" {
     fn GetCursorPos(point: *mut Point) -> i32;
     fn SetCursorPos(x: i32, y: i32) -> i32;
     fn RegisterHotKey(hwnd: Hwnd, id: i32, modifiers: u32, vk: u32) -> i32;
+    fn GetForegroundWindow() -> Hwnd;
+    fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
     fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
     fn TranslateMessage(msg: *const Msg) -> i32;
     fn DispatchMessageW(msg: *const Msg) -> isize;
@@ -729,6 +767,11 @@ fn main() {
         // No per-frame capture: the overlay is visible now, and an excluded
         // window blacks out its area in the capture. The backdrop stays the
         // one taken before the glass appeared.
+
+        // rounded corners on the foreground window
+        if std::time::Instant::now() >= next_poll {
+            round_foreground(&[hwnd, element]);
+        }
 
         // the notification panel ages once a second
         if std::time::Instant::now() >= next_poll {
