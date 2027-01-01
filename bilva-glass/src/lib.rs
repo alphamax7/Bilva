@@ -1179,9 +1179,15 @@ mod layout_tests {
 
     #[test]
     fn the_flow_params_match_the_shader_uniform() {
-        // n (vec4) + 12 * vec4 + 12 * vec4 = 16 + 192 + 192 = 400 bytes, 16-byte aligned
+        // n (vec4) + 12 * vec4 + 12 * vec4 = 16 + 192 + 192 = 400 bytes.
+        // Rust aligns an [f32; 4] to 4, but every member is 16 bytes, so each
+        // still lands on a 16-byte offset from the buffer start — the
+        // alignment WGSL wants for a uniform vec4.
         assert_eq!(std::mem::size_of::<FlowParams>(), 400);
-        assert_eq!(std::mem::align_of::<FlowParams>(), 16);
+        assert_eq!(std::mem::align_of::<FlowParams>(), 4);
+        assert_eq!(std::mem::offset_of!(FlowParams, n), 0);
+        assert_eq!(std::mem::offset_of!(FlowParams, a), 16);
+        assert_eq!(std::mem::offset_of!(FlowParams, b), 16 + 12 * 16);
         assert_eq!(std::mem::size_of::<GlassParams>(), 11 * 16); // a..k
     }
 
