@@ -335,8 +335,11 @@ Open items it suggests:
   pass — BubuOS skips pixels covered by a window in front and mirror-samples
   outside the edge to fill the cut corner; Bilva only calls
   `DwmSetWindowAttribute` on the foreground window.
-- [ ] **The magnifier** (`Win+Shift+Z`): `PSLoupe` — a lens that is flat in the
-  middle and bends towards the rim, `SampleLevel` → `Load` at zoom > 3.
+- [x] **The magnifier** — shape 5 in `glass.wgsl` (a circle) sampling the
+  backdrop as a lens: flat in the middle (`p / zoom`), bent towards the rim
+  (`smoothstep(0.30, 0.96, rim)`), chromatic split at the rim; the shell draws
+  it at the pointer, toggled by **Ctrl+Alt+Z** (zoom 2.5). `SampleLevel` → `Load`
+  at zoom > 3 is not done.
 - [ ] **The pull gesture** (`PSPull`): `Melt` (cubic smooth-min) + `Thread`
   (capsule SDF) — the Notification Panel drawn out of the bubble.
 - [ ] **Shader items**: `uK.x = 10` plain-colour item — **done** as shape 4

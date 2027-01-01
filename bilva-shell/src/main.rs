@@ -74,9 +74,12 @@ const HOTKEY_SORT: i32 = 18;
 const VK_G: u32 = 0x47; // Ctrl+Alt+Tab is reserved by Windows (it failed to register)
 const VK_L: u32 = 0x4C;
 const HOTKEY_SETTINGS: i32 = 21;
-/// Ctrl+Alt+Tab: the app switcher; Ctrl+Alt+L: the lock screen.
+/// Ctrl+Alt+G: the app switcher; Ctrl+Alt+L: the lock screen; Ctrl+Alt+Z:
+/// the magnifier.
 const HOTKEY_SWITCH: i32 = 22;
 const HOTKEY_LOCK: i32 = 23;
+const HOTKEY_LOUPE: i32 = 24;
+const VK_Z: u32 = 0x5A;
 const VK_T: u32 = 0x54;
 const VK_Y: u32 = 0x59;
 const VK_K: u32 = 0x4B;
@@ -1474,6 +1477,12 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         println!("[shell] app switcher {}", if open { "open" } else { "closed" });
         return 0;
     }
+    if msg == WM_HOTKEY && wparam == HOTKEY_LOUPE as usize {
+        let open = !LOUPE_OPEN.load(Ordering::SeqCst);
+        LOUPE_OPEN.store(open, Ordering::SeqCst);
+        println!("[shell] magnifier {}", if open { "on" } else { "off" });
+        return 0;
+    }
     if msg == WM_HOTKEY && wparam == HOTKEY_LOCK as usize {
         let open = !LOCK_OPEN.load(Ordering::SeqCst);
         LOCK_OPEN.store(open, Ordering::SeqCst);
@@ -1865,6 +1874,8 @@ static SWITCH_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::n
 static SWITCH_LIST: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
 /// The lock screen (Ctrl+Alt+L): a full-screen card with the clock.
 static LOCK_OPEN: AtomicBool = AtomicBool::new(false);
+/// The magnifier (Ctrl+Alt+Z): a lens that follows the pointer (shape 5).
+static LOUPE_OPEN: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "system" fn switch_row_wndproc(
     hwnd: Hwnd,
@@ -2708,6 +2719,7 @@ fn main() {
         (HOTKEY_SETTINGS, VK_P, "Ctrl+Alt+P (PC Settings)"),
         (HOTKEY_SWITCH, VK_G, "Ctrl+Alt+G (app switcher)"),
         (HOTKEY_LOCK, VK_L, "Ctrl+Alt+L (lock screen)"),
+        (HOTKEY_LOUPE, VK_Z, "Ctrl+Alt+Z (magnifier)"),
     ] {
         let ok = unsafe { RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk) };
         println!(
@@ -4021,6 +4033,21 @@ fn main() {
                 }
             }
             SWITCH_OPEN.store(false, Ordering::SeqCst);
+        }
+
+        // the magnifier: a lens at the pointer (shape 5, zoom 2.5)
+        if LOUPE_OPEN.load(Ordering::SeqCst) {
+            let mut pt = Point { x: 0, y: 0 };
+            unsafe { GetCursorPos(&mut pt) };
+            let mut lens = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [pt.x as f32, pt.y as f32],
+                [240.0, 240.0],
+            );
+            lens.i[0] = 5.0; // the loupe shape
+            lens.i[3] = 2.5; // the zoom
+            frame_items.push(lens);
         }
 
         // the lock screen: a full-screen card with the clock

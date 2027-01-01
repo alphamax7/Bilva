@@ -173,6 +173,10 @@ fn flow_own(p: vec2<f32>, h: vec2<f32>, r: f32) -> bool {
 }
 
 fn shape_sd(p: vec2<f32>, half_size: vec2<f32>, corner_radius: f32) -> f32 {
+    // shape 5: the magnifier — a circle
+    if (u.i.x > 4.5) {
+        return length(p) - half_size.x;
+    }
     // the merge applies to rounded rects and pills (u.i.x < 1.5)
     if (u.i.x < 1.5 && flow.n.x > 0.5) {
         return flow_sd(p, half_size, corner_radius);
@@ -391,6 +395,28 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                 sample_src(uv_r, 0.0).r,
                 sample_src(uv_g, 0.0).g,
                 sample_src(uv_b, 0.0).b,
+            );
+        }
+
+        // the magnifier (shape 5): a real lens — calm in the middle, bent
+        // towards the rim, chromatic split at the rim (BubuOS's PSLoupe).
+        // u.i.w = the zoom (2.5 by default)
+        if (u.i.x > 4.5) {
+            let R = half_size.x;
+            let d = length(p);
+            let rim = sat(1.0 - max(R - d, 0.0) / 22.0);
+            let bend = smoothstep(0.30, 0.96, rim);
+            let zoom = max(u.i.w, 1.0);
+            let n = p / max(d, 0.001);
+            let flat_ = p / zoom;
+            let around = n * (R + (R - d) * 1.6);
+            let at = mix(flat_, around, bend);
+            let uv_at = (u.a.zw + at) * inv_size;
+            let split = n * bend * 2.2 * dpr * inv_size;
+            refracted = vec3<f32>(
+                sample_src(clamp(uv_at + split, lo, hi), 0.0).r,
+                sample_src(clamp(uv_at, lo, hi), 0.0).g,
+                sample_src(clamp(uv_at - split, lo, hi), 0.0).b,
             );
         }
 
