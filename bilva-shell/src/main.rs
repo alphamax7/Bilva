@@ -891,7 +891,7 @@ fn foreground_menus() -> Vec<String> {
 /// The text atlas: `TEXT_ROWS` rows of 512x128 SDF, one row per label.
 /// Row 0 is the menu-bar text, 1..=6 the start menu, 7..=14 the settings,
 /// 15..=16 the notifications, 17..=18 the dock menu.
-const TEXT_ROWS: usize = 28;
+const TEXT_ROWS: usize = 32;
 
 /// Build the atlas from `labels` and upload it; returns the row count used.
 fn build_atlas(
@@ -974,6 +974,19 @@ fn foreground_title() -> String {
 }
 
 /// (`bilva::menubar::clock_text`).
+/// The date for the widget: "Fri 1 Jan".
+fn local_date_text() -> String {
+    let mut st = SystemTime::default();
+    unsafe { GetLocalTime(&mut st) };
+    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let d = DAYS[(st.day_of_week as usize).min(6)];
+    let m = MONTHS[(st.month as usize).clamp(1, 12) - 1];
+    format!("{d} {} {m}", st.day)
+}
+
 fn local_clock_text() -> String {
     let mut st = SystemTime::default();
     unsafe { GetLocalTime(&mut st) };
@@ -3059,6 +3072,7 @@ fn main() {
     let mut lock_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut files_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut overview_anim = bilva::anim::Tween::new(tokens.normal_speed());
+    let mut dock_menu_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut last_frame = std::time::Instant::now();
 
     // frame-time profile (printed every 5 s)
@@ -3697,6 +3711,7 @@ fn main() {
                 if LOCK_OPEN.load(Ordering::SeqCst) {
                     want[27] = clock_text.clone();
                 }
+                want[28] = local_date_text();
                 if want != atlas_labels {
                     atlas_labels = want;
                     build_atlas(&mut glass, bytes, &atlas_labels, tw, th);
@@ -3845,6 +3860,23 @@ fn main() {
         }
 
         let mut frame_items = items.clone();
+        // the calendar widget: today's date on the widget card (atlas row 28)
+        {
+            let (wx, wy) = bilva::widgets::snap(
+                widget_pos[0],
+                widget_pos[1],
+                20,
+                [width as i32, height as i32],
+                [220, 140],
+            );
+            frame_items.push(atlas_text_item(
+                &glass_config,
+                [width as f32, height as f32],
+                [wx as f32 + 110.0, wy as f32 + 70.0 - 32.0],
+                [140.0, 35.0],
+                28,
+            ));
+        }
         // the search panel fades and slides in on one tween (bilva::anim)
         search_anim.set(if SEARCH_OPEN.load(Ordering::SeqCst) {
             1.0
@@ -4507,7 +4539,14 @@ fn main() {
             }
         }
         let menu_slot = DOCK_MENU.load(Ordering::SeqCst);
-        if menu_slot != usize::MAX && menu_slot < dock_laid.len() && menu_slot < dock.len() {
+        dock_menu_anim.set(if menu_slot != usize::MAX { 1.0 } else { 0.0 });
+        let dock_menu_a = dock_menu_anim.step(frame_dt);
+        if dock_menu_a > 0.01
+            && menu_slot != usize::MAX
+            && menu_slot < dock_laid.len()
+            && menu_slot < dock.len()
+        {
+            let dock_menu_start = frame_items.len();
             let (cx, scale) = dock_laid[menu_slot];
             let size = dock[menu_slot].width * scale;
             let card_w = 220i32;
@@ -4555,6 +4594,7 @@ fn main() {
                     }
                 }
             }
+            fade_slide(&mut frame_items, dock_menu_start, dock_menu_a, dock_menu_anim.eased(), 12.0);
         } else if let Ok(list) = DOCK_MENU_HWNDS.lock() {
             for h in list.iter() {
                 unsafe { ShowWindow(*h as Hwnd, SW_HIDE) };

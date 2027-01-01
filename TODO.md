@@ -32,7 +32,8 @@ placeholder value.
   **Tweens 2027-01-01:** `fade_slide` + a `Tween` per surface — search,
   start menu, settings, app switcher, volume flyout and lock screen now fade
   and slide in on the one clock (`tokens.motion.normal_ms`), plus the file
-  panel and the overview. **Left:** the dock menu and a hover/press animation.
+  panel, the overview and the dock menu. **Left:** a hover/press animation
+  beyond the pressed pill.
 - [ ] A PC Settings surface that edits `bilva.toml` from inside the app (no hand editing).
   **Started 2027-01-01:** Ctrl+Alt+P opens a card with the eight glass numbers
   as rows; clicking a row steps the value and writes `bilva.toml` through
