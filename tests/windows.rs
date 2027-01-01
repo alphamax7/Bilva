@@ -1270,6 +1270,226 @@ fn the_bubuos_exclusion_recipe_shows_the_desktop_behind_the_window() {
     }
 }
 
+// ---- The DirectComposition overlay, excluded (the shell's own case) --------
+
+const IID_IDCOMPOSITION_DEVICE: Guid = Guid {
+    data1: 0xc37e_a93a,
+    data2: 0xe7aa,
+    data3: 0x450d,
+    data4: [0xb1, 0x6f, 0x97, 0x46, 0xcb, 0x04, 0x07, 0xf3],
+};
+const IID_IDXGI_FACTORY2: Guid = Guid {
+    data1: 0x50c8_3a1c,
+    data2: 0xe072,
+    data3: 0x4c48,
+    data4: [0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0],
+};
+
+/// `DXGI_SWAP_CHAIN_DESC1` (dxgi1_2.h).
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct SwapChainDesc1 {
+    width: u32,
+    height: u32,
+    format: u32,
+    stereo: u32,
+    sample_count: u32,
+    sample_quality: u32,
+    buffer_usage: u32,
+    buffer_count: u32,
+    scaling: u32,
+    swap_effect: u32,
+    alpha_mode: u32,
+    flags: u32,
+}
+
+#[link(name = "dcomp")]
+extern "system" {
+    fn DCompositionCreateDevice(
+        dxgi_device: *mut c_void,
+        iid: *const Guid,
+        out: *mut *mut c_void,
+    ) -> i32;
+}
+
+/// Bilva's own overlay is a DirectComposition swap chain on a window with
+/// `WS_EX_NOREDIRECTIONBITMAP`, and that window was measured **black** in the
+/// capture when excluded (the reason the shell skips the glass rects instead).
+/// The plain layered window test passed (`nonblack 0.996`), so the question is
+/// whether the DComp-presented window is the difference.
+///
+/// This builds the shell's real shape: a `GlassOverlay`-styled window, a D3D11
+/// device, `DCompositionCreateDevice` → target → visual → a composition swap
+/// chain cleared to magenta, `SetContent`, `SetRoot`, `Commit`, `Present` — then
+/// excludes it and measures what the capture holds behind it.
+#[test]
+fn an_excluded_dcomp_window_shows_the_desktop_in_the_capture() {
+    let _guard = desktop_lock();
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(-4isize);
+        let _ = SetThreadDpiAwarenessContext(-4isize);
+        let gpu = create_device().expect("D3D11CreateDevice failed");
+        let duplication = open_duplication(&gpu).expect("DuplicateOutput1 failed");
+        let width = GetSystemMetrics(0);
+        let height = GetSystemMetrics(1);
+
+        let hwnd = create_test_window(
+            ex_style(WindowRole::GlassOverlay) | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            WS_POPUP | WS_VISIBLE,
+            width,
+            height,
+        );
+        assert!(!hwnd.is_null(), "CreateWindowExW failed: {}", GetLastError());
+        assert!(
+            SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) != 0,
+            "SetLayeredWindowAttributes failed: {}",
+            GetLastError()
+        );
+
+        let dxgi_device = qi(gpu.device, &IID_IDXGIDEVICE).expect("no IDXGIDevice");
+        let mut dcomp: *mut c_void = null_mut();
+        let hr = DCompositionCreateDevice(dxgi_device, &IID_IDCOMPOSITION_DEVICE, &mut dcomp);
+        assert_eq!(hr, 0, "DCompositionCreateDevice: {hr:#x}");
+        assert!(!dcomp.is_null());
+
+        // IDCompositionDevice::CreateTargetForHwnd — slot 6
+        let create_target: extern "system" fn(*mut c_void, Hwnd, i32, *mut *mut c_void) -> i32 =
+            std::mem::transmute(slot(dcomp, 6));
+        let mut target: *mut c_void = null_mut();
+        let hr = create_target(dcomp, hwnd, 1, &mut target);
+        assert_eq!(hr, 0, "CreateTargetForHwnd: {hr:#x}");
+
+        // IDCompositionDevice::CreateVisual — slot 7
+        let create_visual: extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+            std::mem::transmute(slot(dcomp, 7));
+        let mut visual: *mut c_void = null_mut();
+        let hr = create_visual(dcomp, &mut visual);
+        assert_eq!(hr, 0, "CreateVisual: {hr:#x}");
+
+        // IDXGIDevice::GetAdapter — slot 7 → IDXGIAdapter::GetParent — slot 6
+        let get_adapter: extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+            std::mem::transmute(slot(dxgi_device, 7));
+        let mut adapter: *mut c_void = null_mut();
+        let hr = get_adapter(dxgi_device, &mut adapter);
+        assert_eq!(hr, 0, "GetAdapter: {hr:#x}");
+        let get_parent: extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32 =
+            std::mem::transmute(slot(adapter, 6));
+        let mut factory: *mut c_void = null_mut();
+        let hr = get_parent(adapter, &IID_IDXGI_FACTORY2, &mut factory);
+        assert_eq!(hr, 0, "GetParent(IDXGIFactory2): {hr:#x}");
+
+        // IDXGIFactory2::CreateSwapChainForComposition — slot 24
+        let create_swapchain: extern "system" fn(
+            *mut c_void,
+            *mut c_void,
+            *const SwapChainDesc1,
+            *mut c_void,
+            *mut *mut c_void,
+        ) -> i32 = std::mem::transmute(slot(factory, 24));
+        let desc = SwapChainDesc1 {
+            width: width as u32,
+            height: height as u32,
+            format: 87,          // DXGI_FORMAT_B8G8R8A8_UNORM
+            stereo: 0,
+            sample_count: 1,
+            sample_quality: 0,
+            buffer_usage: 0x20,  // DXGI_USAGE_RENDER_TARGET_OUTPUT
+            buffer_count: 2,
+            scaling: 0,          // DXGI_SCALING_STRETCH
+            swap_effect: 4,      // DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL
+            alpha_mode: 1,       // DXGI_ALPHA_MODE_PREMULTIPLIED
+            flags: 0,
+        };
+        let mut swapchain: *mut c_void = null_mut();
+        let hr = create_swapchain(factory, gpu.device, &desc, null_mut(), &mut swapchain);
+        assert_eq!(hr, 0, "CreateSwapChainForComposition: {hr:#x}");
+        assert!(!swapchain.is_null());
+
+        // IDXGISwapChain::GetBuffer — slot 9; ID3D11Device::CreateRenderTargetView — slot 9
+        let get_buffer: extern "system" fn(*mut c_void, u32, *const Guid, *mut *mut c_void) -> i32 =
+            std::mem::transmute(slot(swapchain, 9));
+        let mut backbuffer: *mut c_void = null_mut();
+        let hr = get_buffer(swapchain, 0, &IID_ID3D11_TEXTURE2D, &mut backbuffer);
+        assert_eq!(hr, 0, "GetBuffer: {hr:#x}");
+        let create_rtv: extern "system" fn(
+            *mut c_void,
+            *mut c_void,
+            *const c_void,
+            *mut *mut c_void,
+        ) -> i32 = std::mem::transmute(slot(gpu.device, 9));
+        let mut rtv: *mut c_void = null_mut();
+        let hr = create_rtv(gpu.device, backbuffer, null(), &mut rtv);
+        assert_eq!(hr, 0, "CreateRenderTargetView: {hr:#x}");
+        // ID3D11DeviceContext::ClearRenderTargetView — slot 50
+        let clear: extern "system" fn(*mut c_void, *mut c_void, *const [f32; 4]) =
+            std::mem::transmute(slot(gpu.context, 50));
+        let magenta = [1.0f32, 0.0, 1.0, 1.0];
+        clear(gpu.context, rtv, &magenta);
+        // IDXGISwapChain::Present — slot 8
+        let present: extern "system" fn(*mut c_void, u32, u32) -> i32 =
+            std::mem::transmute(slot(swapchain, 8));
+
+        // IDCompositionVisual::SetContent — slot 15; IDCompositionTarget::SetRoot — slot 3;
+        // IDCompositionDevice::Commit — slot 3
+        let set_content: extern "system" fn(*mut c_void, *mut c_void) -> i32 =
+            std::mem::transmute(slot(visual, 15));
+        let set_root: extern "system" fn(*mut c_void, *mut c_void) -> i32 =
+            std::mem::transmute(slot(target, 3));
+        let commit: extern "system" fn(*mut c_void) -> i32 =
+            std::mem::transmute(slot(dcomp, 3));
+        assert_eq!(set_content(visual, swapchain), 0, "SetContent failed");
+        assert_eq!(set_root(target, visual), 0, "SetRoot failed");
+        assert_eq!(commit(dcomp), 0, "Commit failed");
+        let hr = present(swapchain, 1, 0);
+        assert_eq!(hr, 0, "Present: {hr:#x}");
+        std::thread::sleep(Duration::from_millis(300));
+
+        SetWindowPos(hwnd, HWND_TOPMOST, 1, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        let before = capture_fraction_retry(&gpu, duplication)
+            .expect("no frame arrived before the exclusion");
+        println!(
+            "dcomp overlay: magenta {:.3}, nonblack {:.3} before the exclusion",
+            before.magenta, before.nonblack
+        );
+        assert!(
+            before.magenta > 0.5,
+            "the DComp window is not in the capture: {:.3} magenta",
+            before.magenta
+        );
+
+        assert!(
+            SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) != 0,
+            "SetWindowDisplayAffinity failed: {}",
+            GetLastError()
+        );
+        present(swapchain, 1, 0);
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        std::thread::sleep(Duration::from_millis(300));
+        let after = capture_fraction_retry(&gpu, duplication)
+            .expect("no frame arrived after the exclusion");
+        println!(
+            "dcomp overlay: magenta {:.3} -> {:.3}, nonblack {:.3} (1.0 = the desktop behind)",
+            before.magenta, after.magenta, after.nonblack
+        );
+
+        DestroyWindow(hwnd);
+        release(duplication);
+        release(gpu.context);
+        release(gpu.device);
+
+        assert!(
+            after.magenta < 0.05,
+            "the excluded DComp window is still in the capture: {:.3}",
+            after.magenta
+        );
+        assert!(
+            after.nonblack > 0.5,
+            "the frame is black behind the excluded DComp window ({:.3}) — the capture does not show the desktop",
+            after.nonblack
+        );
+    }
+}
+
 // ---- Click-through input (PROBLEMS.md §3) ---------------------------------
 
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -280,7 +280,12 @@ Open items it suggests:
   **Still open:** the shell's own overlay is a DComp swap chain on a
   `NOREDIRECTIONBITMAP` window and was measured black when excluded — so the
   remaining question is whether a DComp-presented window can be excluded and
-  still leave the desktop in the capture (a swap-chain test).
+  still leave the desktop in the capture. **Test written 2027-01-01:**
+  `tests/windows.rs::an_excluded_dcomp_window_shows_the_desktop_in_the_capture`
+  builds the shell's real shape (GlassOverlay window, D3D11 device,
+  `DCompositionCreateDevice` → target → visual → composition swap chain cleared
+  to magenta → `SetContent` → `SetRoot` → `Commit` → `Present`), excludes it and
+  measures magenta/nonblack; needs a run on the desktop.
 - [x] **Re-assert topmost on the overlay** on a timer, and log when it was lost
   (BubuOS does it at four call sites: "topmost state was lost" / "on top
   again").
