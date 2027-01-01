@@ -8,7 +8,7 @@ Set-Location $root
 
 function Invoke-CrateCheck {
     param([string]$Name, [string]$Dir)
-    Write-Host "== $Name: fmt, clippy, tests"
+    Write-Host "== ${Name}: fmt, clippy, tests"
     Push-Location (Join-Path $root $Dir)
     cargo fmt --all -- --check
     $code = $LASTEXITCODE
@@ -16,7 +16,7 @@ function Invoke-CrateCheck {
     if ($code -eq 0) { cargo test; $code = $LASTEXITCODE }
     Pop-Location
     if ($code -ne 0) {
-        Write-Host "FAILED: $Name (cargo exited $code) — see the output above"
+        Write-Host "FAILED: $Name (cargo exited $code) - see the output above"
         exit 1
     }
 }
