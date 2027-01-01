@@ -1573,12 +1573,18 @@ fn everything_search(query: &str, limit: usize) -> Option<Vec<String>> {
         let reset: Option<unsafe extern "system" fn()> = if reset.is_null() {
             None
         } else {
-            Some(std::mem::transmute::<*mut c_void, unsafe extern "system" fn()>(reset))
+            Some(std::mem::transmute::<
+                *mut c_void,
+                unsafe extern "system" fn(),
+            >(reset))
         };
         let cleanup: Option<unsafe extern "system" fn()> = if cleanup.is_null() {
             None
         } else {
-            Some(std::mem::transmute::<*mut c_void, unsafe extern "system" fn()>(cleanup))
+            Some(std::mem::transmute::<
+                *mut c_void,
+                unsafe extern "system" fn(),
+            >(cleanup))
         };
 
         let q = wide(&bilva::everything::escape_query(query));
@@ -5114,7 +5120,10 @@ fn main() {
         for i in 0..dock_laid.len().min(12) {
             let (cx, _) = dock_laid[i];
             // k = 10 css px
-            let mut f = FlowParams { n: [0.0, 10.0, i as f32, 0.0], ..Default::default() };
+            let mut f = FlowParams {
+                n: [0.0, 10.0, i as f32, 0.0],
+                ..Default::default()
+            };
             let mut count = 0usize;
             for j in 0..dock_laid.len() {
                 if j == i || count >= 12 {
