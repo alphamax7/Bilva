@@ -974,6 +974,110 @@ fn foreground_title() -> String {
 }
 
 /// (`bilva::menubar::clock_text`).
+/// The weather widget's line, refreshed every 10 minutes with a plain HTTP
+/// GET to wttr.in (`?format=j1`) over WinHTTP; empty until the first reply.
+static WEATHER_TEXT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static WEATHER_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// One blocking GET to wttr.in, parsed by `bilva::weather`.
+fn fetch_weather() -> Option<String> {
+    #[link(name = "winhttp")]
+    extern "system" {
+        fn WinHttpOpen(
+            agent: *const u16,
+            access_type: u32,
+            proxy: *const u16,
+            bypass: *const u16,
+            flags: u32,
+        ) -> *mut c_void;
+        fn WinHttpConnect(
+            session: *mut c_void,
+            server: *const u16,
+            port: u16,
+            reserved: u32,
+        ) -> *mut c_void;
+        fn WinHttpOpenRequest(
+            connect: *mut c_void,
+            verb: *const u16,
+            object: *const u16,
+            version: *const u16,
+            referrer: *const u16,
+            accept: *const *const u16,
+            flags: u32,
+        ) -> *mut c_void;
+        fn WinHttpSendRequest(
+            request: *mut c_void,
+            headers: *const u16,
+            headers_len: u32,
+            optional: *mut c_void,
+            optional_len: u32,
+            total_len: u32,
+            context: usize,
+        ) -> i32;
+        fn WinHttpReceiveResponse(request: *mut c_void, reserved: *mut c_void) -> i32;
+        fn WinHttpReadData(
+            request: *mut c_void,
+            buffer: *mut c_void,
+            to_read: u32,
+            read: *mut u32,
+        ) -> i32;
+        fn WinHttpCloseHandle(handle: *mut c_void) -> i32;
+    }
+    unsafe {
+        let session = WinHttpOpen(wide("Bilva/0.1").as_ptr(), 0, null(), null(), 0);
+        if session.is_null() {
+            return None;
+        }
+        let connect = WinHttpConnect(session, wide("wttr.in").as_ptr(), 80, 0);
+        if connect.is_null() {
+            WinHttpCloseHandle(session);
+            return None;
+        }
+        let request = WinHttpOpenRequest(
+            connect,
+            wide("GET").as_ptr(),
+            wide("/?format=j1").as_ptr(),
+            null(),
+            null(),
+            null(),
+            0,
+        );
+        let mut out = None;
+        if !request.is_null()
+            && WinHttpSendRequest(request, null(), 0, null_mut(), 0, 0, 0) != 0
+            && WinHttpReceiveResponse(request, null_mut()) != 0
+        {
+            let mut body: Vec<u8> = Vec::new();
+            loop {
+                let mut buf = [0u8; 4096];
+                let mut got: u32 = 0;
+                if WinHttpReadData(
+                    request,
+                    buf.as_mut_ptr() as *mut c_void,
+                    buf.len() as u32,
+                    &mut got,
+                ) == 0
+                    || got == 0
+                {
+                    break;
+                }
+                body.extend_from_slice(&buf[..got as usize]);
+                if body.len() > 200_000 {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&body);
+            out = bilva::weather::parse_wttr(&text).map(|w| w.line());
+        }
+        if !request.is_null() {
+            WinHttpCloseHandle(request);
+        }
+        WinHttpCloseHandle(connect);
+        WinHttpCloseHandle(session);
+        out
+    }
+}
+
 /// The date for the widget: "Fri 1 Jan".
 fn local_date_text() -> String {
     let mut st = SystemTime::default();
@@ -3901,6 +4005,25 @@ fn main() {
             }
         }
 
+        // the weather: a 10-minute refresh, blocking on the poll only
+        if poll_due {
+            let due = WEATHER_UNTIL
+                .lock()
+                .map(|u| u.is_none_or(|t| std::time::Instant::now() >= t))
+                .unwrap_or(true);
+            if due {
+                if let Ok(mut u) = WEATHER_UNTIL.lock() {
+                    *u = Some(std::time::Instant::now() + Duration::from_secs(600));
+                }
+                if let Some(line) = fetch_weather() {
+                    println!("[shell] weather: {line}");
+                    if let Ok(mut w) = WEATHER_TEXT.lock() {
+                        *w = line;
+                    }
+                }
+            }
+        }
+
         // the Wi-Fi status: a cached 5 s refresh (WlanQueryInterface is slow)
         if poll_due {
             let due = WIFI_UNTIL
@@ -3986,6 +4109,7 @@ fn main() {
                     want[27] = clock_text.clone();
                 }
                 want[28] = local_date_text();
+                want[29] = WEATHER_TEXT.lock().map(|w| w.clone()).unwrap_or_default();
                 if want != atlas_labels {
                     atlas_labels = want;
                     build_atlas(&mut glass, bytes, &atlas_labels, tw, th);
@@ -4150,6 +4274,15 @@ fn main() {
                 [140.0, 35.0],
                 28,
             ));
+            if !WEATHER_TEXT.lock().map(|w| w.is_empty()).unwrap_or(true) {
+                frame_items.push(atlas_text_item(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [wx as f32 + 110.0, wy as f32 + 70.0 + 8.0],
+                    [140.0, 35.0],
+                    29,
+                ));
+            }
         }
         // the search panel fades and slides in on one tween (bilva::anim)
         search_anim.set(if SEARCH_OPEN.load(Ordering::SeqCst) {
