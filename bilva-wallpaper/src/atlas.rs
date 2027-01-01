@@ -115,19 +115,25 @@ fn render_tile(font: &FontRef<'_>, ch: char) -> [u8; GLYPH_W * GLYPH_H] {
     }
 
     let crop = crop(&plate, PLATE_W, x0, y0, box_w, box_h);
-    let scaled = resize_bilinear(&crop, box_w as usize, box_h as usize, w as usize, h as usize);
+    let scaled = resize_bilinear(
+        &crop,
+        box_w as usize,
+        box_h as usize,
+        w as usize,
+        h as usize,
+    );
 
     // Paste into a 96x144 cell and box-filter down to 8x12.
     let mut blank = vec![0u8; 96 * 144];
     let left = (96 - w) / 2;
     for y in 0..h {
         let dy = top + y;
-        if dy < 0 || dy >= 144 {
+        if !(0..144).contains(&dy) {
             continue;
         }
         for x in 0..w {
             let dx = left + x;
-            if dx < 0 || dx >= 96 {
+            if !(0..96).contains(&dx) {
                 continue;
             }
             blank[(dy * 96 + dx) as usize] = scaled[(y * w + x) as usize];

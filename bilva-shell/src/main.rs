@@ -12,9 +12,9 @@
 //! `bilva-glass`. Clicks pass through it; Ctrl+C stops it.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::num::NonZeroIsize;
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::Duration;
 
 use ab_glyph::{point, Font, FontRef, ScaleFont};
@@ -114,7 +114,9 @@ unsafe extern "system" fn osd_hook(
     let mut cls = [0u16; 64];
     let c = GetClassNameW(hwnd, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
     let class = String::from_utf16_lossy(&cls[..c.min(cls.len())]);
-    let is_osd = class.contains("CoreWindow") || class == "NativeHWNDHost" || class == "XamlExplorerHostIslandWindow";
+    let is_osd = class.contains("CoreWindow")
+        || class == "NativeHWNDHost"
+        || class == "XamlExplorerHostIslandWindow";
     if !is_osd {
         return;
     }
@@ -328,25 +330,16 @@ extern "system" {
 extern "system" {
     fn DwmSetWindowAttribute(hwnd: Hwnd, attr: u32, value: *const c_void, size: u32) -> i32;
     fn DwmGetWindowAttribute(hwnd: Hwnd, attr: u32, value: *mut c_void, size: u32) -> i32;
-    fn GetWindowRgn(hwnd: Hwnd, rgn: *mut c_void) -> i32;
     fn GetWindowRgnBox(hwnd: Hwnd, rect: *mut Rect) -> i32;
     fn GetMenu(hwnd: Hwnd) -> *mut c_void;
     fn GetMenuItemCount(menu: *mut c_void) -> i32;
-    fn GetMenuStringW(
-        menu: *mut c_void,
-        item: u32,
-        buf: *mut u16,
-        max: i32,
-        flags: u32,
-    ) -> i32;
+    fn GetMenuStringW(menu: *mut c_void, item: u32, buf: *mut u16, max: i32, flags: u32) -> i32;
     fn SetCapture(hwnd: Hwnd) -> Hwnd;
     fn SetWinEventHook(
         event_min: u32,
         event_max: u32,
         module: *mut c_void,
-        proc_: Option<
-            unsafe extern "system" fn(isize, u32, Hwnd, i32, i32, u32, u32),
-        >,
+        proc_: Option<unsafe extern "system" fn(isize, u32, Hwnd, i32, i32, u32, u32)>,
         id_process: u32,
         id_thread: u32,
         flags: u32,
@@ -377,7 +370,7 @@ const DWMWCP_ROUND: u32 = 2;
 fn round_foreground(own: &[Hwnd]) {
     unsafe {
         let fg = GetForegroundWindow();
-        if fg.is_null() || own.iter().any(|&h| h == fg) {
+        if fg.is_null() || own.contains(&fg) {
             return;
         }
         let ex = GetWindowLongPtrW(fg, GWL_EXSTYLE);
@@ -409,7 +402,9 @@ fn round_foreground(own: &[Hwnd]) {
             if hr != 0 {
                 let last = ROUND_REFUSED.swap(fg as isize, Ordering::SeqCst);
                 if last != fg as isize {
-                    println!("[shell] rounded corners refused for {fg:p} (elevated window?) — skipped");
+                    println!(
+                        "[shell] rounded corners refused for {fg:p} (elevated window?) — skipped"
+                    );
                 }
             }
         }
@@ -435,7 +430,13 @@ fn foreground_menus() -> Vec<String> {
         let mut out = Vec::new();
         for i in 0..n {
             let mut buf = [0u16; 64];
-            let len = GetMenuStringW(menu, i as u32, buf.as_mut_ptr(), buf.len() as i32, MF_BYPOSITION);
+            let len = GetMenuStringW(
+                menu,
+                i as u32,
+                buf.as_mut_ptr(),
+                buf.len() as i32,
+                MF_BYPOSITION,
+            );
             if len > 0 {
                 let t = String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())]);
                 let t = t.replace('&', "");
@@ -540,20 +541,11 @@ extern "system" {
     ) -> Hwnd;
     fn DefWindowProcW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize;
     fn ShowWindow(hwnd: Hwnd, cmd: i32) -> i32;
-    fn SetWindowPos(
-        hwnd: Hwnd,
-        after: Hwnd,
-        x: i32,
-        y: i32,
-        cx: i32,
-        cy: i32,
-        flags: u32,
-    ) -> i32;
+    fn SetWindowPos(hwnd: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
     fn DestroyWindow(hwnd: Hwnd) -> i32;
     fn GetSystemMetrics(index: i32) -> i32;
     fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
     fn SetThreadDpiAwarenessContext(ctx: isize) -> isize;
-    fn SetWindowDisplayAffinity(hwnd: Hwnd, affinity: u32) -> i32;
     fn GetCursorPos(point: *mut Point) -> i32;
     fn SetCursorPos(x: i32, y: i32) -> i32;
     fn RegisterHotKey(hwnd: Hwnd, id: i32, modifiers: u32, vk: u32) -> i32;
@@ -933,7 +925,7 @@ fn write_ppm(path: &str, rgba: &[u8], width: u32, height: u32) -> std::io::Resul
     use std::io::Write;
     let mut out = Vec::with_capacity(rgba.len() / 4 * 3 + 32);
     out.extend_from_slice(format!("P6\n{width} {height}\n255\n").as_bytes());
-    for p in rgba.chunks_exact(4) {
+    for p in rgba.as_chunks::<4>().0 {
         out.push(p[0]);
         out.push(p[1]);
         out.push(p[2]);
@@ -948,7 +940,7 @@ fn mean_of(rgba: &[u8]) -> f32 {
     }
     let mut sum = 0u64;
     let mut n = 0u64;
-    for p in rgba.chunks_exact(4).step_by(997) {
+    for p in rgba.as_chunks::<4>().0.iter().step_by(997) {
         sum += p[0] as u64 + p[1] as u64 + p[2] as u64;
         n += 3;
     }
@@ -1048,19 +1040,28 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
     if msg == WM_HOTKEY && wparam == HOTKEY_FLYOUT as usize {
         let open = !FLYOUT_OPEN.load(Ordering::SeqCst);
         FLYOUT_OPEN.store(open, Ordering::SeqCst);
-        println!("[shell] volume flyout {}", if open { "open" } else { "closed" });
+        println!(
+            "[shell] volume flyout {}",
+            if open { "open" } else { "closed" }
+        );
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_START as usize {
         let open = !START_OPEN.load(Ordering::SeqCst);
         START_OPEN.store(open, Ordering::SeqCst);
-        println!("[shell] start menu {}", if open { "open" } else { "closed" });
+        println!(
+            "[shell] start menu {}",
+            if open { "open" } else { "closed" }
+        );
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_FILES as usize {
         let open = !FILES_OPEN.load(Ordering::SeqCst);
         FILES_OPEN.store(open, Ordering::SeqCst);
-        println!("[shell] file panel {}", if open { "open" } else { "closed" });
+        println!(
+            "[shell] file panel {}",
+            if open { "open" } else { "closed" }
+        );
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_OVERVIEW as usize {
@@ -1096,7 +1097,12 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                 FILE_TAB.store(next, Ordering::SeqCst);
                 if let Ok(mut d) = FILE_DIR.lock() {
                     *d = tabs[next].clone();
-                    println!("[shell] file panel tab {}/{}: {}", next + 1, tabs.len(), d.display());
+                    println!(
+                        "[shell] file panel tab {}/{}: {}",
+                        next + 1,
+                        tabs.len(),
+                        d.display()
+                    );
                 }
             }
         }
@@ -1150,7 +1156,10 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
                 ShowWindow(input, SW_HIDE);
             }
         }
-        println!("[shell] quick search {}", if open { "open" } else { "closed" });
+        println!(
+            "[shell] quick search {}",
+            if open { "open" } else { "closed" }
+        );
         return 0;
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -1163,8 +1172,7 @@ static NOTIFY_CLICKED: AtomicBool = AtomicBool::new(false);
 /// (`Local\BilvaWallpaper`: 16-byte header + RGBA pixels).
 const WALLPAPER_MAP: &str = "Local\\BilvaWallpaper";
 static WALLPAPER_VIEW: AtomicIsize = AtomicIsize::new(0);
-static WALLPAPER_COUNTER: std::sync::atomic::AtomicU32 =
-    std::sync::atomic::AtomicU32::new(0);
+static WALLPAPER_COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// Open the shared wallpaper frame; returns the view or null when the host is
 /// not running.
@@ -1409,8 +1417,7 @@ static DOCK_ORDER: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new
 
 /// The dock element windows, in dock order, and the index clicked.
 static DOCK_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
-static DOCK_CLICK: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
+static DOCK_CLICK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
 
 unsafe extern "system" fn dock_wndproc(
     hwnd: Hwnd,
@@ -1519,7 +1526,10 @@ unsafe extern "system" fn element_wndproc(
                 ShowWindow(input, SW_HIDE);
             }
         }
-        println!("[shell] pill clicked — quick search {}", if open { "open" } else { "closed" });
+        println!(
+            "[shell] pill clicked — quick search {}",
+            if open { "open" } else { "closed" }
+        );
         return 0;
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -1529,15 +1539,7 @@ unsafe extern "system" fn element_wndproc(
 /// The glass itself is drawn by the click-through overlay; this window only
 /// takes the input.
 fn create_element(x: i32, y: i32, w: i32, h: i32) -> Hwnd {
-    create_element_with(
-        "BilvaElement",
-        "Bilva Element",
-        element_wndproc,
-        x,
-        y,
-        w,
-        h,
-    )
+    create_element_with("BilvaElement", "Bilva Element", element_wndproc, x, y, w, h)
 }
 
 fn create_element_with(
@@ -1743,8 +1745,8 @@ fn main() {
         bilva::quality::frame_cap(quality)
     );
 
-    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
-        .expect("request_device");
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&Default::default())).expect("request_device");
 
     let caps = surface.get_capabilities(&adapter);
     let mut config = surface
@@ -1767,8 +1769,9 @@ fn main() {
         config.width, config.height, config.format, config.alpha_mode
     );
 
-    let mut glass = GlassRenderer::from_device(device.clone(), queue.clone(), width, height, config.format)
-        .expect("glass renderer");
+    let mut glass =
+        GlassRenderer::from_device(device.clone(), queue.clone(), width, height, config.format)
+            .expect("glass renderer");
 
     // one config file for the glass numbers (TODO Phase 3): bilva.toml next
     // to where the shell is started, or defaults
@@ -1782,7 +1785,11 @@ fn main() {
             .and_then(|text| bilva::config::parse(&text).map_err(|e| e.to_string()))
         {
             Ok(config) => {
-                println!("[shell] config: {} ({} widgets)", config_path.display(), config.widgets.len());
+                println!(
+                    "[shell] config: {} ({} widgets)",
+                    config_path.display(),
+                    config.widgets.len()
+                );
                 config.glass
             }
             Err(e) => {
@@ -1805,12 +1812,16 @@ fn main() {
             y: 40,
         });
     }
-    let mut widget_pos = [widgets_now[0].x, widgets_now[0].y];
+    let widget_pos = [widgets_now[0].x, widgets_now[0].y];
     println!(
         "[shell] widget at ({},{}) from {}",
         widget_pos[0],
         widget_pos[1],
-        if widget_path.exists() { "widgets.toml" } else { "defaults" }
+        if widget_path.exists() {
+            "widgets.toml"
+        } else {
+            "defaults"
+        }
     );
 
     let mut items = make_items(&glass_config, window, centre, size, false, widget_pos);
@@ -1892,7 +1903,10 @@ fn main() {
             }
             v.push(h);
         }
-        println!("[shell] dock: {} element windows", v.iter().filter(|h| !h.is_null()).count());
+        println!(
+            "[shell] dock: {} element windows",
+            v.iter().filter(|h| !h.is_null()).count()
+        );
         v
     };
 
@@ -1985,22 +1999,21 @@ fn main() {
         }
     };
     let mut backdrop: Vec<u8> = Vec::new();
-    match &mut capture {
-        Some(c) => {
-            println!("[shell] Desktop Duplication open");
-            match capture_backdrop(c, &mut backdrop) {
-                Some((w, h, mean)) => {
-                    if (w, h) == (width, height) {
-                        glass.set_backdrop(&backdrop);
-                        println!("[shell] backdrop captured ({w}x{h}), mean {mean:.1} of 255");
-                    } else {
-                        println!("[shell] capture is {w}x{h}, the layer is {width}x{height} — skipped");
-                    }
+    if let Some(c) = &mut capture {
+        println!("[shell] Desktop Duplication open");
+        match capture_backdrop(c, &mut backdrop) {
+            Some((w, h, mean)) => {
+                if (w, h) == (width, height) {
+                    glass.set_backdrop(&backdrop);
+                    println!("[shell] backdrop captured ({w}x{h}), mean {mean:.1} of 255");
+                } else {
+                    println!(
+                        "[shell] capture is {w}x{h}, the layer is {width}x{height} — skipped"
+                    );
                 }
-                None => println!("[shell] the capture stayed black — drawing without a backdrop"),
             }
+            None => println!("[shell] the capture stayed black — drawing without a backdrop"),
         }
-        None => {}
     }
 
     // The capture must be taken while the overlay is hidden: an excluded
@@ -2008,7 +2021,15 @@ fn main() {
     // capture, so a visible full-screen overlay gives a black backdrop.
     unsafe {
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
     }
 
     // the screenshot hotkey: Ctrl+Alt+S is often taken by another program,
@@ -2019,28 +2040,62 @@ fn main() {
         (HOTKEY_SORT, VK_K, "Ctrl+Alt+K (file sort column)"),
     ] {
         let ok = unsafe { RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk) };
-        println!("[shell] hotkey {name}: {}", if ok != 0 { "registered" } else { "not available" });
+        println!(
+            "[shell] hotkey {name}: {}",
+            if ok != 0 {
+                "registered"
+            } else {
+                "not available"
+            }
+        );
     }
     let shot_area = unsafe {
-        RegisterHotKey(hwnd, HOTKEY_SHOT_AREA, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_A)
+        RegisterHotKey(
+            hwnd,
+            HOTKEY_SHOT_AREA,
+            MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+            VK_A,
+        )
     };
     println!(
         "[shell] area screenshot hotkey Ctrl+Alt+A: {}",
-        if shot_area != 0 { "registered" } else { "not available" }
+        if shot_area != 0 {
+            "registered"
+        } else {
+            "not available"
+        }
     );
     let dir_up = unsafe {
-        RegisterHotKey(hwnd, HOTKEY_DIR_UP, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_B)
+        RegisterHotKey(
+            hwnd,
+            HOTKEY_DIR_UP,
+            MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+            VK_B,
+        )
     };
     println!(
         "[shell] file panel up hotkey Ctrl+Alt+B: {}",
-        if dir_up != 0 { "registered" } else { "not available" }
+        if dir_up != 0 {
+            "registered"
+        } else {
+            "not available"
+        }
     );
     let win_shot = unsafe {
-        RegisterHotKey(hwnd, HOTKEY_SHOT_WINDOW, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_W)
+        RegisterHotKey(
+            hwnd,
+            HOTKEY_SHOT_WINDOW,
+            MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+            VK_W,
+        )
     };
     println!(
         "[shell] window screenshot hotkey Ctrl+Alt+W: {}",
-        if win_shot != 0 { "registered" } else { "not available" }
+        if win_shot != 0 {
+            "registered"
+        } else {
+            "not available"
+        }
     );
     let shot_candidates = [
         (MOD_CONTROL | MOD_ALT, VK_S, "Ctrl+Alt+S"),
@@ -2077,13 +2132,35 @@ fn main() {
     }
     println!("[shell] tiling hotkeys: {tiled} of 4 registered");
     let more_keys = [
-        (HOTKEY_FLYOUT, MOD_CONTROL | MOD_ALT, VK_V, "Ctrl+Alt+V (volume flyout)"),
-        (HOTKEY_START, MOD_CONTROL | MOD_ALT, VK_M, "Ctrl+Alt+M (start menu)"),
-        (HOTKEY_FILES, MOD_CONTROL | MOD_ALT, VK_F, "Ctrl+Alt+F (file panel)"),
+        (
+            HOTKEY_FLYOUT,
+            MOD_CONTROL | MOD_ALT,
+            VK_V,
+            "Ctrl+Alt+V (volume flyout)",
+        ),
+        (
+            HOTKEY_START,
+            MOD_CONTROL | MOD_ALT,
+            VK_M,
+            "Ctrl+Alt+M (start menu)",
+        ),
+        (
+            HOTKEY_FILES,
+            MOD_CONTROL | MOD_ALT,
+            VK_F,
+            "Ctrl+Alt+F (file panel)",
+        ),
     ];
     for (id, mods, vk, name) in more_keys {
         let ok = unsafe { RegisterHotKey(hwnd, id, mods | MOD_NOREPEAT, vk) };
-        println!("[shell] hotkey {name}: {}", if ok != 0 { "registered" } else { "not available" });
+        println!(
+            "[shell] hotkey {name}: {}",
+            if ok != 0 {
+                "registered"
+            } else {
+                "not available"
+            }
+        );
     }
     // the escape hatch: the wallpaper host owns Ctrl+Alt+Shift+Q when it runs,
     // so the shell falls back to Ctrl+Alt+Shift+X
@@ -2107,16 +2184,29 @@ fn main() {
         None => println!("[shell] hotkey escape hatch: none available"),
     }
     let overview_key = unsafe {
-        RegisterHotKey(hwnd, HOTKEY_OVERVIEW, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_O)
+        RegisterHotKey(
+            hwnd,
+            HOTKEY_OVERVIEW,
+            MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+            VK_O,
+        )
     };
     println!(
         "[shell] overview hotkey Ctrl+Alt+O: {}",
-        if overview_key != 0 { "registered" } else { "not available" }
+        if overview_key != 0 {
+            "registered"
+        } else {
+            "not available"
+        }
     );
     let hotkey = unsafe { RegisterHotKey(hwnd, HOTKEY_SEARCH, MOD_ALT | MOD_NOREPEAT, VK_SPACE) };
     println!(
         "[shell] quick search hotkey Alt+Space: {}",
-        if hotkey != 0 { "registered" } else { "not available" }
+        if hotkey != 0 {
+            "registered"
+        } else {
+            "not available"
+        }
     );
 
     // the input layer: one GlassElement window over the pill takes clicks;
@@ -2257,7 +2347,11 @@ fn main() {
     OSD_HOOK.store(osd, Ordering::SeqCst);
     println!(
         "[shell] OSD hook: {}",
-        if osd != 0 { "installed" } else { "not available" }
+        if osd != 0 {
+            "installed"
+        } else {
+            "not available"
+        }
     );
 
     // the window events that keep the state fresh: focus, create, destroy,
@@ -2366,7 +2460,8 @@ fn main() {
         }
 
         let frame = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            wgpu::CurrentSurfaceTexture::Success(t)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
                 std::thread::sleep(Duration::from_millis(16));
                 continue;
@@ -2405,12 +2500,10 @@ fn main() {
         }
 
         // a click on the notification card dismisses the newest note
-        if NOTIFY_CLICKED.swap(false, Ordering::SeqCst) {
-            if !notifications.items.is_empty() {
-                notifications.dismiss(0);
-                println!("[shell] notification dismissed ({} left)", notifications.items.len());
-                sync_notify_element(notify_el, width as i32, notifications.items.len());
-            }
+        if NOTIFY_CLICKED.swap(false, Ordering::SeqCst) && !notifications.items.is_empty() {
+            notifications.dismiss(0);
+            println!("[shell] notification dismissed ({} left)", notifications.items.len());
+            sync_notify_element(notify_el, width as i32, notifications.items.len());
         }
 
         // screenshot: Ctrl+Alt+S wrote the last captured desktop to a PPM
@@ -2482,8 +2575,8 @@ fn main() {
                 let mut r = Rect::default();
                 if !fg.is_null() && GetWindowRect(fg, &mut r) != 0 {
                     // clamp to the screen first: the header must match the pixels
-                    let x0 = r.left.max(0) as i32;
-                    let y0 = r.top.max(0) as i32;
+                    let x0 = r.left.max(0);
+                    let y0 = r.top.max(0);
                     let x1 = r.right.min(width as i32).max(x0);
                     let y1 = r.bottom.min(height as i32).max(y0);
                     let rect = [x0, y0, x1 - x0, y1 - y0];
@@ -2500,7 +2593,9 @@ fn main() {
                                 Err(e) => println!("[shell] window screenshot failed: {e}"),
                             }
                         }
-                        None => println!("[shell] window screenshot: the window is off the backdrop"),
+                        None => {
+                            println!("[shell] window screenshot: the window is off the backdrop")
+                        }
                     }
                 }
             }
@@ -2623,7 +2718,7 @@ fn main() {
         // config live reload: an edited bilva.toml changes the glass
         if poll_due {
             if let Ok(mtime) = std::fs::metadata(config_path).and_then(|m| m.modified()) {
-                if config_mtime.map_or(true, |last| mtime > last) {
+                if config_mtime.is_none_or(|last| mtime > last) {
                     config_mtime = Some(mtime);
                     match std::fs::read_to_string(config_path)
                         .map_err(|e| e.to_string())
@@ -2631,7 +2726,14 @@ fn main() {
                     {
                         Ok(config) => {
                             glass_config = config.glass.clone();
-                            items = make_items(&glass_config, window, centre, size, has_text, widget_pos);
+                            items = make_items(
+                                &glass_config,
+                                window,
+                                centre,
+                                size,
+                                has_text,
+                                widget_pos,
+                            );
                             println!("[shell] config reloaded from {}", config_path.display());
                         }
                         Err(e) => println!("[shell] config error: {e} — keeping the last one"),
@@ -2643,7 +2745,7 @@ fn main() {
         // hot reload: a saved shader file replaces the pipeline if it compiles
         if poll_due {
             if let Ok(mtime) = std::fs::metadata(&shader_path).and_then(|m| m.modified()) {
-                if shader_mtime.map_or(true, |last| mtime > last) {
+                if shader_mtime.is_none_or(|last| mtime > last) {
                     shader_mtime = Some(mtime);
                     match glass.reload_file(&shader_path) {
                         Ok(version) => println!("[shell] shader reloaded, version {version}"),
@@ -2680,7 +2782,11 @@ fn main() {
                     unsafe {
                         ShowWindow(
                             *h,
-                            if start_open { SW_SHOWNOACTIVATE } else { SW_HIDE },
+                            if start_open {
+                                SW_SHOWNOACTIVATE
+                            } else {
+                                SW_HIDE
+                            },
                         )
                     };
                 }
@@ -2945,7 +3051,11 @@ fn main() {
                     dir_entries(&cur_dir),
                 ));
             }
-            let entries = &dir_cache.as_ref().map(|c| &c.3).cloned().unwrap_or_default();
+            let entries = &dir_cache
+                .as_ref()
+                .map(|c| &c.3)
+                .cloned()
+                .unwrap_or_default();
             let n = entries.len().min(10);
             let card_rect = [width as i32 - 444, 120, 420, 40 + 44 * n as i32];
             let card = GlassParams::from_config(
@@ -3105,7 +3215,7 @@ mod tests {
         let black = vec![0u8; 4 * 16];
         assert_eq!(mean_of(&black), 0.0);
         let mut white = vec![0u8; 4 * 16];
-        for p in white.chunks_exact_mut(4) {
+        for p in white.as_chunks_mut::<4>().0 {
             p[0] = 255;
             p[1] = 255;
             p[2] = 255;
@@ -3136,7 +3246,7 @@ mod tests {
     fn a_crop_is_clamped_to_the_frame() {
         let rgba = vec![9u8; 4 * 16];
         let crop = crop_rgba(&rgba, 4, 4, [-2, -2, 3, 3]).expect("clamped crop");
-        assert_eq!(crop.len(), 1 * 1 * 4);
+        assert_eq!(crop.len(), 4);
         assert!(crop_rgba(&rgba, 4, 4, [10, 10, 4, 4]).is_none());
         assert!(crop_rgba(&rgba, 4, 4, [1, 1, 0, 0]).is_none());
     }
@@ -3179,14 +3289,21 @@ mod tests {
     #[test]
     fn the_menu_bar_shows_menus_when_there_are_any_and_the_title_otherwise() {
         let menus = vec!["File".to_string(), "Edit".to_string()];
-        assert_eq!(menu_bar_text("Untitled", &menus, "12:30"), "File Edit  12:30");
+        assert_eq!(
+            menu_bar_text("Untitled", &menus, "12:30"),
+            "File Edit  12:30"
+        );
         assert_eq!(menu_bar_text("Untitled", &[], "12:30"), "Untitled  12:30");
     }
 
     #[test]
     fn the_font_shrinks_to_fit_a_long_menu_line() {
         let short = fit_px("12:30", 512, 96.0);
-        let long = fit_px("File Edit View Insert Format Tools Window Help  12:30", 512, 96.0);
+        let long = fit_px(
+            "File Edit View Insert Format Tools Window Help  12:30",
+            512,
+            96.0,
+        );
         assert!(short > long, "{short} vs {long}");
         assert!(long >= 18.0);
     }
@@ -3209,7 +3326,13 @@ mod tests {
         assert_eq!(values.len(), 512 * 128);
         let inside = values.iter().filter(|v| **v < 0.0).count();
         let outside = values.iter().filter(|v| **v > 0.0).count();
-        assert!(inside > 500, "the glyphs should have ink: {inside} negative texels");
-        assert!(outside > 1000, "and air around them: {outside} positive texels");
+        assert!(
+            inside > 500,
+            "the glyphs should have ink: {inside} negative texels"
+        );
+        assert!(
+            outside > 1000,
+            "and air around them: {outside} positive texels"
+        );
     }
 }

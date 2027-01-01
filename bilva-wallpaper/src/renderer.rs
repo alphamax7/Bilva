@@ -249,7 +249,7 @@ impl Renderer {
             atlas.mean.iter().sum::<f32>() / atlas.mean.len() as f32
         );
 
-        let mut rng = Rng::new(0x5EED_2184_93);
+        let mut rng = Rng::new(0x005E_ED21_8493);
 
         let mut field = vec![0.0f32; 256 * 256];
         for v in field.iter_mut() {
@@ -313,11 +313,26 @@ impl Renderer {
         let cells_bytes = (CELLS * 4) as u64;
         let rgb_bytes = (CELLS * 16) as u64;
 
-        let beach_l = buffer(&device, "beach letters", cells_bytes, wgpu::BufferUsages::STORAGE);
+        let beach_l = buffer(
+            &device,
+            "beach letters",
+            cells_bytes,
+            wgpu::BufferUsages::STORAGE,
+        );
         let beach_rgb = buffer(&device, "beach rgb", rgb_bytes, wgpu::BufferUsages::STORAGE);
-        let sea_l = buffer(&device, "sea letters", cells_bytes, wgpu::BufferUsages::STORAGE);
+        let sea_l = buffer(
+            &device,
+            "sea letters",
+            cells_bytes,
+            wgpu::BufferUsages::STORAGE,
+        );
         let sea_rgb = buffer(&device, "sea rgb", rgb_bytes, wgpu::BufferUsages::STORAGE);
-        let sea_raw_g = buffer(&device, "sea raw green", cells_bytes, wgpu::BufferUsages::STORAGE);
+        let sea_raw_g = buffer(
+            &device,
+            "sea raw green",
+            cells_bytes,
+            wgpu::BufferUsages::STORAGE,
+        );
         let spray_prio = buffer(
             &device,
             "spray priority",
@@ -550,13 +565,8 @@ impl Renderer {
             &layout_composite,
             wgpu::TextureFormat::Rgba8Unorm,
         );
-        let pipe_blit = render_pipeline(
-            &device,
-            "blit",
-            BLIT.to_string(),
-            &layout_blit,
-            blit_format,
-        );
+        let pipe_blit =
+            render_pipeline(&device, "blit", BLIT.to_string(), &layout_blit, blit_format);
 
         // ----------------------------------------------------- bind groups
         let bg_cells = bind_group(
@@ -722,20 +732,58 @@ impl Renderer {
                 label: Some("frame"),
             });
 
-        let groups = (
-            (COLS + 7) / 8,
-            (ROWS + 7) / 8,
-            (PARTICLE_COUNT + 63) / 64,
-        );
+        let groups = (COLS.div_ceil(8), ROWS.div_ceil(8), PARTICLE_COUNT.div_ceil(64));
 
         encoder.clear_buffer(&self.spray_prio, 0, None);
 
-        compute_pass(&mut encoder, "cells", &self.pipe_cells, &self.bg_cells, groups.0, groups.1);
-        compute_pass(&mut encoder, "spray", &self.pipe_spray, &self.bg_spray, groups.2, 1);
-        compute_pass(&mut encoder, "resolve", &self.pipe_resolve, &self.bg_spray, groups.0, groups.1);
-        compute_pass(&mut encoder, "combine", &self.pipe_combine, &self.bg_combine, groups.0, groups.1);
-        compute_pass(&mut encoder, "light", &self.pipe_light, &self.bg_light, groups.0, groups.1);
-        compute_pass(&mut encoder, "halo", &self.pipe_halo, &self.bg_halo, groups.0, groups.1);
+        compute_pass(
+            &mut encoder,
+            "cells",
+            &self.pipe_cells,
+            &self.bg_cells,
+            groups.0,
+            groups.1,
+        );
+        compute_pass(
+            &mut encoder,
+            "spray",
+            &self.pipe_spray,
+            &self.bg_spray,
+            groups.2,
+            1,
+        );
+        compute_pass(
+            &mut encoder,
+            "resolve",
+            &self.pipe_resolve,
+            &self.bg_spray,
+            groups.0,
+            groups.1,
+        );
+        compute_pass(
+            &mut encoder,
+            "combine",
+            &self.pipe_combine,
+            &self.bg_combine,
+            groups.0,
+            groups.1,
+        );
+        compute_pass(
+            &mut encoder,
+            "light",
+            &self.pipe_light,
+            &self.bg_light,
+            groups.0,
+            groups.1,
+        );
+        compute_pass(
+            &mut encoder,
+            "halo",
+            &self.pipe_halo,
+            &self.bg_halo,
+            groups.0,
+            groups.1,
+        );
 
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -965,11 +1013,7 @@ fn bgl(
     })
 }
 
-fn layout(
-    device: &wgpu::Device,
-    label: &str,
-    bgl: &wgpu::BindGroupLayout,
-) -> wgpu::PipelineLayout {
+fn layout(device: &wgpu::Device, label: &str, bgl: &wgpu::BindGroupLayout) -> wgpu::PipelineLayout {
     device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
         bind_group_layouts: &[bgl],

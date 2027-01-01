@@ -228,7 +228,6 @@ extern "system" {
     fn DefWindowProcW(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) -> LRESULT;
     fn SetParent(hwnd: HWND, parent: HWND) -> HWND;
     fn SetWindowLongW(hwnd: HWND, index: c_int, value: i32) -> i32;
-    fn GetWindowLongW(hwnd: HWND, index: c_int) -> i32;
     fn GetParent(hwnd: HWND) -> HWND;
     fn GetForegroundWindow() -> HWND;
     fn EnumDisplayMonitors(
@@ -240,10 +239,16 @@ extern "system" {
     fn GetMonitorInfoW(monitor: HWND, info: *mut MonitorInfo) -> i32;
     fn GetWindowRect(hwnd: HWND, rect: *mut RECT) -> BOOL;
     fn RegisterHotKey(hwnd: HWND, id: i32, modifiers: UINT, vk: UINT) -> BOOL;
-    fn UnregisterHotKey(hwnd: HWND, id: i32) -> BOOL;
     fn ShowWindow(hwnd: HWND, cmd: c_int) -> BOOL;
-    fn SetWindowPos(hwnd: HWND, after: HWND, x: c_int, y: c_int, cx: c_int, cy: c_int, flags: UINT)
-        -> BOOL;
+    fn SetWindowPos(
+        hwnd: HWND,
+        after: HWND,
+        x: c_int,
+        y: c_int,
+        cx: c_int,
+        cy: c_int,
+        flags: UINT,
+    ) -> BOOL;
     fn DestroyWindow(hwnd: HWND) -> BOOL;
     fn SetLayeredWindowAttributes(hwnd: HWND, key: DWORD, alpha: u8, flags: DWORD) -> BOOL;
     fn InvalidateRect(hwnd: HWND, rect: *const RECT, erase: BOOL) -> BOOL;
@@ -283,7 +288,6 @@ extern "system" {
         thread: u32,
         flags: u32,
     ) -> isize;
-    fn UnhookWinEvent(hook: isize) -> BOOL;
     fn SetTimer(hwnd: HWND, id: usize, interval: UINT, proc_: LPVOID) -> usize;
     fn GetLastError() -> DWORD;
 }
@@ -313,8 +317,10 @@ extern "system" {
     fn GetCurrentProcess() -> isize;
     fn SetPriorityClass(process: isize, class: DWORD) -> BOOL;
     fn SetThreadExecutionState(flags: DWORD) -> DWORD;
-    fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> BOOL>, add: BOOL)
-        -> BOOL;
+    fn SetConsoleCtrlHandler(
+        handler: Option<unsafe extern "system" fn(u32) -> BOOL>,
+        add: BOOL,
+    ) -> BOOL;
 }
 
 // ---------------------------------------------------------------- constants
@@ -341,7 +347,6 @@ const WM_ERASEBKGND: UINT = 0x0014;
 const WM_NCCREATE: UINT = 0x0081;
 const WM_CREATE: UINT = 0x0001;
 
-const SM_CXSCREEN: c_int = 0;
 // the virtual screen: every monitor side by side (multi-monitor, TODO Phase 2)
 const SM_XVIRTUALSCREEN: c_int = 76;
 const SM_YVIRTUALSCREEN: c_int = 77;
@@ -358,7 +363,6 @@ const MOD_CONTROL: UINT = 0x0002;
 const MOD_SHIFT: UINT = 0x0004;
 const MOD_NOREPEAT: UINT = 0x4000;
 const VK_Q: UINT = 0x51;
-const SM_CYSCREEN: c_int = 1;
 const HIGH_PRIORITY_CLASS: DWORD = 0x0000_0080;
 const ES_CONTINUOUS: DWORD = 0x8000_0000;
 const ES_SYSTEM_REQUIRED: DWORD = 0x0000_0001;
@@ -426,7 +430,13 @@ unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
 /// window, which also contains one.
 fn desktop_defview(progman: HWND) -> HWND {
     let mut kids: Vec<HWND> = Vec::new();
-    unsafe { EnumChildWindows(progman, Some(collect), &mut kids as *mut Vec<HWND> as LPARAM) };
+    unsafe {
+        EnumChildWindows(
+            progman,
+            Some(collect),
+            &mut kids as *mut Vec<HWND> as LPARAM,
+        )
+    };
     for k in kids {
         if class_name(k) == "SHELLDLL_DefView" {
             return k;
@@ -513,7 +523,10 @@ fn on_display_change(hwnd: HWND) {
             }
         }
     }
-    println!("[wallpaper] display changed: virtual screen {w}x{h} at ({x},{y}), {} monitor(s)", mons.len());
+    println!(
+        "[wallpaper] display changed: virtual screen {w}x{h} at ({x},{y}), {} monitor(s)",
+        mons.len()
+    );
 }
 
 fn draw_frame(hwnd: HWND) {
@@ -776,7 +789,12 @@ fn foreground_covers_the_screen() -> bool {
 }
 
 // -------------------------------------------------------------- window proc
-unsafe extern "system" fn wndproc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+unsafe extern "system" fn wndproc(
+    hwnd: HWND,
+    msg: UINT,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     // Explorer restarted: the old Progman, DefView and WorkerW are gone, so
     // re-slot into the new shell as soon as it has one.
     let taskbar_created = TASKBAR_CREATED.load(Ordering::SeqCst);
@@ -807,7 +825,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam:
                 if battery != ON_BATTERY.swap(battery, Ordering::SeqCst) {
                     println!(
                         "[wallpaper] power: {}",
-                        if battery { "battery — every other frame" } else { "ac" }
+                        if battery {
+                            "battery — every other frame"
+                        } else {
+                            "ac"
+                        }
                     );
                 }
                 if battery && BATTERY_TICK.fetch_xor(true, Ordering::SeqCst) {
@@ -849,10 +871,7 @@ unsafe extern "system" fn on_ctrl(_t: u32) -> BOOL {
 
 // ---------------------------------------------------------------------- main
 fn main() {
-    println!(
-        "bilva-wallpaper {}",
-        bilva_wallpaper::VERSION
-    );
+    println!("bilva-wallpaper {}", bilva_wallpaper::VERSION);
 
     // The window covers the whole virtual screen, so every monitor shows the
     // wallpaper (one window for now — one per monitor is still to do).
@@ -915,7 +934,9 @@ fn main() {
     let def_view = desktop_defview(progman);
     let worker = unsafe { FindWindowExW(progman, 0, wide("WorkerW").as_ptr(), ptr::null()) };
     if progman == 0 || def_view == 0 {
-        eprintln!("[wallpaper] desktop shell not found (progman={progman:#x} defview={def_view:#x})");
+        eprintln!(
+            "[wallpaper] desktop shell not found (progman={progman:#x} defview={def_view:#x})"
+        );
         return;
     }
     println!(
@@ -1054,15 +1075,7 @@ fn main() {
                 );
                 SetLayeredWindowAttributes(h2, 0, 255, LWA_ALPHA);
                 ShowWindow(h2, 5);
-                SetWindowPos(
-                    h2,
-                    0,
-                    m[0],
-                    m[1],
-                    w,
-                    h,
-                    SWP_NOACTIVATE | SWP_FRAMECHANGED,
-                );
+                SetWindowPos(h2, 0, m[0], m[1], w, h, SWP_NOACTIVATE | SWP_FRAMECHANGED);
                 place(h2, def_view, worker);
                 all.push(h2);
             }
@@ -1070,7 +1083,11 @@ fn main() {
         if let Ok(mut list) = MONITOR_HWNDS.lock() {
             *list = all.iter().map(|h| *h as isize).collect();
         }
-        println!("[wallpaper] {} monitor window(s) over {} monitor(s)", all.len(), mons.len());
+        println!(
+            "[wallpaper] {} monitor window(s) over {} monitor(s)",
+            all.len(),
+            mons.len()
+        );
 
         MAIN_HWND.store(hwnd, Ordering::SeqCst);
         SetConsoleCtrlHandler(Some(on_ctrl), 1);

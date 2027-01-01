@@ -212,7 +212,13 @@ impl GlassRenderer {
         let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
             .map_err(|e| format!("request_device: {e}"))?;
 
-        Self::from_device(device, queue, width, height, wgpu::TextureFormat::Rgba8Unorm)
+        Self::from_device(
+            device,
+            queue,
+            width,
+            height,
+            wgpu::TextureFormat::Rgba8Unorm,
+        )
     }
 
     /// A renderer on an existing device, drawing to `format` — the format of
@@ -299,58 +305,57 @@ impl GlassRenderer {
             ..Default::default()
         });
 
-        let bind_group_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("glass bind group layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("glass bind group layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
                     },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
                     },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
                     },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 3,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
                     },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 4,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                ],
-            });
+                    count: None,
+                },
+            ],
+        });
 
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("glass bind group"),
@@ -406,7 +411,7 @@ impl GlassRenderer {
         let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
 
         // a texture copy needs the row stride to be a multiple of 256
-        let padded_bytes_per_row = (width * 4 + 255) / 256 * 256;
+        let padded_bytes_per_row = (width * 4).div_ceil(256) * 256;
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glass readback"),
             size: (padded_bytes_per_row * height) as u64,
@@ -459,7 +464,8 @@ impl GlassRenderer {
 
     /// Hot reload from a file: read it and [`GlassRenderer::reload`].
     pub fn reload_file(&mut self, path: &std::path::Path) -> Result<u32, String> {
-        let source = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let source =
+            std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         self.reload(&source)
     }
 
@@ -611,7 +617,9 @@ impl GlassRenderer {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        self.sdf_view = self.sdf.create_view(&wgpu::TextureViewDescriptor::default());
+        self.sdf_view = self
+            .sdf
+            .create_view(&wgpu::TextureViewDescriptor::default());
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.sdf,
@@ -712,8 +720,7 @@ impl GlassRenderer {
                 params.b[0],
                 params.b[1],
             ];
-            let Some([x, y, w, h]) =
-                bilva::items::scissor_rect(rect, screen, params.e[3] * 3.0)
+            let Some([x, y, w, h]) = bilva::items::scissor_rect(rect, screen, params.e[3] * 3.0)
             else {
                 continue;
             };
@@ -811,8 +818,7 @@ impl GlassRenderer {
             ];
             // the shadow reaches a few softness lengths out; scissor there and
             // skip an item that is wholly off screen
-            let Some([x, y, w, h]) =
-                bilva::items::scissor_rect(rect, screen, params.e[3] * 3.0)
+            let Some([x, y, w, h]) = bilva::items::scissor_rect(rect, screen, params.e[3] * 3.0)
             else {
                 continue;
             };

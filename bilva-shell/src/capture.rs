@@ -295,61 +295,61 @@ impl Capture {
     }
 
     /// Subtract the `avoid` rectangles from `r`, returning the pieces that are
-/// left (at most four per cut, applied one avoid rect at a time).
-fn subtract_rect(r: Rect, avoid: &[(i32, i32, i32, i32)]) -> Vec<Rect> {
-    let mut pieces = vec![r];
-    for &(l, t, rr, b) in avoid {
-        let mut next = Vec::new();
-        for p in pieces {
-            if p.left >= rr || p.right <= l || p.top >= b || p.bottom <= t {
-                next.push(p); // no overlap
-                continue;
-            }
-            // left strip
-            if l > p.left {
-                next.push(Rect {
-                    left: p.left,
-                    top: p.top,
-                    right: l.min(p.right),
-                    bottom: p.bottom,
-                });
-            }
-            // right strip
-            if rr < p.right {
-                next.push(Rect {
-                    left: rr.max(p.left),
-                    top: p.top,
-                    right: p.right,
-                    bottom: p.bottom,
-                });
-            }
-            // top and bottom strips inside the overlap columns
-            let (xl, xr) = (p.left.max(l), p.right.min(rr));
-            if xl < xr {
-                if t > p.top {
-                    next.push(Rect {
-                        left: xl,
-                        top: p.top,
-                        right: xr,
-                        bottom: t.min(p.bottom),
-                    });
+    /// left (at most four per cut, applied one avoid rect at a time).
+    fn subtract_rect(r: Rect, avoid: &[(i32, i32, i32, i32)]) -> Vec<Rect> {
+        let mut pieces = vec![r];
+        for &(l, t, rr, b) in avoid {
+            let mut next = Vec::new();
+            for p in pieces {
+                if p.left >= rr || p.right <= l || p.top >= b || p.bottom <= t {
+                    next.push(p); // no overlap
+                    continue;
                 }
-                if b < p.bottom {
+                // left strip
+                if l > p.left {
                     next.push(Rect {
-                        left: xl,
-                        top: b.max(p.top),
-                        right: xr,
+                        left: p.left,
+                        top: p.top,
+                        right: l.min(p.right),
                         bottom: p.bottom,
                     });
                 }
+                // right strip
+                if rr < p.right {
+                    next.push(Rect {
+                        left: rr.max(p.left),
+                        top: p.top,
+                        right: p.right,
+                        bottom: p.bottom,
+                    });
+                }
+                // top and bottom strips inside the overlap columns
+                let (xl, xr) = (p.left.max(l), p.right.min(rr));
+                if xl < xr {
+                    if t > p.top {
+                        next.push(Rect {
+                            left: xl,
+                            top: p.top,
+                            right: xr,
+                            bottom: t.min(p.bottom),
+                        });
+                    }
+                    if b < p.bottom {
+                        next.push(Rect {
+                            left: xl,
+                            top: b.max(p.top),
+                            right: xr,
+                            bottom: p.bottom,
+                        });
+                    }
+                }
             }
+            pieces = next;
         }
-        pieces = next;
+        pieces
     }
-    pieces
-}
 
-/// Re-open the duplication after `DXGI_ERROR_ACCESS_LOST` (a display mode
+    /// Re-open the duplication after `DXGI_ERROR_ACCESS_LOST` (a display mode
     /// change, a full-screen app, the lock screen).
     fn reopen(&mut self) {
         unsafe {
@@ -366,7 +366,11 @@ fn subtract_rect(r: Rect, avoid: &[(i32, i32, i32, i32)]) -> Vec<Rect> {
     /// Grab the next frame into `out` as RGBA8 (`width` x `height`).
     /// Returns the frame size when a new frame arrived; `None` on a timeout
     /// (a still desktop produces no frame) or on an unexpected format.
-    pub fn grab(&mut self, out: &mut Vec<u8>, avoid: &[(i32, i32, i32, i32)]) -> Option<(u32, u32)> {
+    pub fn grab(
+        &mut self,
+        out: &mut Vec<u8>,
+        avoid: &[(i32, i32, i32, i32)],
+    ) -> Option<(u32, u32)> {
         // after a failed reopen the duplication is null: try again, never deref it
         if self.duplication.is_null() {
             self.reopen();
@@ -466,7 +470,14 @@ fn subtract_rect(r: Rect, avoid: &[(i32, i32, i32, i32)]) -> Vec<Rect> {
                 *mut MappedSubresource,
             ) -> i32 = std::mem::transmute(slot(self.gpu.context, 14));
             let mut mapped: MappedSubresource = std::mem::zeroed();
-            let hr = map(self.gpu.context, self.staging, 0, D3D11_MAP_READ, 0, &mut mapped);
+            let hr = map(
+                self.gpu.context,
+                self.staging,
+                0,
+                D3D11_MAP_READ,
+                0,
+                &mut mapped,
+            );
             if hr != 0 || mapped.data.is_null() {
                 release_frame(self.duplication);
                 release(texture);
@@ -591,7 +602,12 @@ mod tests {
 
     #[test]
     fn a_dirty_rect_away_from_glass_is_kept_whole() {
-        let r = Rect { left: 0, top: 0, right: 100, bottom: 100 };
+        let r = Rect {
+            left: 0,
+            top: 0,
+            right: 100,
+            bottom: 100,
+        };
         let out = Capture::subtract_rect(r, &[(500, 500, 600, 600)]);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0], r);
@@ -599,7 +615,12 @@ mod tests {
 
     #[test]
     fn a_glass_rect_in_the_middle_leaves_four_pieces() {
-        let r = Rect { left: 0, top: 0, right: 100, bottom: 100 };
+        let r = Rect {
+            left: 0,
+            top: 0,
+            right: 100,
+            bottom: 100,
+        };
         let out = Capture::subtract_rect(r, &[(40, 40, 60, 60)]);
         assert_eq!(out.len(), 4);
         let total: i64 = out.iter().map(|p| area(*p)).sum();
@@ -608,7 +629,12 @@ mod tests {
 
     #[test]
     fn a_full_screen_rect_minus_a_glass_item_keeps_the_rest() {
-        let r = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let r = Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
         let out = Capture::subtract_rect(r, &[(300, 300, 700, 500)]);
         let total: i64 = out.iter().map(|p| area(*p)).sum();
         assert_eq!(total, 1920 * 1080 - 400 * 200);
@@ -619,7 +645,12 @@ mod tests {
 
     #[test]
     fn overlapping_glass_rects_do_not_double_count() {
-        let r = Rect { left: 0, top: 0, right: 100, bottom: 100 };
+        let r = Rect {
+            left: 0,
+            top: 0,
+            right: 100,
+            bottom: 100,
+        };
         let out = Capture::subtract_rect(r, &[(10, 10, 50, 50), (30, 30, 70, 70)]);
         let total: i64 = out.iter().map(|p| area(*p)).sum();
         // the union of the two glass rects: 40*40 + 40*40 - 20*20 = 2800

@@ -39,7 +39,11 @@ fn one_rounded_rect_glass_item_draws() {
     // a 200 x 120 glass item in the middle of the 400 x 300 layer
     let params = GlassParams::rounded_rect([W as f32, H as f32], [200.0, 150.0], [200.0, 120.0]);
     let frame = glass.render(&params);
-    assert_eq!(frame.len(), (W * H * 4) as usize, "the layer is not full size");
+    assert_eq!(
+        frame.len(),
+        (W * H * 4) as usize,
+        "the layer is not full size"
+    );
 
     let at = |x: u32, y: u32| -> [u8; 4] {
         let i = ((y * W + x) * 4) as usize;
@@ -52,7 +56,10 @@ fn one_rounded_rect_glass_item_draws() {
 
     // far from the glass there is nothing
     let corner = at(5, 5);
-    assert_eq!(corner[3], 0, "the layer is not transparent outside: {corner:?}");
+    assert_eq!(
+        corner[3], 0,
+        "the layer is not transparent outside: {corner:?}"
+    );
 
     // just under the glass the drop shadow shows: faint, not opaque
     let shadow = at(200, 212);
@@ -110,20 +117,30 @@ fn the_shape_switch_draws_a_pill_and_a_speech_bubble() {
     let mut pill = GlassParams::rounded_rect([W as f32, H as f32], [200.0, 150.0], [200.0, 120.0]);
     pill.i[0] = 1.0;
     let frame = glass.render(&pill);
-    assert!(at(&frame, 200, 150)[3] > 200, "the pill centre is not opaque");
+    assert!(
+        at(&frame, 200, 150)[3] > 200,
+        "the pill centre is not opaque"
+    );
     // the bounding-box corner is outside the round end: only the faint drop
     // shadow reaches it, never the glass
     let corner = at(&frame, 295, 205);
-    assert!(corner[3] < 80, "the pill's corner should be shadow only: {corner:?}");
+    assert!(
+        corner[3] < 80,
+        "the pill's corner should be shadow only: {corner:?}"
+    );
     // and far from the pill there is nothing at all
     assert_eq!(at(&frame, 5, 5)[3], 0, "far corner should be clear");
 
     // a speech bubble: shape 3, tail 16 px down from the middle
-    let mut bubble = GlassParams::rounded_rect([W as f32, H as f32], [200.0, 150.0], [200.0, 120.0]);
+    let mut bubble =
+        GlassParams::rounded_rect([W as f32, H as f32], [200.0, 150.0], [200.0, 120.0]);
     bubble.i[0] = 3.0;
     bubble.j = [0.0, 16.0, 1.0, 0.0];
     let frame = glass.render(&bubble);
-    assert!(at(&frame, 200, 150)[3] > 200, "the bubble body is not opaque");
+    assert!(
+        at(&frame, 200, 150)[3] > 200,
+        "the bubble body is not opaque"
+    );
     assert!(
         at(&frame, 200, 218)[3] > 100,
         "the tail under the bubble body should be drawn: {:?}",
@@ -256,10 +273,12 @@ fn the_flow_shader_compiles() {
     // Spike G: flow.wgsl is not used by the glass pipeline yet, but it must
     // pass naga — create the module inside an error scope and check.
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter = match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())) {
-        Ok(a) => a,
-        Err(_) => return,
-    };
+    let adapter =
+        match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        {
+            Ok(a) => a,
+            Err(_) => return,
+        };
     let (device, _queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
     let guard = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let _module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
