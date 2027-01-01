@@ -354,15 +354,13 @@ ever reaches the shell. Started on the shortest path it names.
 - [x] **Dock grammar**: press (`DOCK_PRESSED`), drag to reorder (`DOCK_ORDER`,
   the icon swaps slots under the pointer and the dock list is rebuilt), click
   launches (only when the press did not move), right-click reports the app.
-- [ ] **Hover and press animation** — the pressed pill has no look yet (the
-  shader's press light `uJ.x` is there), no open/close tween.
+- [x] **Hover and press animation**: the pressed dock pill uses the shader's press light (`uJ.x = 1`, radius 0.6·size); the search panel fades and slides in on a tween. The other panels still appear at once.
 - [ ] **The real sources**: tray via `ITrayNotify`, notifications via
   `UserNotificationListener`, media via GSMTC, volume via Core Audio,
   brightness via dxva2; search: Everything, Windows Index, then a walk.
 - [ ] **A right-click menu** on the dock icon (close, pin, quit) — today it
   only prints.
-- [ ] **One animation state machine** on one clock instead of show/hide on a
-  keypress.
+- [x] **A tween on one clock**: `bilva::anim::Tween` (value chases a target at a speed, `eased()` smoothstep; 5 tests), stepped once per frame with `frame_dt` — the search panel is the first user.
 - [ ] **One event loop, one wgpu version, one adapter, one overlay per
   monitor** — then the backdrop can be live.
-- [ ] **Persist the dock order** (the order lives in memory only).
+- [x] **Persist the dock order**: `dock.txt`, one app index per line; loaded at start (validated as a permutation), written on exit.

@@ -1842,9 +1842,36 @@ fn main() {
         })
         .collect();
 
-    if let Ok(mut o) = DOCK_ORDER.lock() {
-        *o = (0..APPS.len()).collect();
+    // the dock order survives restarts (dock.txt, one app index per line)
+    let dock_order_path = std::path::Path::new("dock.txt");
+    {
+        let saved: Vec<usize> = std::fs::read_to_string(dock_order_path)
+            .map(|t| {
+                t.split_whitespace()
+                    .filter_map(|w| w.parse::<usize>().ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        // a valid saved order is a permutation of 0..APPS.len()
+        let valid = saved.len() == APPS.len() && {
+            let mut u = saved.clone();
+            u.sort_unstable();
+            u.dedup();
+            u.len() == APPS.len() && u.iter().all(|&i| i < APPS.len())
+        };
+        let order: Vec<usize> = if valid {
+            saved
+        } else {
+            (0..APPS.len()).collect()
+        };
+        if let Ok(mut o) = DOCK_ORDER.lock() {
+            *o = order;
+        }
     }
+    println!(
+        "[shell] dock order from {}",
+        if dock_order_path.exists() { "dock.txt" } else { "defaults" }
+    );
 
     // one element window per dock icon: a click launches the app
     let dock_elements: Vec<Hwnd> = {
@@ -2123,6 +2150,10 @@ fn main() {
     let mut last_dock_geom: Vec<(i32, i32, i32)> = Vec::new();
     let mut next_wallpaper = std::time::Instant::now();
     let mut dock_order_seen: Vec<usize> = (0..APPS.len()).collect();
+    // the one clock every tween steps on
+    let mut search_anim = bilva::anim::Tween::new(7.0);
+    let mut last_frame = std::time::Instant::now();
+    let mut frame_dt: f32 = 0.016;
     // frame-time profile (printed every 5 s)
     let mut frame_profile = std::time::Instant::now();
     let mut frame_count: u32 = 0;
@@ -2284,6 +2315,9 @@ fn main() {
         if quit {
             break;
         }
+
+        frame_dt = last_frame.elapsed().as_secs_f32().min(0.1);
+        last_frame = std::time::Instant::now();
 
         // the window events set the flag: rebuild the state when they do
         if STATE_DIRTY.swap(false, Ordering::SeqCst) {
@@ -2716,7 +2750,12 @@ fn main() {
         }
 
         let mut frame_items = items.clone();
-        if SEARCH_OPEN.load(Ordering::SeqCst) {
+        // the search panel fades and slides in on one tween (bilva::anim)
+        search_anim.set(if SEARCH_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        let search_a = search_anim.step(frame_dt);
+        if search_a > 0.01 {
+            let search_start = frame_items.len();
+            let slide = (1.0 - search_anim.eased()) * -24.0;
             let mut card = GlassParams::from_config(
                 &glass_config,
                 [width as f32, height as f32],
@@ -2762,6 +2801,12 @@ fn main() {
                 &glass_config,
                 [width as f32, height as f32],
             ));
+            if search_a < 0.999 {
+                for it in frame_items[search_start..].iter_mut() {
+                    it.f[3] *= search_a;
+                    it.a[3] += slide;
+                }
+            }
         }
         // the area being dragged: a glass outline over the selection
         if let Ok(sel) = SELECT_RECT.lock() {
@@ -2962,11 +3007,13 @@ fn main() {
             &glass_config,
         ));
         let dock_wallpaper = WALLPAPER_COUNTER.load(Ordering::SeqCst) != 0 || wallpaper_ready;
+        let pressed_slot = DOCK_PRESSED.load(Ordering::SeqCst);
         frame_items.extend(
             dock_laid
                 .iter()
+                .enumerate()
                 .zip(dock.iter())
-                .map(|(&(cx, scale), item)| {
+                .map(|((slot, &(cx, scale)), item)| {
                     let size = item.width * scale;
                     let mut p = GlassParams::from_config(
                         &glass_config,
@@ -2977,6 +3024,13 @@ fn main() {
                     p.i[0] = 1.0; // a pill
                     if dock_wallpaper {
                         p.k[0] = 1.0; // refract the live wallpaper, not the capture
+                    }
+                    if slot == pressed_slot {
+                        // the pressed look: the shader's press light (uJ.x)
+                        p.j[0] = 1.0;
+                        p.j[1] = 0.0;
+                        p.j[2] = 0.0;
+                        p.j[3] = size * 0.6;
                     }
                     p
                 }),
@@ -3016,6 +3070,15 @@ fn main() {
         // the frame cap: 30 fps on the performance path, 60 otherwise
         let frame_ms = 1000 / bilva::quality::frame_cap(quality) as u64;
         std::thread::sleep(Duration::from_millis(frame_ms));
+    }
+
+    // save the dock order for the next start
+    if let Ok(order) = DOCK_ORDER.lock() {
+        let text: String = order.iter().map(|i| format!("{i}\n")).collect();
+        match std::fs::write("dock.txt", text) {
+            Ok(()) => println!("[shell] dock order saved to dock.txt"),
+            Err(e) => println!("[shell] dock order not saved: {e}"),
+        }
     }
 
     // save the widget position for the next start
