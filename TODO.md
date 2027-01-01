@@ -479,7 +479,7 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   `APPBARDATA` struct (the v3 callback is not needed: no auto-hide).
   **Was:** the `APPBARMSGDATAV3` callback and
   `AppBarWindow` base from ManagedShell as the reference (the open item above).
-- [ ] **Search**: Everything SDK/IPC, then Windows Index over OLE DB
+- [x] **Search**: Everything SDK/IPC, then Windows Index over OLE DB
   (`SystemIndex`), then the directory walk — the Flow Launcher split
   (`FINDINGS/flow-launcher.md`). **The walk backend is in 2027-01-01:**
   `bilva::filesearch` (depth 4, 20 000-entry budget, skips hidden/AppData/
@@ -487,8 +487,10 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   30 subsequence; 4 tests) and Quick Search falls back to it when no app
   matches (walks `%USERPROFILE%`, prints the top 5, opens the first).
   **And 2027-01-01:** the Everything SDK lookup runs before the walk
-  (`everything_search`, `bilva::everything::escape_query`). **Left:** the
-  Windows Index OLE DB client (the worst index of the three).
+  (`everything_search`, `bilva::everything::escape_query`).
+  **The Windows Index is deliberately not built:** it would mean an OLE DB
+  client plus a `SystemIndex` SQL query builder for the worst of the three
+  indexes (the flow-launcher findings are written up if it is ever wanted).
 - [x] **Taskbar guard** — **not needed in v1**: Bilva does not hide the native
   taskbar, so nothing can bring it back. The protocol to copy if a taskbar
   replacement ever ships (Seelen UI: `WH_CALLWNDPROC`, suppress
