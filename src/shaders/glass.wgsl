@@ -272,6 +272,88 @@ fn kit_fill(c: vec3<f32>, k: f32) -> vec3<f32> {
     return mix(mix(m, set_lum(m, 0.25), 0.8), day, menu_day(k));
 }
 
+/// An inner shadow: how much of it lies on p (BubuOS's `Inner`).
+fn inner_sd(p: vec2<f32>, h: vec2<f32>, r: f32, off: vec2<f32>, spread: f32, blur: f32) -> f32 {
+    let b = h - vec2<f32>(spread);
+    return cdf(sd_round_rect(p - off, b, max(r - spread, 0.0)) / max(blur * 0.5, 0.05));
+}
+
+/// `KitInner`: the highlights of a kit layer, all "linear dodge" = added.
+/// The glow size is 1 (BubuOS's uK.y default; Bilva has no free field for it).
+fn kit_inner(p: vec2<f32>, h: vec2<f32>, r: f32, k: f32) -> vec3<f32> {
+    if (k < 1.5 || k > 7.5) {
+        // dock: the inner shadows only (8) or the dock's own glass
+        return vec3<f32>(0.086)
+                * (inner_sd(p, h, r, vec2<f32>(0.0, -16.0), -16.0, 16.0)
+                   + inner_sd(p, h, r, vec2<f32>(0.0, 16.0), -16.0, 16.0))
+             + vec3<f32>(mix(0.502, 0.86, dock_day(k)))
+                * (inner_sd(p, h, r, vec2<f32>(0.0, -2.5), -2.5, 1.5)
+                   + inner_sd(p, h, r, vec2<f32>(0.0, 2.5), -2.5, 1.5));
+    }
+    if (k > 6.5) {
+        // dark buttons
+        return vec3<f32>(0.40)
+                * (inner_sd(p, h, r, vec2<f32>(0.0, -2.0), -2.0, 1.4)
+                   + inner_sd(p, h, r, vec2<f32>(0.0, 2.0), -2.0, 1.4))
+             + vec3<f32>(0.10)
+                * (inner_sd(p, h, r, vec2<f32>(0.0, -9.0), -9.0, 9.0)
+                   + inner_sd(p, h, r, vec2<f32>(0.0, 9.0), -9.0, 9.0))
+             + vec3<f32>(0.10) * inner_sd(p, h, r, vec2<f32>(0.0), 0.5, 0.6);
+    }
+    if (k > 5.5) {
+        // light buttons: a grey hairline, a bright lip top and bottom, faint shade
+        return vec3<f32>(-0.115) * inner_sd(p, h, r, vec2<f32>(0.0), 0.4, 0.7)
+             + vec3<f32>(0.085)
+                * (inner_sd(p, h, r, vec2<f32>(0.0, -2.2), -2.2, 1.6)
+                   + inner_sd(p, h, r, vec2<f32>(0.0, 2.2), -2.2, 1.6))
+             - vec3<f32>(0.022)
+                * (inner_sd(p, h, r, vec2<f32>(0.0, -10.0), -10.0, 10.0)
+                   + inner_sd(p, h, r, vec2<f32>(0.0, 10.0), -10.0, 10.0));
+    }
+    if (k > 3.5) {
+        // light window
+        return vec3<f32>(-0.045) * exp(sd_round_rect(p, h, r) / 7.0)
+             - vec3<f32>(0.05) * inner_sd(p, h, r, vec2<f32>(0.0), 0.5, 0.5)
+             + vec3<f32>(0.04) * inner_sd(p, h, r, vec2<f32>(0.0, 2.5), -2.5, 1.5);
+    }
+    if (k > 2.5) {
+        // dark window: a thin line all round, much brighter top and bottom
+        return vec3<f32>(0.23) * inner_sd(p, h, r, vec2<f32>(0.0), 0.5, 0.5)
+             + vec3<f32>(0.72)
+                * (inner_sd(p, h, r, vec2<f32>(0.0, -2.5), -2.5, 1.5)
+                   + inner_sd(p, h, r, vec2<f32>(0.0, 2.5), -2.5, 1.5))
+             + vec3<f32>(0.035)
+                * (inner_sd(p, h, r, vec2<f32>(0.0, -16.0), -16.0, 16.0)
+                   + inner_sd(p, h, r, vec2<f32>(0.0, 16.0), -16.0, 16.0))
+             + vec3<f32>(0.03) * inner_sd(p, h, r, vec2<f32>(16.0, 0.0), -16.0, 18.0);
+    }
+    // menu
+    return vec3<f32>(mix(0.25, 0.55, menu_day(k))) * inner_sd(p, h, r, vec2<f32>(0.0), 0.5, 0.5)
+         + vec3<f32>(0.051)
+            * (inner_sd(p, h, r, vec2<f32>(0.0, -40.0), -40.0, 10.0)
+               + inner_sd(p, h, r, vec2<f32>(0.0, 40.0), -40.0, 10.0));
+}
+
+/// `KitShadow`: what darkens the outside of a kit layer (0..1, black).
+fn kit_shadow(p: vec2<f32>, h: vec2<f32>, r: f32, sd: f32, dpr: f32, k: f32) -> f32 {
+    let line0 = sat(0.5 - (sd - 0.5) * dpr); // a half-pixel outline
+    if (k < 1.5) {
+        return 0.25 * line0;
+    }
+    if (k > 5.5) {
+        let a = select(0.085, 0.30, k > 6.5);
+        let b = select(0.03, 0.25, k > 6.5);
+        return a * cdf(-sd_round_rect(p - vec2<f32>(0.0, 2.0), h, r) / 4.5) + b * line0;
+    }
+    let side = max(
+        sat(0.5 - sd_round_rect(p - vec2<f32>(1.25, 0.0), h - vec2<f32>(0.75), r) * dpr),
+        sat(0.5 - sd_round_rect(p + vec2<f32>(1.25, 0.0), h - vec2<f32>(0.75), r) * dpr),
+    );
+    let md = 1.0 - 0.45 * menu_day(k);
+    let wide = 0.45 * md * cdf(-sd_round_rect(p - vec2<f32>(0.0, 8.0), h, r) / 24.0);
+    return 1.0 - (1.0 - wide) * (1.0 - 0.45 * md * line0) * (1.0 - 0.35 * md * side);
+}
+
 fn hash21(p: vec2<f32>) -> f32 {
     var q = fract(p * vec2<f32>(123.34, 456.21));
     let d = dot(q, q + vec2<f32>(45.32));
@@ -332,8 +414,12 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     // drop shadow, only where the glass does not cover it
     var shadow_a = 0.0;
     if (cov < 1.0) {
-        shadow_a = shadow_opacity
-            * exp(-max(shape_sd(p - u.h.xy, half_size, corner_radius), 0.0) / shadow_softness);
+        if (u.k.z > 0.5) {
+            shadow_a = kit_shadow(p, half_size, corner_radius, sd, dpr, u.k.z);
+        } else {
+            shadow_a = shadow_opacity
+                * exp(-max(shape_sd(p - u.h.xy, half_size, corner_radius), 0.0) / shadow_softness);
+        }
         shadow_a *= smoothstep(
             0.0,
             u.h.z * dpr,
@@ -506,6 +592,7 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         // the kit layer: a dock, a menu or a window does more than tint
         if (u.k.z > 0.5) {
             g = kit_fill(g, u.k.z);
+            g += kit_inner(p, half_size, corner_radius, u.k.z);
         }
 
         // gMelt: how much of the shape at this pixel comes from the neighbours

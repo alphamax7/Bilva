@@ -351,8 +351,11 @@ Open items it suggests:
   `set_lum` / `lum3` in `glass.wgsl`, driven by `u.k.z` (0 off, 1 dock dark …
   1.3 dock light, 2 menu … 2.3 menu light, 3/4 windows, 6/7 buttons, 8 dock
   inner shadows, 9 label): BubuOS's `KitFill` and `PanelFill` numbers. The
-  dock pills are layer 1 and the menu bar layer 2. **Left:** `KitInner` /
-  `KitShadow` (the highlights and the outer shadow) and `KitFlow`.
+  dock pills are layer 1 and the menu bar layer 2. **And** `KitInner`
+  (all layers: dock 0.086/0.502·0.86 pairs, buttons, windows, menu) and
+  `KitShadow` (dock outline, buttons, the menu's wide + side + outline
+  darkening) — the glow size is 1 (no free field for BubuOS's uK.y).
+  **Left:** `KitFlow` (the joint highlights).
 - [ ] **Shader items**: `uK.x = 10` plain-colour item — **done** as shape 4
   (`u.i.x > 3.5`: the tint only, no glass, no shadow); bubble tails in four
   directions — **done** (`u.j.z` 2 right / -2 left: the axes swap, the sign
