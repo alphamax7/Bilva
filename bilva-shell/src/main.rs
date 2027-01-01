@@ -31,6 +31,7 @@ const WS_EX_TOPMOST: u32 = 0x0000_0008;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 
 const WM_LBUTTONDOWN: u32 = 0x0201;
+const WM_RBUTTONDOWN: u32 = 0x0204;
 const WM_HOTKEY: u32 = 0x0312;
 const HOTKEY_SEARCH: i32 = 2;
 const MOD_ALT: u32 = 0x0001;
@@ -466,6 +467,15 @@ fn menu_bar_text(title: &str, menus: &[String], clock: &str) -> String {
 
 /// The foreground window's title (the menu bar shows it next to the clock).
 fn foreground_title() -> String {
+    // read from the state store, which the window events keep fresh
+    if let Ok(guard) = STATE.lock() {
+        if let Some(st) = guard.as_ref() {
+            let t = st.focused_title();
+            if !t.is_empty() {
+                return t.chars().take(18).collect();
+            }
+        }
+    }
     unsafe {
         let hwnd = GetForegroundWindow();
         if hwnd.is_null() {
@@ -552,6 +562,15 @@ extern "system" {
     fn CreateMutexW(attrs: *mut c_void, owner: i32, name: *const u16) -> *mut c_void;
     fn GetLastError() -> u32;
     fn GetModuleFileNameW(module: *mut c_void, buf: *mut u16, max: u32) -> u32;
+    fn GetWindowThreadProcessId(hwnd: Hwnd, pid: *mut u32) -> u32;
+    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+    fn QueryFullProcessImageNameW(
+        process: *mut c_void,
+        flags: u32,
+        buf: *mut u16,
+        size: *mut u32,
+    ) -> i32;
+    fn CloseHandle(handle: *mut c_void) -> i32;
     fn RegCreateKeyExW(
         key: isize,
         subkey: *const u16,
@@ -999,6 +1018,10 @@ fn snap_foreground(cols: i32, rows: i32, zone: usize) {
 }
 
 unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+    if msg == WM_APP_STATE {
+        STATE_DIRTY.store(true, Ordering::SeqCst);
+        return 0;
+    }
     if msg == WM_CLOSE {
         DestroyWindow(hwnd);
         return 0;
@@ -1195,6 +1218,96 @@ fn read_wallpaper() -> Option<(Vec<u8>, u32, u32)> {
 }
 
 /// The directory the file panel shows (the process cwd is never changed).
+/// The shell's view of the desktop, fed by window events (bilva::state).
+static STATE: std::sync::Mutex<Option<bilva::state::ShellState>> = std::sync::Mutex::new(None);
+/// A window event arrived: the state needs a refresh.
+static STATE_DIRTY: AtomicBool = AtomicBool::new(true);
+/// The overlay handle, for the event callback to post to.
+static SHELL_HWND: AtomicIsize = AtomicIsize::new(0);
+const WM_APP_STATE: u32 = 0x8001;
+const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
+const EVENT_OBJECT_CREATE: u32 = 0x8000;
+const EVENT_OBJECT_DESTROY: u32 = 0x8001;
+const EVENT_OBJECT_NAMECHANGE: u32 = 0x800C;
+
+/// The application name of a window: its process's file name without `.exe`.
+fn app_name_of(hwnd: Hwnd) -> String {
+    unsafe {
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 {
+            return String::new();
+        }
+        let proc_ = OpenProcess(0x1000, 0, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+        if proc_.is_null() {
+            return String::new();
+        }
+        let mut buf = [0u16; 512];
+        let mut size = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(proc_, 0, buf.as_mut_ptr(), &mut size);
+        CloseHandle(proc_);
+        if ok == 0 {
+            return String::new();
+        }
+        let full = String::from_utf16_lossy(&buf[..size as usize]);
+        let file = full.rsplit('\\').next().unwrap_or("");
+        file.trim_end_matches(".exe").to_string()
+    }
+}
+
+/// Rebuild the state from the desktop: every visible titled window, and the
+/// foreground one.
+fn refresh_state() {
+    unsafe {
+        let mut list: Vec<Hwnd> = Vec::new();
+        EnumWindows(collect_window, &mut list as *mut Vec<Hwnd> as isize);
+        let mut windows = Vec::new();
+        for h in list {
+            let mut buf = [0u16; 128];
+            let n = GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32);
+            if n <= 0 {
+                continue;
+            }
+            let mut r = Rect::default();
+            if GetWindowRect(h, &mut r) == 0 {
+                continue;
+            }
+            if r.right - r.left < 80 || r.bottom - r.top < 80 {
+                continue;
+            }
+            windows.push(bilva::state::WindowInfo {
+                hwnd: h as isize,
+                title: String::from_utf16_lossy(&buf[..n as usize]),
+                rect: [r.left, r.top, r.right, r.bottom],
+                app: app_name_of(h),
+            });
+        }
+        let fg = GetForegroundWindow();
+        if let Ok(mut guard) = STATE.lock() {
+            let st = guard.get_or_insert_with(bilva::state::ShellState::new);
+            st.set_windows(windows);
+            st.focus(fg as isize);
+        }
+    }
+}
+
+/// The window events that change the state.
+unsafe extern "system" fn state_hook(
+    _hook: isize,
+    _event: u32,
+    _hwnd: Hwnd,
+    _id_object: i32,
+    _id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    STATE_DIRTY.store(true, Ordering::SeqCst);
+    let shell = SHELL_HWND.load(Ordering::SeqCst) as Hwnd;
+    if !shell.is_null() {
+        PostMessageW(shell, WM_APP_STATE, 0, 0);
+    }
+}
+
 /// The window whose corner request was last refused (log once per window).
 static ROUND_REFUSED: AtomicIsize = AtomicIsize::new(0);
 
@@ -1285,6 +1398,15 @@ unsafe extern "system" fn start_row_wndproc(
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
+/// The dock's press/drag state and the display order of the apps.
+static DOCK_PRESSED: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+static DOCK_DRAG: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+static DOCK_DRAG_START: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+static DOCK_ORDER: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+
 /// The dock element windows, in dock order, and the index clicked.
 static DOCK_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
 static DOCK_CLICK: std::sync::atomic::AtomicUsize =
@@ -1299,7 +1421,60 @@ unsafe extern "system" fn dock_wndproc(
     if msg == WM_LBUTTONDOWN {
         if let Ok(list) = DOCK_HWNDS.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
-                DOCK_CLICK.store(i, Ordering::SeqCst);
+                DOCK_PRESSED.store(i, Ordering::SeqCst);
+                DOCK_DRAG.store(i, Ordering::SeqCst);
+                DOCK_DRAG_START.store(i, Ordering::SeqCst);
+                SetCapture(hwnd);
+            }
+        }
+        return 0;
+    }
+    if msg == WM_MOUSEMOVE {
+        let from = DOCK_DRAG.load(Ordering::SeqCst);
+        if from != usize::MAX {
+            // the pointer's x decides which slot the dragged icon is over
+            let mut pt = Point { x: 0, y: 0 };
+            GetCursorPos(&mut pt);
+            let screen_w = GetSystemMetrics(0) as f32;
+            if let Ok(mut order) = DOCK_ORDER.lock() {
+                let n = order.len();
+                if n > 1 {
+                    // the resting layout: 64 px icons with an 8 px gap
+                    let total = n as f32 * 64.0 + (n - 1) as f32 * 8.0;
+                    let left = screen_w / 2.0 - total / 2.0;
+                    let to = (((pt.x as f32 - left) / 72.0).floor() as i32).clamp(0, n as i32 - 1) as usize;
+                    if to != from {
+                        let moved = order.remove(from);
+                        order.insert(to, moved);
+                        DOCK_DRAG.store(to, Ordering::SeqCst);
+                        println!("[shell] dock: moved to slot {to}");
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+    if msg == WM_LBUTTONUP {
+        let start = DOCK_DRAG_START.swap(usize::MAX, Ordering::SeqCst);
+        let now = DOCK_DRAG.swap(usize::MAX, Ordering::SeqCst);
+        DOCK_PRESSED.store(usize::MAX, Ordering::SeqCst);
+        ReleaseCapture();
+        if start != usize::MAX && now == start {
+            // no drag: a click launches the app
+            DOCK_CLICK.store(start, Ordering::SeqCst);
+        }
+        return 0;
+    }
+    if msg == WM_RBUTTONDOWN {
+        if let Ok(list) = DOCK_HWNDS.lock() {
+            if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
+                let app = DOCK_ORDER
+                    .lock()
+                    .ok()
+                    .and_then(|o| o.get(i).copied())
+                    .and_then(|k| APPS.get(k).map(|(n, _)| *n))
+                    .unwrap_or("?");
+                println!("[shell] dock: right-click on {app}");
             }
         }
         return 0;
@@ -1658,14 +1833,18 @@ fn main() {
 
     // the dock: six glass pills along the bottom
     let dock_apps = APPS;
-    let dock_exe: Vec<&str> = dock_apps.iter().map(|(_, exe)| *exe).collect();
-    let dock: Vec<bilva::dock::DockItem> = dock_apps
+    let mut dock_exe: Vec<&str> = dock_apps.iter().map(|(_, exe)| *exe).collect();
+    let mut dock: Vec<bilva::dock::DockItem> = dock_apps
         .iter()
         .map(|(name, _)| bilva::dock::DockItem {
             name: name.to_string(),
             width: 64.0,
         })
         .collect();
+
+    if let Ok(mut o) = DOCK_ORDER.lock() {
+        *o = (0..APPS.len()).collect();
+    }
 
     // one element window per dock icon: a click launches the app
     let dock_elements: Vec<Hwnd> = {
@@ -1943,6 +2122,7 @@ fn main() {
     // the dock element positions of the last frame (moved only on change)
     let mut last_dock_geom: Vec<(i32, i32, i32)> = Vec::new();
     let mut next_wallpaper = std::time::Instant::now();
+    let mut dock_order_seen: Vec<usize> = (0..APPS.len()).collect();
     // frame-time profile (printed every 5 s)
     let mut frame_profile = std::time::Instant::now();
     let mut frame_count: u32 = 0;
@@ -2049,11 +2229,65 @@ fn main() {
         if osd != 0 { "installed" } else { "not available" }
     );
 
+    // the window events that keep the state fresh: focus, create, destroy,
+    // name change — the shell no longer waits for the 500 ms poll
+    SHELL_HWND.store(hwnd as isize, Ordering::SeqCst);
+    let state_hooks = unsafe {
+        [
+            SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                null_mut(),
+                Some(state_hook),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            ),
+            SetWinEventHook(
+                EVENT_OBJECT_CREATE,
+                EVENT_OBJECT_CREATE,
+                null_mut(),
+                Some(state_hook),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            ),
+            SetWinEventHook(
+                EVENT_OBJECT_DESTROY,
+                EVENT_OBJECT_DESTROY,
+                null_mut(),
+                Some(state_hook),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            ),
+            SetWinEventHook(
+                EVENT_OBJECT_NAMECHANGE,
+                EVENT_OBJECT_NAMECHANGE,
+                null_mut(),
+                Some(state_hook),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            ),
+        ]
+    };
+    println!(
+        "[shell] window event hooks: {} of 4 installed",
+        state_hooks.iter().filter(|h| **h != 0).count()
+    );
+    refresh_state();
+
     println!("[shell] drawing; Ctrl+C to stop");
 
     loop {
         if quit {
             break;
+        }
+
+        // the window events set the flag: rebuild the state when they do
+        if STATE_DIRTY.swap(false, Ordering::SeqCst) {
+            refresh_state();
         }
 
         // one poll tick per 500 ms, shared by every periodic check: the clock,
@@ -2428,7 +2662,20 @@ fn main() {
             );
         }
 
-        // the dock: magnified pills, with the element windows following
+        // the dock: magnified pills, with the element windows following.
+        // A drag reorders DOCK_ORDER, so the dock list is rebuilt when it moves
+        let order_now: Vec<usize> = DOCK_ORDER.lock().map(|o| o.clone()).unwrap_or_default();
+        if order_now != dock_order_seen {
+            dock_order_seen = order_now.clone();
+            for (slot, &app) in order_now.iter().enumerate() {
+                if let Some((name, _)) = APPS.get(app) {
+                    dock[slot].name = name.to_string();
+                }
+                if let Some(exe) = APPS.get(app).map(|(_, e)| *e) {
+                    dock_exe[slot] = exe;
+                }
+            }
+        }
         let mut pointer = Point { x: 0, y: 0 };
         unsafe { GetCursorPos(&mut pointer) };
         let dock_laid = bilva::dock::layout(&dock, Some(pointer.x as f32), 120.0, 1.6, 8.0);
@@ -2677,7 +2924,22 @@ fn main() {
             let mut own: Vec<Hwnd> = vec![hwnd, element, notify_el, search_input, selector];
             own.extend(dock_elements.iter().copied());
             own.extend(start_elements.iter().copied());
-            let previews = visible_windows(&own);
+            let previews: Vec<bilva::overview::WindowPreview> = STATE
+                .lock()
+                .ok()
+                .and_then(|g| {
+                    g.as_ref().map(|st| {
+                        st.windows
+                            .iter()
+                            .filter(|w| !own.iter().any(|o| *o as isize == w.hwnd))
+                            .map(|w| bilva::overview::WindowPreview {
+                                title: w.title.clone(),
+                                rect: [w.rect[0], w.rect[1], w.width(), w.height()],
+                            })
+                            .collect()
+                    })
+                })
+                .unwrap_or_default();
             let area = [80, 120, width as i32 - 160, height as i32 - 240];
             for tile in bilva::overview::grid_layout(&previews, area, 24) {
                 let mut t = GlassParams::from_config(

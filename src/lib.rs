@@ -38,6 +38,7 @@ pub mod search;
 pub mod shaders;
 pub mod shapes;
 pub mod slot;
+pub mod state;
 pub mod startmenu;
 pub mod text;
 pub mod tiling;

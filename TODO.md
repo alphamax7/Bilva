@@ -337,3 +337,32 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
 - [x] **Elevated windows**: the policy is skip and say so — `round_foreground`
   logs `rounded corners refused for <hwnd> (elevated window?) — skipped` once
   per window when `DwmSetWindowAttribute` returns an error.
+
+## From the "glass demo, not an OS" review (2027-01-01)
+
+The critique: nothing in the shell is always there and always right — the
+surfaces are hotkeys, the data is written into the code, and no window event
+ever reaches the shell. Started on the shortest path it names.
+
+- [x] **A state store fed by events**: `bilva::state` (`ShellState`, `WindowInfo`:
+  windows in z-order, the focused one, `running_apps`, `windows_of`; 5 tests).
+  The shell installs `SetWinEventHook` for `EVENT_SYSTEM_FOREGROUND`,
+  `EVENT_OBJECT_CREATE`, `EVENT_OBJECT_DESTROY` and `EVENT_OBJECT_NAMECHANGE`
+  (they post `WM_APP_STATE`), rebuilds the state on the event instead of on the
+  500 ms poll, and the menu-bar title and the overview read from it. The app
+  name comes from `QueryFullProcessImageNameW`.
+- [x] **Dock grammar**: press (`DOCK_PRESSED`), drag to reorder (`DOCK_ORDER`,
+  the icon swaps slots under the pointer and the dock list is rebuilt), click
+  launches (only when the press did not move), right-click reports the app.
+- [ ] **Hover and press animation** — the pressed pill has no look yet (the
+  shader's press light `uJ.x` is there), no open/close tween.
+- [ ] **The real sources**: tray via `ITrayNotify`, notifications via
+  `UserNotificationListener`, media via GSMTC, volume via Core Audio,
+  brightness via dxva2; search: Everything, Windows Index, then a walk.
+- [ ] **A right-click menu** on the dock icon (close, pin, quit) — today it
+  only prints.
+- [ ] **One animation state machine** on one clock instead of show/hide on a
+  keypress.
+- [ ] **One event loop, one wgpu version, one adapter, one overlay per
+  monitor** — then the backdrop can be live.
+- [ ] **Persist the dock order** (the order lives in memory only).
