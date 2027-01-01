@@ -878,7 +878,28 @@ unsafe extern "system" fn on_ctrl(_t: u32) -> BOOL {
 }
 
 // ---------------------------------------------------------------------- main
+/// The build stamp: `BILVA_BUILD` (run.ps1 bumps and sets it) or the `BUILD`
+/// file next to where the program runs, or "dev".
+fn build_version() -> String {
+    if let Ok(v) = std::env::var("BILVA_BUILD") {
+        let v = v.trim().to_string();
+        if !v.is_empty() {
+            return v;
+        }
+    }
+    for p in ["BUILD", "../BUILD"] {
+        if let Ok(t) = std::fs::read_to_string(p) {
+            let t = t.trim().to_string();
+            if !t.is_empty() {
+                return t;
+            }
+        }
+    }
+    "dev".into()
+}
+
 fn main() {
+    println!("[bilva] build {}", build_version());
     println!("bilva-wallpaper {}", bilva_wallpaper::VERSION);
 
     // The window covers the whole virtual screen, so every monitor shows the

@@ -26,6 +26,7 @@ Copy-Item "LICENSE" $dist
 Copy-Item "NOTICE" $dist
 Copy-Item "bilva.toml.example" $dist
 Copy-Item "scripts\run.ps1" $dist
+Copy-Item "BUILD" $dist
 
 $zip = Join-Path $root "bilva-release.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }

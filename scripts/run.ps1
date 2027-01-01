@@ -4,6 +4,18 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
+# the build stamp: bumped on every run, printed first by both processes
+$buildFile = Join-Path $root "BUILD"
+$build = 0
+if (Test-Path $buildFile) {
+    $raw = (Get-Content $buildFile -Raw).Trim()
+    if ($raw -match '^\d+$') { $build = [int]$raw }
+}
+$build = $build + 1
+Set-Content -Path $buildFile -Value $build -NoNewline
+Write-Host "bilva build $build"
+$env:BILVA_BUILD = "$build"
+
 $wallpaper = Join-Path $root "bilva-wallpaper\target\release\bilva-wallpaper.exe"
 $shell = Join-Path $root "bilva-shell\target\release\bilva-shell.exe"
 

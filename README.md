@@ -156,6 +156,10 @@ From the repository root, in PowerShell:
 .\scripts\run.ps1
 ```
 
+`run.ps1` bumps the `BUILD` stamp in the repository root and prints it first
+(`bilva build N`); both programs print `[bilva] build N` as their first line, so
+a running build can always be told apart.
+
 `.\scripts\check.ps1` runs the whole check the same way — `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings` and `cargo test` for the root crate
 and the three app crates.
