@@ -31,8 +31,8 @@ placeholder value.
 - [ ] One look and one motion: one glass config, one tween clock, an open/close animation on every surface.
   **Tweens 2027-01-01:** `fade_slide` + a `Tween` per surface — search,
   start menu, settings, app switcher, volume flyout and lock screen now fade
-  and slide in on the one clock (`tokens.motion.normal_ms`). **Left:** the
-  overview, the dock menu and the file panel, and a hover/press animation.
+  and slide in on the one clock (`tokens.motion.normal_ms`), plus the file
+  panel and the overview. **Left:** the dock menu and a hover/press animation.
 - [ ] A PC Settings surface that edits `bilva.toml` from inside the app (no hand editing).
   **Started 2027-01-01:** Ctrl+Alt+P opens a card with the eight glass numbers
   as rows; clicking a row steps the value and writes `bilva.toml` through

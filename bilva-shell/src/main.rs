@@ -3057,6 +3057,8 @@ fn main() {
     let mut switch_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut flyout_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut lock_anim = bilva::anim::Tween::new(tokens.normal_speed());
+    let mut files_anim = bilva::anim::Tween::new(tokens.normal_speed());
+    let mut overview_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut last_frame = std::time::Instant::now();
 
     // frame-time profile (printed every 5 s)
@@ -4272,7 +4274,12 @@ fn main() {
             println!("[shell] settings: {line}");
             save_config(&glass_config);
         }
-        if FILES_OPEN.load(Ordering::SeqCst) {
+        files_anim.set(if FILES_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        let files_anim_a = files_anim.step(frame_dt);
+        if files_anim_a > 0.01 {
+            let files_anim_start = frame_items.len();
+            if FILES_OPEN.load(Ordering::SeqCst) {
+
             // the file panel: the current directory, one row per entry
             let cur_dir = FILE_DIR.lock().map(|d| d.clone()).unwrap_or_default();
             // the listing is cached: re-read when the folder or the sort
@@ -4315,11 +4322,19 @@ fn main() {
                 &glass_config,
                 [width as f32, height as f32],
             ));
+                    }
+            fade_slide(&mut frame_items, files_anim_start, files_anim_a, files_anim.eased(), -24.0);
         }
+
         if !OVERVIEW_OPEN.load(Ordering::SeqCst) {
             overview_captured = false;
         }
-        if OVERVIEW_OPEN.load(Ordering::SeqCst) {
+        overview_anim.set(if OVERVIEW_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        let overview_anim_a = overview_anim.step(frame_dt);
+        if overview_anim_a > 0.01 {
+            let overview_anim_start = frame_items.len();
+            if OVERVIEW_OPEN.load(Ordering::SeqCst) {
+
             let mut own: Vec<Hwnd> = vec![hwnd, element, notify_el, search_input, selector];
             own.extend(dock_elements.iter().copied());
             own.extend(start_elements.iter().copied());
@@ -4378,7 +4393,10 @@ fn main() {
                 }
                 frame_items.push(t);
             }
+                    }
+            fade_slide(&mut frame_items, overview_anim_start, overview_anim_a, overview_anim.eased(), -24.0);
         }
+
         frame_items.extend(notification_items(
             &notifications,
             width as f32,
