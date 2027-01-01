@@ -71,7 +71,12 @@ const HOTKEY_TAB_NEW: i32 = 16;
 const HOTKEY_TAB_NEXT: i32 = 17;
 const HOTKEY_SORT: i32 = 18;
 /// Ctrl+Alt+P: PC Settings (edits bilva.toml in the app).
+const VK_TAB: u32 = 0x09;
+const VK_L: u32 = 0x4C;
 const HOTKEY_SETTINGS: i32 = 21;
+/// Ctrl+Alt+Tab: the app switcher; Ctrl+Alt+L: the lock screen.
+const HOTKEY_SWITCH: i32 = 22;
+const HOTKEY_LOCK: i32 = 23;
 const VK_T: u32 = 0x54;
 const VK_Y: u32 = 0x59;
 const VK_K: u32 = 0x4B;
@@ -577,7 +582,7 @@ fn foreground_menus() -> Vec<String> {
 /// The text atlas: `TEXT_ROWS` rows of 512x128 SDF, one row per label.
 /// Row 0 is the menu-bar text, 1..=6 the start menu, 7..=14 the settings,
 /// 15..=16 the notifications, 17..=18 the dock menu.
-const TEXT_ROWS: usize = 20;
+const TEXT_ROWS: usize = 28;
 
 /// Build the atlas from `labels` and upload it; returns the row count used.
 fn build_atlas(
@@ -869,6 +874,14 @@ fn notification_items(
         );
         pill.i[0] = 1.0; // a pill
         out.push(pill);
+        // the note's title, from the text atlas (rows 15..=16)
+        out.push(atlas_text_item(
+            glass_config,
+            [width, height],
+            [cx - card_w / 2.0 + 24.0 + 60.0, cy - card_h / 2.0 + 24.0 + row * (i as f32 + 0.5)],
+            [120.0, 30.0],
+            15 + i,
+        ));
     }
     out
 }
@@ -1193,6 +1206,18 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             master_volume().map(|v| format!("{v}%")).unwrap_or_else(|| "n/a".into()),
             monitor_brightness().map(|b| format!("{b}%")).unwrap_or_else(|| "n/a".into()),
         );
+        return 0;
+    }
+    if msg == WM_HOTKEY && wparam == HOTKEY_SWITCH as usize {
+        let open = !SWITCH_OPEN.load(Ordering::SeqCst);
+        SWITCH_OPEN.store(open, Ordering::SeqCst);
+        println!("[shell] app switcher {}", if open { "open" } else { "closed" });
+        return 0;
+    }
+    if msg == WM_HOTKEY && wparam == HOTKEY_LOCK as usize {
+        let open = !LOCK_OPEN.load(Ordering::SeqCst);
+        LOCK_OPEN.store(open, Ordering::SeqCst);
+        println!("[shell] lock screen {}", if open { "open" } else { "closed" });
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_SETTINGS as usize {
@@ -1562,6 +1587,34 @@ unsafe extern "system" fn search_wndproc(
             }
             return 0;
         }
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+/// The app switcher (Ctrl+Alt+Tab): a card listing the open windows from the
+/// state store; a click brings the window to the front.
+static SWITCH_OPEN: AtomicBool = AtomicBool::new(false);
+static SWITCH_CLICK: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+static SWITCH_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+/// The window handles shown in the switcher, in row order.
+static SWITCH_LIST: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+/// The lock screen (Ctrl+Alt+L): a full-screen card with the clock.
+static LOCK_OPEN: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "system" fn switch_row_wndproc(
+    hwnd: Hwnd,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if msg == WM_LBUTTONDOWN {
+        if let Ok(list) = SWITCH_HWNDS.lock() {
+            if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
+                SWITCH_CLICK.store(i, Ordering::SeqCst);
+            }
+        }
+        return 0;
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
@@ -2358,6 +2411,8 @@ fn main() {
         (HOTKEY_TAB_NEXT, VK_Y, "Ctrl+Alt+Y (next file tab)"),
         (HOTKEY_SORT, VK_K, "Ctrl+Alt+K (file sort column)"),
         (HOTKEY_SETTINGS, VK_P, "Ctrl+Alt+P (PC Settings)"),
+        (HOTKEY_SWITCH, VK_TAB, "Ctrl+Alt+Tab (app switcher)"),
+        (HOTKEY_LOCK, VK_L, "Ctrl+Alt+L (lock screen)"),
     ] {
         let ok = unsafe { RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk) };
         println!(
@@ -2600,6 +2655,30 @@ fn main() {
             *list = rows.iter().map(|h| *h as isize).collect();
         }
         println!("[shell] settings: {} row window(s)", rows.len());
+    }
+
+    // the app switcher rows: eight hidden element windows
+    {
+        let mut rows: Vec<Hwnd> = Vec::new();
+        for _ in 0..8 {
+            let h = create_element_with(
+                "BilvaSwitchRow",
+                "Bilva Switch Row",
+                switch_row_wndproc,
+                0,
+                0,
+                300,
+                36,
+            );
+            if !h.is_null() {
+                unsafe { ShowWindow(h, SW_HIDE) };
+                rows.push(h);
+            }
+        }
+        if let Ok(mut list) = SWITCH_HWNDS.lock() {
+            *list = rows.iter().map(|h| *h as isize).collect();
+        }
+        println!("[shell] app switcher: {} row window(s)", rows.len());
     }
 
     let mut thumb_until: Option<std::time::Instant> = None;
@@ -3157,6 +3236,18 @@ fn main() {
                     want[17] = DOCK_MENU_ROWS[0].to_string();
                     want[18] = DOCK_MENU_ROWS[1].to_string();
                 }
+                if SWITCH_OPEN.load(Ordering::SeqCst) {
+                    if let Ok(g) = STATE.lock() {
+                        if let Some(st) = g.as_ref() {
+                            for (i, w) in st.windows.iter().take(8).enumerate() {
+                                want[19 + i] = w.title.clone();
+                            }
+                        }
+                    }
+                }
+                if LOCK_OPEN.load(Ordering::SeqCst) {
+                    want[27] = clock_text.clone();
+                }
                 if want != atlas_labels {
                     atlas_labels = want;
                     build_atlas(&mut glass, bytes, &atlas_labels, tw, th);
@@ -3468,6 +3559,120 @@ fn main() {
             level.i[0] = 1.0; // the level bar, a pill
             frame_items.push(level);
         }
+        // the app switcher: the state store's windows, a click brings one to
+        // the front
+        if SWITCH_OPEN.load(Ordering::SeqCst) {
+            let wins: Vec<(isize, String)> = STATE
+                .lock()
+                .ok()
+                .and_then(|g| {
+                    g.as_ref().map(|st| {
+                        st.windows
+                            .iter()
+                            .take(8)
+                            .map(|w| (w.hwnd, w.title.clone()))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .unwrap_or_default();
+            if let Ok(mut list) = SWITCH_LIST.lock() {
+                *list = wins.iter().map(|(h, _)| *h).collect();
+            }
+            if !wins.is_empty() {
+                let n = wins.len();
+                let card_w = 420i32;
+                let card_h = 16 + 44 * n as i32;
+                let card_rect = [
+                    (width as i32 - card_w) / 2,
+                    (height as i32 - card_h) / 2,
+                    card_w,
+                    card_h,
+                ];
+                let card = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [
+                        card_rect[0] as f32 + card_w as f32 / 2.0,
+                        card_rect[1] as f32 + card_h as f32 / 2.0,
+                    ],
+                    [card_w as f32, card_h as f32],
+                );
+                frame_items.push(card);
+                frame_items.extend(card_rows(
+                    card_rect,
+                    n,
+                    &glass_config,
+                    [width as f32, height as f32],
+                ));
+                for i in 0..n {
+                    let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+                    frame_items.push(atlas_text_item(
+                        &glass_config,
+                        [width as f32, height as f32],
+                        [card_rect[0] as f32 + 12.0 + 80.0, cy],
+                        [160.0, 40.0],
+                        19 + i,
+                    ));
+                }
+                if let Ok(list) = SWITCH_HWNDS.lock() {
+                    for (i, h) in list.iter().enumerate().take(n) {
+                        let h = *h as Hwnd;
+                        if h.is_null() {
+                            continue;
+                        }
+                        let y = card_rect[1] + 16 + 44 * i as i32;
+                        unsafe {
+                            SetWindowPos(
+                                h,
+                                HWND_TOPMOST,
+                                card_rect[0] + 8,
+                                y,
+                                card_w - 16,
+                                36,
+                                SWP_NOACTIVATE,
+                            );
+                            ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+                        }
+                    }
+                }
+            }
+        } else if let Ok(list) = SWITCH_HWNDS.lock() {
+            for h in list.iter() {
+                unsafe { ShowWindowAsync(*h as Hwnd, SW_HIDE) };
+            }
+        }
+        let switch_clicked = SWITCH_CLICK.swap(usize::MAX, Ordering::SeqCst);
+        if switch_clicked != usize::MAX {
+            if let Ok(list) = SWITCH_LIST.lock() {
+                if let Some(hwnd) = list.get(switch_clicked).copied() {
+                    if hwnd != 0 {
+                        unsafe { SetForegroundWindow(hwnd as Hwnd) };
+                        println!("[shell] app switcher: switched to {hwnd:#x}");
+                    }
+                }
+            }
+            SWITCH_OPEN.store(false, Ordering::SeqCst);
+        }
+
+        // the lock screen: a full-screen card with the clock
+        if LOCK_OPEN.load(Ordering::SeqCst) {
+            let mut card = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [width as f32 / 2.0, height as f32 / 2.0],
+                [width as f32, height as f32],
+            );
+            card.e[1] = 0.0; // square: it covers the screen
+            frame_items.push(card);
+            frame_items.push(atlas_text_item(
+                &glass_config,
+                [width as f32, height as f32],
+                [width as f32 / 2.0, height as f32 / 2.0],
+                [320.0, 80.0],
+                27,
+            ));
+        }
+
         if START_OPEN.load(Ordering::SeqCst) {
             // the start menu: a card with a row per app
             let card_rect = [24, height as i32 - 560, 420, 520];
