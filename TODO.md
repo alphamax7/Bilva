@@ -346,15 +346,16 @@ Open items it suggests:
   it at the pointer, toggled by **Ctrl+Alt+Z** (zoom 2.5); above zoom 3 the
   lens reads pixels with `textureLoad` (`sample_src_load`) instead of the mip
   chain.
-- [ ] **The pull gesture** (`PSPull`): shape 7 in `glass.wgsl` — `melt_sd`
+- [x] **The pull gesture** (`PSPull`): shape 7 in `glass.wgsl` — `melt_sd`
   (cubic smooth-min) + `thread_sd` (capsule) melting a thread into the panel's
   bottom edge, drawn as the black shadow shape only (`u.j.x` thread x, `u.j.y`
   pull distance, `u.i.w` melt radius). **Wired:** the notification bubble's
   element window tracks the drag (`SetCapture`, `WM_MOUSEMOVE` with
   `MK_LBUTTON`, `WM_LBUTTONUP`), the loop draws shape 7 at the card with the
   pull distance, and a pull over 40 px opens the panel.
-- [ ] **Was:** `Melt` (cubic smooth-min) + `Thread`
-  (capsule SDF) — the Notification Panel drawn out of the bubble.
+  (BubuOS's `Melt` + `Thread` — the Notification Panel drawn out of the
+  bubble; the `uE`/`uH`/`uB` extra melts for drags between windows are not
+  ported).
 - [x] **The kit fill** — `kit_fill` / `panel_fill` / `dock_day` / `menu_day` /
   `set_lum` / `lum3` in `glass.wgsl`, driven by `u.k.z` (0 off, 1 dock dark …
   1.3 dock light, 2 menu … 2.3 menu light, 3/4 windows, 6/7 buttons, 8 dock
