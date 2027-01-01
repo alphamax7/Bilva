@@ -427,6 +427,9 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   node_modules/target/Windows, scores 100 exact / 80 prefix / 60 substring /
   30 subsequence; 4 tests) and Quick Search falls back to it when no app
   matches (walks `%USERPROFILE%`, prints the top 5, opens the first).
+  **And 2027-01-01:** the Everything SDK lookup runs before the walk
+  (`everything_search`, `bilva::everything::escape_query`). **Left:** the
+  Windows Index OLE DB client (the worst index of the three).
 - [x] **Taskbar guard** — **not needed in v1**: Bilva does not hide the native
   taskbar, so nothing can bring it back. The protocol to copy if a taskbar
   replacement ever ships (Seelen UI: `WH_CALLWNDPROC`, suppress
