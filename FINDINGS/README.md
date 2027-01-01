@@ -26,6 +26,14 @@ Not on the Themia list, but read the same day:
 |---|---|---|---|
 | [rusty-hub.md](rusty-hub.md) | three repos called "Rusty Hub" (Leinnan, lKuroiKage, rusty-win-tools) | MIT, MIT, none | tray-icon hide/restore, per-app GPU/CPU usage via PDH, a declarative `mod.toml` settings schema, an egui command queue, snapshot UI tests |
 
+Read on 2027-01-01, from a static reverse-engineering report of the closed
+BubuOS installer and the shader compiled into the exe:
+
+| file | what it is | licence | verdict |
+|---|---|---|---|
+| [bubuos-app-1.8.2.md](bubuos-app-1.8.2.md) | what the closed BubuOS 1.8.2 app does: unpacking, PE facts, architecture, feature surface, registry/network, security | **not** MIT (app) | the design knowledge: window-class-per-input, rider vs overlay, `GpuPreference=1`, Everything IPC, per-part frame-time logs |
+| [bubuos-glass-embedded.md](bubuos-glass-embedded.md) | the shader inside `BubuOS.exe` (537 lines) vs the public `glass.hlsl` (416) | closed copy of an MIT shader | the liquid merge drawn per piece, `KitFlow`, the loupe, the pull (`Melt`/`Thread`), `PSFrame` with an occlusion list |
+
 ## The three things this folder adds to FINDINGS.md
 
 1. **Lively documents the answer to Bilva's open question.** Its `WinDesktopCore.cs`

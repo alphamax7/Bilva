@@ -29,6 +29,14 @@ Companion documents:
 | `docs/index.html` | the marketing site, which also runs the shader live | MIT |
 | `docs/BubuOS-Setup.exe` | the built app, 4.9 MB | **not** MIT |
 
+Later (2027-01-01): a static reverse-engineering report of the installer and
+the shader compiled into the app were read — see
+[`FINDINGS/bubuos-app-1.8.2.md`](FINDINGS/bubuos-app-1.8.2.md) and
+[`FINDINGS/bubuos-glass-embedded.md`](FINDINGS/bubuos-glass-embedded.md). The
+embedded shader is a newer build with a `Flow` neighbour buffer (the liquid
+merge, drawn per piece), `KitFlow`, a magnifier (`PSLoupe`), the pull
+(`PSPull`) and a frame pass with an occlusion list.
+
 `NOTICE.md` is explicit: the MIT licence covers `shader/`, `examples/`, `tools/`, `docs/glass.js` and `docs/index.html` only. **The app source is not public** — the README's "build it yourself" instructions point at `build.bat`, `BUILD.txt`, `installer/BubuOS.iss`, `fonts/`, `art/`, `cursors/`, `sounds/` and `gen_res.py`, none of which are in the repository. So the only thing that can be reused is the shader and its web harness. That is enough: the shader is the interesting part.
 
 ### What the app is (from the README)
