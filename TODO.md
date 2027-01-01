@@ -429,15 +429,19 @@ Ghidra 12.2, full analyzer set) — APIs BubuOS calls and Bilva never mentions:
 - [ ] **`SHAppBarMessage` for the menu bar** — `ABM_QUERYPOS` (2) then
   `ABM_SETPOS` (3) on the bar's edge (`FUN_1400be1c0`), `ABM_NEW` (0) /
   `ABM_REMOVE` (1) / `ABM_GETSTATE` (4) / `ABM_SETSTATE` (10).
-- [ ] **Natural sort in the file panel** — `StrCmpLogicalW` instead of
-  `to_lowercase()` (`src/filemanager.rs`): `file2` before `file10`.
+- [x] **Natural sort in the file panel** — `bilva::filemanager::natural_cmp`
+  (digit runs compared as numbers, the rest case-insensitive; `file2` before
+  `file10`, `file007 == file7`), 2 tests. Pure Rust, so it sorts the same on
+  every machine as `StrCmpLogicalW` does.
 - [ ] **Wi-Fi SSID and signal** — `WlanQueryInterface(…, 7 = current_connection)`
   after `WlanEnumInterfaces` (`FUN_140141370`); Bilva has only
   `InternetGetConnectedState`.
-- [ ] **`SystemParametersInfoW`**: `SPI_GETDESKWALLPAPER` (0x73) for the wallpaper
-  path, `SPI_GETCLIENTAREAANIMATION` (0x1042) as an "animations off" flag for the
-  tween / pause rule.
-- [ ] **Idle + session events** — `GetLastInputInfo`, `WTSRegisterSessionNotification`
-  (lock/unlock), `RegisterPowerSettingNotification` (AC/battery pushed).
-- [ ] **`ShowWindowAsync`** for show/hide so a hung app cannot block the shell;
-  `IsIconic` / `IsZoomed` for the dock dot and the "maximised stays square" rule.
+- [x] **`SystemParametersInfoW`**: `SPI_GETDESKWALLPAPER` (0x73) prints the
+  desktop wallpaper path at start-up; `SPI_GETCLIENTAREAANIMATION` (0x1042)
+  makes every tween complete in one frame when animations are off.
+- [ ] **Idle + session events** — `GetLastInputInfo` **done** (idle seconds in
+  the 5 s profile line). **Left:** `WTSRegisterSessionNotification`
+  (lock/unlock) and `RegisterPowerSettingNotification` (AC/battery pushed).
+- [x] **`ShowWindowAsync`** for the overlay's show/hide (a hung app cannot block
+  the shell) and `IsIconic` for the dock dot (a minimised window's dot is 6 px
+  instead of 8); `IsZoomed` is wrapped in `window_flags`.

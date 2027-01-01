@@ -336,6 +336,20 @@ fn animations_on() -> bool {
     on != 0
 }
 
+/// The desktop wallpaper path (`SPI_GETDESKWALLPAPER`, 0x73), as Explorer
+/// reads it.
+fn wallpaper_path() -> String {
+    let mut buf = [0u16; 512];
+    unsafe {
+        let ok = SystemParametersInfoW(0x73, buf.len() as u32, buf.as_mut_ptr() as *mut c_void, 0);
+        if ok == 0 {
+            return String::new();
+        }
+    }
+    let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..n])
+}
+
 /// Seconds since the last key or mouse input (`GetLastInputInfo`).
 fn idle_seconds() -> u32 {
     let mut li = LastInputInfo {
@@ -2602,6 +2616,13 @@ fn main() {
         }
     );
 
+    println!(
+        "[shell] desktop wallpaper: {}",
+        {
+            let p = wallpaper_path();
+            if p.is_empty() { "(none)".to_string() } else { p }
+        }
+    );
     println!("[shell] drawing; Ctrl+C to stop");
 
     loop {
