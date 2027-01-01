@@ -1,6 +1,6 @@
 # Run the whole check locally: format, clippy, tests for every crate.
 #   .\scripts\check.ps1
-# Stops at the first failure — PowerShell does not do that on a native
+# Stops at the first failure: PowerShell does not do that on a native
 # command's exit code by itself, so every cargo call is checked here.
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
