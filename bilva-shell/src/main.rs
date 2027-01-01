@@ -2435,8 +2435,7 @@ static DOCK_ORDER: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new
 
 /// The dock's right-click menu: the slot it is open for, the row clicked and
 /// the two row windows.
-static DOCK_MENU: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
+static DOCK_MENU: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
 static DOCK_MENU_CLICK: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(usize::MAX);
 static DOCK_MENU_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
@@ -3657,13 +3656,14 @@ fn main() {
         }
     );
 
-    println!(
-        "[shell] desktop wallpaper: {}",
-        {
-            let p = wallpaper_path();
-            if p.is_empty() { "(none)".to_string() } else { p }
+    println!("[shell] desktop wallpaper: {}", {
+        let p = wallpaper_path();
+        if p.is_empty() {
+            "(none)".to_string()
+        } else {
+            p
         }
-    );
+    });
     // window placements: restore the saved position/size per title (clamped
     // to the screen), like Impossible OS's wm_reg_placement
     {
@@ -3711,9 +3711,8 @@ fn main() {
 
     // pushed events: session lock/unlock and the power source
     let session_ok = unsafe { WTSRegisterSessionNotification(hwnd, 0) } != 0;
-    let power_notify = unsafe {
-        RegisterPowerSettingNotification(hwnd, &GUID_ACDC_POWER_SOURCE, 0)
-    };
+    let power_notify =
+        unsafe { RegisterPowerSettingNotification(hwnd, &GUID_ACDC_POWER_SOURCE, 0) };
     println!(
         "[shell] session notifications: {}, power notification: {}",
         if session_ok { "on" } else { "off" },
@@ -4736,7 +4735,11 @@ fn main() {
         }
 
         // the lock screen: a full-screen card with the clock
-        lock_anim.set(if LOCK_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        lock_anim.set(if LOCK_OPEN.load(Ordering::SeqCst) {
+            1.0
+        } else {
+            0.0
+        });
         let lock_anim_a = lock_anim.step(frame_dt);
         if lock_anim_a > 0.01 {
             let lock_anim_start = frame_items.len();
@@ -4766,8 +4769,11 @@ fn main() {
             );
         }
 
-
-        start_anim.set(if START_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        start_anim.set(if START_OPEN.load(Ordering::SeqCst) {
+            1.0
+        } else {
+            0.0
+        });
         let start_anim_a = start_anim.step(frame_dt);
         if start_anim_a > 0.01 {
             let start_anim_start = frame_items.len();
@@ -5105,8 +5111,7 @@ fn main() {
 
         // the liquid merge: every dock pill flows into its neighbours, so the
         // seam between two touching icons disappears (FlowSd / FlowOwn)
-        let mut dock_flows: Vec<FlowParams> =
-            vec![FlowParams::default(); frame_items.len()];
+        let mut dock_flows: Vec<FlowParams> = vec![FlowParams::default(); frame_items.len()];
         for i in 0..dock_laid.len().min(12) {
             let (cx, _) = dock_laid[i];
             let mut f = FlowParams::default();
