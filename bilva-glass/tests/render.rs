@@ -303,7 +303,7 @@ fn the_wallpaper_texture_is_refracted_when_the_item_asks_for_it() {
     glass.set_backdrop(&backdrop());
     // a flat green wallpaper: unmistakable next to the checker backdrop
     let mut wallpaper = vec![0u8; (W * H * 4) as usize];
-    for p in wallpaper.chunks_exact_mut(4) {
+    for p in wallpaper.as_chunks_mut::<4>().0 {
         p[0] = 20;
         p[1] = 220;
         p[2] = 40;

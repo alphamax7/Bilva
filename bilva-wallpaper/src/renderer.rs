@@ -732,7 +732,11 @@ impl Renderer {
                 label: Some("frame"),
             });
 
-        let groups = (COLS.div_ceil(8), ROWS.div_ceil(8), PARTICLE_COUNT.div_ceil(64));
+        let groups = (
+            COLS.div_ceil(8),
+            ROWS.div_ceil(8),
+            PARTICLE_COUNT.div_ceil(64),
+        );
 
         encoder.clear_buffer(&self.spray_prio, 0, None);
 

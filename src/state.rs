@@ -63,7 +63,9 @@ impl ShellState {
 
     /// The focused window's title, or empty.
     pub fn focused_title(&self) -> &str {
-        self.focused_window().map(|w| w.title.as_str()).unwrap_or("")
+        self.focused_window()
+            .map(|w| w.title.as_str())
+            .unwrap_or("")
     }
 
     /// The applications that have a window, once each, in z-order.
@@ -124,8 +126,15 @@ mod tests {
     #[test]
     fn running_apps_are_listed_once_in_z_order() {
         let mut s = ShellState::new();
-        s.set_windows(vec![w(1, "A1", "notepad"), w(2, "B", "calc"), w(3, "A2", "notepad")]);
-        assert_eq!(s.running_apps(), vec!["notepad".to_string(), "calc".to_string()]);
+        s.set_windows(vec![
+            w(1, "A1", "notepad"),
+            w(2, "B", "calc"),
+            w(3, "A2", "notepad"),
+        ]);
+        assert_eq!(
+            s.running_apps(),
+            vec!["notepad".to_string(), "calc".to_string()]
+        );
         assert!(s.is_running("calc"));
         assert!(!s.is_running("paint"));
         assert_eq!(s.windows_of("notepad").len(), 2);

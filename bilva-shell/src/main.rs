@@ -959,37 +959,6 @@ unsafe extern "system" fn collect_window(hwnd: Hwnd, lparam: isize) -> i32 {
     1
 }
 
-/// The visible top-level windows, for the overview (`bilva::overview`).
-fn visible_windows(own: &[Hwnd]) -> Vec<bilva::overview::WindowPreview> {
-    unsafe {
-        let mut list: Vec<Hwnd> = Vec::new();
-        EnumWindows(collect_window, &mut list as *mut Vec<Hwnd> as isize);
-        list.into_iter()
-            .filter(|h| !own.iter().any(|o| o == h))
-            .filter_map(|h| {
-                let mut buf = [0u16; 128];
-                let n = GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32);
-                if n <= 0 {
-                    return None;
-                }
-                let mut r = Rect::default();
-                if GetWindowRect(h, &mut r) == 0 {
-                    return None;
-                }
-                let w = r.right - r.left;
-                let hgt = r.bottom - r.top;
-                if w < 80 || hgt < 80 {
-                    return None;
-                }
-                Some(bilva::overview::WindowPreview {
-                    title: String::from_utf16_lossy(&buf[..n as usize]),
-                    rect: [r.left, r.top, w, hgt],
-                })
-            })
-            .collect()
-    }
-}
-
 /// Snap the foreground window into one zone of a 2x2 grid over the screen
 /// (`bilva::tiling`), with an 8 px gap.
 fn snap_foreground(cols: i32, rows: i32, zone: usize) {
@@ -1409,8 +1378,7 @@ unsafe extern "system" fn start_row_wndproc(
 /// The dock's press/drag state and the display order of the apps.
 static DOCK_PRESSED: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(usize::MAX);
-static DOCK_DRAG: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
+static DOCK_DRAG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
 static DOCK_DRAG_START: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(usize::MAX);
 static DOCK_ORDER: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
@@ -1449,7 +1417,8 @@ unsafe extern "system" fn dock_wndproc(
                     // the resting layout: 64 px icons with an 8 px gap
                     let total = n as f32 * 64.0 + (n - 1) as f32 * 8.0;
                     let left = screen_w / 2.0 - total / 2.0;
-                    let to = (((pt.x as f32 - left) / 72.0).floor() as i32).clamp(0, n as i32 - 1) as usize;
+                    let to = (((pt.x as f32 - left) / 72.0).floor() as i32).clamp(0, n as i32 - 1)
+                        as usize;
                     if to != from {
                         let moved = order.remove(from);
                         order.insert(to, moved);
@@ -1881,7 +1850,11 @@ fn main() {
     }
     println!(
         "[shell] dock order from {}",
-        if dock_order_path.exists() { "dock.txt" } else { "defaults" }
+        if dock_order_path.exists() {
+            "dock.txt"
+        } else {
+            "defaults"
+        }
     );
 
     // one element window per dock icon: a click launches the app
@@ -2007,9 +1980,7 @@ fn main() {
                     glass.set_backdrop(&backdrop);
                     println!("[shell] backdrop captured ({w}x{h}), mean {mean:.1} of 255");
                 } else {
-                    println!(
-                        "[shell] capture is {w}x{h}, the layer is {width}x{height} — skipped"
-                    );
+                    println!("[shell] capture is {w}x{h}, the layer is {width}x{height} — skipped");
                 }
             }
             None => println!("[shell] the capture stayed black — drawing without a backdrop"),
@@ -2243,7 +2214,7 @@ fn main() {
     // the one clock every tween steps on
     let mut search_anim = bilva::anim::Tween::new(7.0);
     let mut last_frame = std::time::Instant::now();
-    let mut frame_dt: f32 = 0.016;
+
     // frame-time profile (printed every 5 s)
     let mut frame_profile = std::time::Instant::now();
     let mut frame_count: u32 = 0;
@@ -2410,7 +2381,7 @@ fn main() {
             break;
         }
 
-        frame_dt = last_frame.elapsed().as_secs_f32().min(0.1);
+        let frame_dt = last_frame.elapsed().as_secs_f32().min(0.1);
         last_frame = std::time::Instant::now();
 
         // the window events set the flag: rebuild the state when they do
@@ -2502,7 +2473,10 @@ fn main() {
         // a click on the notification card dismisses the newest note
         if NOTIFY_CLICKED.swap(false, Ordering::SeqCst) && !notifications.items.is_empty() {
             notifications.dismiss(0);
-            println!("[shell] notification dismissed ({} left)", notifications.items.len());
+            println!(
+                "[shell] notification dismissed ({} left)",
+                notifications.items.len()
+            );
             sync_notify_element(notify_el, width as i32, notifications.items.len());
         }
 
@@ -2857,7 +2831,11 @@ fn main() {
 
         let mut frame_items = items.clone();
         // the search panel fades and slides in on one tween (bilva::anim)
-        search_anim.set(if SEARCH_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        search_anim.set(if SEARCH_OPEN.load(Ordering::SeqCst) {
+            1.0
+        } else {
+            0.0
+        });
         let search_a = search_anim.step(frame_dt);
         if search_a > 0.01 {
             let search_start = frame_items.len();
@@ -3118,33 +3096,29 @@ fn main() {
         ));
         let dock_wallpaper = WALLPAPER_COUNTER.load(Ordering::SeqCst) != 0 || wallpaper_ready;
         let pressed_slot = DOCK_PRESSED.load(Ordering::SeqCst);
-        frame_items.extend(
-            dock_laid
-                .iter()
-                .enumerate()
-                .zip(dock.iter())
-                .map(|((slot, &(cx, scale)), item)| {
-                    let size = item.width * scale;
-                    let mut p = GlassParams::from_config(
-                        &glass_config,
-                        [width as f32, height as f32],
-                        [width as f32 / 2.0 + cx, height as f32 - 80.0],
-                        [size, size],
-                    );
-                    p.i[0] = 1.0; // a pill
-                    if dock_wallpaper {
-                        p.k[0] = 1.0; // refract the live wallpaper, not the capture
-                    }
-                    if slot == pressed_slot {
-                        // the pressed look: the shader's press light (uJ.x)
-                        p.j[0] = 1.0;
-                        p.j[1] = 0.0;
-                        p.j[2] = 0.0;
-                        p.j[3] = size * 0.6;
-                    }
-                    p
-                }),
-        );
+        frame_items.extend(dock_laid.iter().enumerate().zip(dock.iter()).map(
+            |((slot, &(cx, scale)), item)| {
+                let size = item.width * scale;
+                let mut p = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [width as f32 / 2.0 + cx, height as f32 - 80.0],
+                    [size, size],
+                );
+                p.i[0] = 1.0; // a pill
+                if dock_wallpaper {
+                    p.k[0] = 1.0; // refract the live wallpaper, not the capture
+                }
+                if slot == pressed_slot {
+                    // the pressed look: the shader's press light (uJ.x)
+                    p.j[0] = 1.0;
+                    p.j[1] = 0.0;
+                    p.j[2] = 0.0;
+                    p.j[3] = size * 0.6;
+                }
+                p
+            },
+        ));
 
         if performance_mode {
             // u.k.w = 1: the shader's 8-tap performance path

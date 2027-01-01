@@ -15,6 +15,8 @@
 //!   6. paint from WM_PAINT with StretchDIBits
 //!
 //! Ctrl+C restores your real wallpaper.
+#![allow(clippy::upper_case_acronyms)] // Win32 names kept as Windows spells them
+
 
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -89,7 +91,7 @@ fn publish_frame(frame: &[u8]) {
         let seq = (*hdr.add(2) | 1).wrapping_add(2);
         *hdr.add(2) = seq;
         let dst = (view as *mut u8).add(16);
-        for (i, p) in frame.chunks_exact(4).enumerate() {
+        for (i, p) in frame.as_chunks::<4>().0.iter().enumerate() {
             let o = i * 4;
             *dst.add(o) = p[2];
             *dst.add(o + 1) = p[1];
@@ -388,7 +390,7 @@ const WINEVENT_OUTOFCONTEXT: u32 = 0x0000;
 const WM_APP_RESLOT: UINT = 0x8001;
 
 thread_local! {
-    static STATE: RefCell<Option<Host>> = RefCell::new(None);
+    static STATE: RefCell<Option<Host>> = const { RefCell::new(None) };
 }
 
 struct Host {
@@ -554,7 +556,13 @@ fn draw_frame(hwnd: HWND) {
         host.renderer.render(t, Some((mx, my)));
         let rgba = host.renderer.read_pixels();
 
-        for (dst, src) in host.frame.chunks_exact_mut(4).zip(rgba.chunks_exact(4)) {
+        for (dst, src) in host
+            .frame
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(rgba.as_chunks::<4>().0)
+        {
             dst[0] = src[2];
             dst[1] = src[1];
             dst[2] = src[0];
@@ -1081,7 +1089,7 @@ fn main() {
             }
         }
         if let Ok(mut list) = MONITOR_HWNDS.lock() {
-            *list = all.iter().map(|h| *h as isize).collect();
+            *list = all.iter().map(|h| *h).collect();
         }
         println!(
             "[wallpaper] {} monitor window(s) over {} monitor(s)",
