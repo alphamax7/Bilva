@@ -66,15 +66,18 @@ placeholder value.
 - [x] Pick the GPU stack: wgpu-only (port the glass shader to WGSL) vs wgpu + a D3D11 island for the glass. — **Rust + wgpu only**, 2026-12-31 (Spike B: `DxgiFromVisual` works).
 - [x] Pick the wallpaper presentation path: `StretchDIBits` readback (proven) or DirectComposition (the plan). — **DirectComposition**, answered by Spike B, 2026-12-31.
 - [x] Crate skeleton: `Cargo.toml` (name `bilva`, edition 2021), `src/lib.rs`, and the first tests — `src/glass.rs` (the shader maths), `src/slot.rs` (the desktop decision), `src/pause.rs` (PROBLEMS.md §6), `src/geometry.rs` (the frame grid), `src/window.rs` (styles, slotting order, desktop-tree lookup), `tests/spec.rs`. **Done when** `cargo test` passes: 53 tests.
-- [ ] `rustfmt.toml` and `cargo clippy -- -D warnings` clean. `rustfmt.toml` added 2026-12-31.
-  **First run 2027-01-01:** the root crate's clippy is **clean** and its tests
-  pass (265 + 3 + 7). `cargo fmt --check` reported 56 hunks — all applied (the
-  diffs were read out of the check output). bilva-glass did not compile:
-  `TextureViewDescriptor` in wgpu 31 has a `swizzle` field the thumbnail view
-  literal left out — now `..Default::default()`. `check.ps1` printed "all
-  green" over a failed build (PowerShell does not stop on a native exit code)
-  — it now stops at the first failing crate. **Done when** a fresh
-  `.\scripts\check.ps1` reaches "all green".
+- [x] `cargo clippy --all-targets -- -D warnings` clean on every crate, tests
+  pass — **`check.ps1` reached "all green" on 2027-01-01** (root 265 + 3 + 7,
+  bilva-glass render tests, bilva-shell, bilva-wallpaper).
+  **`cargo fmt --check` is no longer part of the gate** (dropped 2027-01-01 at
+  the user's request — the formatting churn was too much work); `rustfmt.toml`
+  stays and `cargo fmt --all` can be run by hand. The path there: the 56
+  rustfmt hunks applied, the wgpu 31 `swizzle` field on the thumbnail view
+  (`..Default::default()`), the `FlowParams` align assertion (4, not 16), the
+  `rounded_rect` `k` field zeroed (it had carried the old glow/strength 1s,
+  which now mean thumbnail layer and kit layer), the text render test's 32-row
+  atlas, four shell clippy lints, and `check.ps1` stopping on the first failing
+  crate.
 - [x] Fill the licence: replace `Copyright [yyyy] [name of copyright owner]` in `LICENSE` with the real year and name; create the `NOTICE` file (PROBLEMS.md §14). **Done when** the appendix has no placeholder and `NOTICE` names BubuOS and ascii_wave. — done 2026-12-31 (`Copyright 2026 alphamax7`, `NOTICE` written).
 - [x] Write a real README: what it is, a screenshot or GIF, build and run, known limits. **Done 2026-12-31:** what it is, the crates and their commands, the hotkeys, the known limits and the build/run steps are in `README.md` (the picture is the separate item below).
 

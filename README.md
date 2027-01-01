@@ -165,9 +165,10 @@ then opens and closes every surface in turn, one per tick, forever
 (`bilva build N`); both programs print `[bilva] build N` as their first line, so
 a running build can always be told apart.
 
-`.\scripts\check.ps1` runs the whole check the same way — `cargo fmt --check`,
-`cargo clippy --all-targets -- -D warnings` and `cargo test` for the root crate
-and the three app crates.
+`.\scripts\check.ps1` runs the whole check the same way — `cargo clippy
+--all-targets -- -D warnings` and `cargo test` for the root crate and the three
+app crates. Formatting is not gated: run `cargo fmt --all` by hand if you want
+it (`rustfmt.toml` is still there).
 
 It builds both binaries in release mode if they are missing, starts
 `bilva-wallpaper` (the shoreline behind the desktop icons) and then
