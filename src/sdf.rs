@@ -55,7 +55,7 @@ pub fn coverage_to_sdf(coverage: &[u8], width: usize, height: usize) -> Vec<f32>
     }
 
     const D: f32 = 1.0;
-    const D2: f32 = 1.414_213_5;
+    const D2: f32 = std::f32::consts::SQRT_2;
 
     // forward pass: top-left to bottom-right
     for y in 0..height {
@@ -149,13 +149,13 @@ mod tests {
 
     #[test]
     fn an_empty_bitmap_is_all_air() {
-        let sdf = coverage_to_sdf(&vec![0u8; 16], 4, 4);
+        let sdf = coverage_to_sdf(&[0u8; 16], 4, 4);
         assert!(sdf.iter().all(|&d| d > 0.0));
     }
 
     #[test]
     fn a_full_bitmap_is_all_ink() {
-        let sdf = coverage_to_sdf(&vec![255u8; 16], 4, 4);
+        let sdf = coverage_to_sdf(&[255u8; 16], 4, 4);
         assert!(sdf.iter().all(|&d| d < 0.0));
     }
 

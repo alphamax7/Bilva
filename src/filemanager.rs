@@ -27,7 +27,7 @@ pub fn sort(entries: &mut [Entry], key: SortKey, ascending: bool) {
         let by_key = match key {
             SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
             SortKey::Size => a.size.cmp(&b.size),
-            SortKey::Kind => extension(&a.name).cmp(&extension(&b.name)),
+            SortKey::Kind => extension(a.name.as_str()).cmp(&extension(b.name.as_str())),
         };
         if ascending {
             by_key.then_with(|| a.name.cmp(&b.name))
