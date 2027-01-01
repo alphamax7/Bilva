@@ -2049,6 +2049,17 @@ const WM_CHAR: u32 = 0x0102;
 const WM_KEYDOWN: u32 = 0x0100;
 const VK_RETURN: usize = 0x0D;
 const VK_ESCAPE: usize = 0x1B;
+const VK_DOWN_KEY: usize = 0x28;
+const VK_UP_KEY: usize = 0x26;
+/// The selected row of the search results (arrow keys move it, Enter opens it).
+static SEARCH_SEL: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+/// The ranked app matches for the current query.
+fn ranked_apps(query: &str) -> Vec<&'static str> {
+    let names: Vec<&str> = APPS.iter().map(|(n, _)| *n).collect();
+    bilva::search::rank(query, &names)
+}
 
 unsafe extern "system" fn search_wndproc(
     hwnd: Hwnd,
@@ -2063,11 +2074,28 @@ unsafe extern "system" fn search_wndproc(
             } else if (32..127).contains(&wparam) && q.len() < 40 {
                 q.push(wparam as u8 as char);
             }
+            SEARCH_SEL.store(0, Ordering::SeqCst); // a new query starts at the top
             println!("[shell] search: \"{}\"", *q);
         }
         return 0;
     }
     if msg == WM_KEYDOWN {
+        if wparam == VK_DOWN_KEY || wparam == VK_UP_KEY {
+            // the arrow keys move the selection down and up the results
+            let query = SEARCH_QUERY.lock().map(|q| q.clone()).unwrap_or_default();
+            let n = ranked_apps(&query).len();
+            if n > 0 {
+                let sel = SEARCH_SEL.load(Ordering::SeqCst);
+                let sel = if wparam == VK_DOWN_KEY {
+                    (sel + 1).min(n - 1)
+                } else {
+                    sel.saturating_sub(1)
+                };
+                SEARCH_SEL.store(sel, Ordering::SeqCst);
+                println!("[shell] search: selection {}/{}", sel + 1, n);
+            }
+            return 0;
+        }
         if wparam == VK_ESCAPE {
             SEARCH_OPEN.store(false, Ordering::SeqCst);
             ShowWindowAsync(hwnd, SW_HIDE);
@@ -2087,8 +2115,10 @@ unsafe extern "system" fn search_wndproc(
                 .first()
                 .and_then(|n| bilva::search::score(&query, n))
                 .unwrap_or(0);
-            if let Some(&name) = ranked.first() {
-                if app_score >= 60 {
+            let sel = SEARCH_SEL.load(Ordering::SeqCst).min(ranked.len().saturating_sub(1));
+            let chosen = ranked.get(sel).copied().or(ranked.first().copied());
+            if let Some(name) = chosen {
+                if app_score >= 60 || sel > 0 {
                     if let Some((_, exe)) = APPS.iter().find(|(n, _)| *n == name) {
                         let ok = launch(exe);
                         println!(
@@ -2497,6 +2527,8 @@ unsafe extern "system" fn dock_wndproc(
 /// The notification bubble's pull: the pointer drags it down and the panel
 /// melts out of it (BubuOS's PSPull). 0 = not pulling.
 static NOTIFY_PULL: AtomicI32 = AtomicI32::new(0);
+/// Right-click on the bubble: dismiss all of them.
+static NOTIFY_DISMISS_ALL: AtomicBool = AtomicBool::new(false);
 static NOTIFY_PULL_START: AtomicI32 = AtomicI32::new(0);
 
 unsafe extern "system" fn notify_wndproc(
@@ -2506,6 +2538,10 @@ unsafe extern "system" fn notify_wndproc(
     lparam: isize,
 ) -> isize {
     let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+    if msg == WM_RBUTTONDOWN {
+        NOTIFY_DISMISS_ALL.store(true, Ordering::SeqCst);
+        return 0;
+    }
     if msg == WM_LBUTTONDOWN {
         NOTIFY_PULL_START.store(y, Ordering::SeqCst);
         NOTIFY_PULL.store(0, Ordering::SeqCst);
@@ -3817,6 +3853,12 @@ fn main() {
         }
 
         // a click on the notification card dismisses the newest note
+        if NOTIFY_DISMISS_ALL.swap(false, Ordering::SeqCst) {
+            let n = notifications.items.len();
+            notifications.items.clear();
+            println!("[shell] notification: all dismissed ({n})");
+            sync_notify_element(notify_el, width as i32, notifications.items.len());
+        }
         if NOTIFY_CLICKED.swap(false, Ordering::SeqCst) && !notifications.items.is_empty() {
             notifications.dismiss(0);
             println!(
@@ -4393,12 +4435,20 @@ fn main() {
             );
             results_card.e[1] = 20.0;
             frame_items.push(results_card);
+            let results_rows_start = frame_items.len();
             frame_items.extend(card_rows(
                 card_rect,
                 ranked.len(),
                 &glass_config,
                 [width as f32, height as f32],
             ));
+            // the arrow-key selection lights its row (like a hover)
+            let sel = SEARCH_SEL.load(Ordering::SeqCst);
+            if sel < ranked.len() {
+                if let Some(row) = frame_items.get_mut(results_rows_start + sel) {
+                    row.j[0] = 0.55;
+                }
+            }
             if search_a < 0.999 {
                 for it in frame_items[search_start..].iter_mut() {
                     it.f[3] *= search_a;
