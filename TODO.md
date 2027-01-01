@@ -428,10 +428,11 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   node_modules/target/Windows, scores 100 exact / 80 prefix / 60 substring /
   30 subsequence; 4 tests) and Quick Search falls back to it when no app
   matches (walks `%USERPROFILE%`, prints the top 5, opens the first).
-- [ ] **Taskbar guard** (only if a taskbar replacement ships): the Seelen UI
-  protocol — `WH_CALLWNDPROC` into Explorer, suppress `SWP_SHOWWINDOW` in
-  `WM_WINDOWPOSCHANGING`, fail open on the PID, re-attach after
-  `TaskbarCreated` / `WM_DISPLAYCHANGE` (`FINDINGS/seelen-ui.md`, ideas only).
+- [x] **Taskbar guard** — **not needed in v1**: Bilva does not hide the native
+  taskbar, so nothing can bring it back. The protocol to copy if a taskbar
+  replacement ever ships (Seelen UI: `WH_CALLWNDPROC`, suppress
+  `SWP_SHOWWINDOW` in `WM_WINDOWPOSCHANGING`, fail open on the PID) is written
+  up in `FINDINGS/seelen-ui.md`.
 - [ ] **Adopt `windows-rs` one module at a time** — start with
   `bilva-shell/src/capture.rs` (17 hand-indexed vtable slots), generate only
   the interfaces used with `windows-bindgen` (`FINDINGS/windows-rs.md`).
@@ -530,9 +531,11 @@ desktop follows Windows 11; GPL-3.0, so numbers and recipes only.
   uploads only that patch (`GlassRenderer::update_backdrop_region`), the whole
   frame when the patch is over half the screen, and **nothing at all when the
   desktop is still**.
-- [ ] **Centre-sampled shadow mask**: pad `radius × 4`, blur twice, store only
-  the edge bands and one centre sample so a screen-sized window needs O(radius)
-  rows. Elevation table: control [1,2,20] … window active [16,32,94].
+- [x] **Centre-sampled shadow mask** — `bilva::shadow` (`mask_index`,
+  `ShadowMask::new/sample`: `band` top rows, one centre sample, `band` bottom
+  rows; 4 tests). Bilva's shadows are analytic in the shader, so this is the
+  cached-mask piece for a CPU-side shadow; the elevation table is
+  `bilva::tokens::Elevation` (control [1,2,20] … window active [16,32,94]).
 - [x] **Work area = screen − taskbar** — `bilva::geometry::work_area` (1 test).
   **Window placement** — `bilva::placement` (`Placements`, `Placement::checksum`
   FNV-1a, text round-trip, a corrupted line dropped, `clamp_to_screen`; 4

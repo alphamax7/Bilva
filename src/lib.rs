@@ -36,6 +36,7 @@ pub mod notifications;
 pub mod overview;
 pub mod pause;
 pub mod placement;
+pub mod shadow;
 pub mod quality;
 pub mod screenshots;
 pub mod sdf;
