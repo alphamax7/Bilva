@@ -2145,6 +2145,16 @@ fn main() {
     let window = [width as f32, height as f32];
     let centre = [width as f32 / 2.0, height as f32 / 2.0];
     let size = [600.0, 220.0];
+    // design tokens: radius, size, spacing, motion (FINDINGS/impossible-os.md)
+    let tokens_path = std::path::Path::new("tokens.json");
+    let tokens = std::fs::read_to_string(tokens_path)
+        .map(|t| bilva::tokens::Tokens::from_json(&t))
+        .unwrap_or_default();
+    println!(
+        "[shell] tokens from {} (normal motion {} ms)",
+        if tokens_path.exists() { "tokens.json" } else { "defaults" },
+        tokens.motion.normal_ms
+    );
     let config_path = std::path::Path::new("bilva.toml");
     let mut glass_config = if config_path.exists() {
         match std::fs::read_to_string(config_path)
@@ -2689,7 +2699,7 @@ fn main() {
     let mut next_wallpaper = std::time::Instant::now();
     let mut dock_order_seen: Vec<usize> = (0..APPS.len()).collect();
     // the one clock every tween steps on
-    let mut search_anim = bilva::anim::Tween::new(7.0);
+    let mut search_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut last_frame = std::time::Instant::now();
 
     // frame-time profile (printed every 5 s)

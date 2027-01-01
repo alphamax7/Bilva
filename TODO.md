@@ -465,9 +465,10 @@ Ghidra 12.2, full analyzer set) — APIs BubuOS calls and Bilva never mentions:
 [`FINDINGS/impossible-os.md`](FINDINGS/impossible-os.md) — a from-scratch OS whose
 desktop follows Windows 11; GPL-3.0, so numbers and recipes only.
 
-- [ ] **A design token file** (`tokens.json` style): radius, size, spacing, type
-  ramp, elevation table and motion durations in one place, with the code
-  reading it — Bilva's numbers are scattered in `bilva.toml` and code.
+- [x] **A design token file**: `bilva::tokens` (Radius, Size, spacing, Motion,
+  Elevation, TypeScale with Impossible OS's numbers; 4 tests), `Tokens::from_json`
+  reads a flat `tokens.json`, `to_json` writes it; the shell loads `tokens.json`
+  if present and takes the tween speed from `motion.normal_ms`.
 - [ ] **Cached acrylic**: `gfx_cached_acrylic` keeps the backdrop and the result,
   finds the changed box with `memcmp`, expands it by 3 × blur radius plus a 3r
   halo, frosts only that patch and restores the halo — a static desktop costs
@@ -475,11 +476,12 @@ desktop follows Windows 11; GPL-3.0, so numbers and recipes only.
 - [ ] **Centre-sampled shadow mask**: pad `radius × 4`, blur twice, store only
   the edge bands and one centre sample so a screen-sized window needs O(radius)
   rows. Elevation table: control [1,2,20] … window active [16,32,94].
-- [ ] **Work area = screen − taskbar**, and window placement persisted per title
-  (with a checksum) and restored on start.
-- [ ] **State rules to copy**: status is never colour alone (glyph + text);
-  destructive actions are never red buttons (confirmation dialog with the safe
-  default); the focus ring is never shown for mouse focus; motion 83 ms for a
-  state change, 167 / 250 ms for panels.
-- [ ] **The two spec pages as the frontend checklist** — `controls.md` and
-  `shell.md` cover every control state and every surface.
+- [ ] **Work area = screen − taskbar** — `bilva::geometry::work_area` (1 test);
+  snap and maximise do not use it yet. **Left:** window placement persisted per
+  title (with a checksum) and restored on start.
+- [x] **State rules written down** in `DESIGN.md` (status never colour alone;
+  destructive never a red button; the focus ring never for mouse focus; motion
+  83 / 167 / 250 ms) with the token table and the two spec pages as the
+  frontend checklist.
+- [x] **The two spec pages as the frontend checklist** — `DESIGN.md` lists the
+  control states and every surface from `controls.md` / `shell.md`.

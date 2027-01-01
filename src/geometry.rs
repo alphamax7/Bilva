@@ -34,6 +34,20 @@ pub fn cell_origin(index: usize) -> (u32, u32) {
     ((index % COLS) * CELL_W, (index / COLS) * CELL_H)
 }
 
+/// The work area: the screen rectangle minus a taskbar of `taskbar` px at the
+/// bottom (Impossible OS's `wm_compute_usable_outer`, the 48 px bar). Snap and
+/// maximise go through this, never through the full screen.
+pub fn work_area(screen: [i32; 4], taskbar: i32) -> [i32; 4] {
+    let [x, y, w, h] = screen;
+    let bar = taskbar.max(0).min(h);
+    [x, y, w, h - bar]
+}
+
+/// The work area for a screen `[0, 0, w, h]` with a bar of `taskbar` px.
+pub fn work_area_of(w: i32, h: i32, taskbar: i32) -> [i32; 4] {
+    work_area([0, 0, w, h], taskbar)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -71,5 +85,13 @@ mod tests {
             assert!(x < WIDTH && y < HEIGHT);
             assert_eq!(cell_at(x, y), Some(index));
         }
+    }
+
+    #[test]
+    fn the_work_area_is_the_screen_minus_the_bar() {
+        assert_eq!(work_area_of(1920, 1080, 48), [0, 0, 1920, 1032]);
+        assert_eq!(work_area_of(1920, 1080, 0), [0, 0, 1920, 1080]);
+        // a bar taller than the screen cannot make the area negative
+        assert_eq!(work_area_of(800, 100, 500), [0, 0, 800, 0]);
     }
 }

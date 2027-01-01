@@ -43,6 +43,7 @@ pub mod slot;
 pub mod startmenu;
 pub mod state;
 pub mod text;
+pub mod tokens;
 pub mod tiling;
 pub mod widgets;
 pub mod window;
