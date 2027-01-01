@@ -188,7 +188,7 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [x] `Seelen-UI/src/background/widgets/wallpaper_manager/windows.rs` — the two WorkerW layouts, `0x052C` only when no WorkerW exists (else a destroy loop), the style fix, and the `SPI_SETDESKWALLPAPER` warning (FINDINGS/seelen-ui.md).
 - [x] `ManagedShell/WindowsTray/{ExplorerTrayService,NotificationArea}.cs` — the `TrayNotify` class, `ITrayNotify` / `INotificationCB` GUIDs, `NOTIFYITEM`, the `EnableAutoTray(false)` → enumerate → `true` trick and the `TB_GETBUTTON` fallback (FINDINGS/retrobar-managed-shell.md).
 - [x] `ManagedShell/AppBar/AppBarManager.cs` — the `ABM_*` list, `APPBARDATAV2` through `SHAllocShared` in Explorer's process, `ABN_FULLSCREENAPP` (FINDINGS/retrobar-managed-shell.md).
-- [ ] `Flow.Launcher.Plugin.Explorer/Search/` — the Everything SDK and the Windows Index OLE DB query (FINDINGS/flow-launcher.md).
+- [x] `Flow.Launcher.Plugin.Explorer/Search/` — the Everything SDK calls (`Everything_SetSearchW` → `SetRequestFlags` → `QueryW(true)` → `GetResultFullPathNameW` → `Reset`) and the Windows Index OLE DB query (`SystemIndex`, `System.FileName/ItemUrl/ItemType`, a reserved-character guard) (FINDINGS/flow-launcher.md).
 - [ ] `windows-rs/crates/libs/bindgen` — generating only the interfaces Bilva uses (FINDINGS/windows-rs.md).
 
 ## Licensing checklist (PROBLEMS.md §14)

@@ -65,6 +65,50 @@ settings, shell, browser bookmarks, plugins manager, process killer, URL.
 
 ## Licence note
 
+
+## The two search backends (read 2027-01-01)
+
+`Plugins/Flow.Launcher.Plugin.Explorer/Search/` — `Everything/` and
+`WindowsIndex/`.
+
+### Everything (`EverythingApiDllImport.cs`, `EverythingAPI.cs`)
+
+Flow Launcher calls the **Everything SDK DLL** (not the WM_COPYDATA IPC):
+
+* `Everything_SetSearchW(query)`, `Everything_SetSort(...)`,
+  `Everything_SetRequestFlags(EVERYTHING_REQUEST_FULL_PATH_AND_FILE_NAME |
+  EVERYTHING_REQUEST_RUN_COUNT)`, `Everything_SetMax(n)` / `SetOffset(n)`,
+  `Everything_SetMatchPath/Case/WholeWord/Regex(bool)`;
+* `Everything_QueryW(true)` — wait for the result; false → check
+  `Everything_GetLastError()`;
+* `Everything_GetNumResults()`, `Everything_GetResultFullPathNameW(idx, buf,
+  len)`, `Everything_IsFolderResult(idx)`, `Everything_GetTotResults()`;
+* `Everything_Reset()` after the batch.
+
+The DLL (Everything64.dll) is loaded by name; the SDK's own DLL path is
+configured in the plugin settings. For a Rust program the same functions can
+be called from the DLL with `LoadLibrary`/`GetProcAddress`, or the
+WM_COPYDATA IPC can be used with no DLL at all.
+
+### The Windows Index (`WindowsIndex.cs`, `QueryConstructor.cs`)
+
+* **OLE DB** via `System.Data.OleDb`: `OleDbConnection(connectionString)` →
+  `OleDbCommand(query)` → `ExecuteReaderAsync`. The connection string comes
+  from a query helper built on **`Microsoft.Search.Interop`** (the Windows
+  Search API's `ISearchQueryHelper`), which supplies the provider and the
+  `SystemIndex` catalog.
+* The query is **SQL over the SystemIndex catalog**:
+  `SELECT TOP n System.FileName, System.ItemUrl, System.ItemType FROM
+  SystemIndex WHERE <scope> <constraints> ORDER BY <order>`; the content
+  search adds `CONTAINS(...)`-style constraints on `System.FileName` /
+  content properties.
+* A reserved-character regex guards user text before it goes into the SQL
+  (OLE DB keywords and `%`, `_`, `[`, `]`).
+
+Bilva's search is a name-only walk (`bilva::filesearch`, depth 4, 20 000
+entries). The cheap next step is the Everything DLL/IPC; the Windows Index
+would be an OLE DB client, which is much more code for a worse index.
+
 MIT — usable with attribution in `NOTICE`. The code is C#/WPF; a Rust port
 would be a rewrite of the query builders, not a copy.
 
