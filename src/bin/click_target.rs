@@ -111,7 +111,7 @@ mod imp {
             let class = wide("BilvaClickTargetProc");
             let wc = WndClassW {
                 style: 0,
-                wnd_proc: wnd_proc,
+                wnd_proc,
                 class_extra: 0,
                 window_extra: 0,
                 instance: null_mut(),
