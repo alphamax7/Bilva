@@ -616,6 +616,8 @@ const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
 const WTS_SESSION_LOCK: usize = 0x7;
 const WTS_SESSION_UNLOCK: usize = 0x8;
 const WM_POWERBROADCAST: u32 = 0x0218;
+/// Set by the power broadcast: the loop turns it into a notification.
+static POWER_CHANGED: AtomicBool = AtomicBool::new(false);
 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
 /// GUID_ACDC_POWER_SOURCE {5d3e9a59-e9d5-4b00-a6bd-ff34ff516548}
 const GUID_ACDC_POWER_SOURCE: [u32; 4] = [0x5d3e_9a59, 0xe9d5_4b00, 0xa6bd_ff34, 0xff51_6548];
@@ -1714,6 +1716,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
     }
     if msg == WM_POWERBROADCAST && wparam == PBT_POWERSETTINGCHANGE {
         // AC / battery changed: the battery pill is read fresh next frame
+        POWER_CHANGED.store(true, Ordering::SeqCst);
         println!("[shell] power source changed");
         return 0;
     }
@@ -2969,18 +2972,14 @@ fn main() {
     let mut items = make_items(&glass_config, window, centre, size, false, widget_pos);
     let mut has_text = false;
 
-    // the notification panel: two notes that expire after a while
+    // the notification panel: real events only — the start note carries the
+    // build stamp, and the loop pushes one when the power source changes or a
+    // screenshot lands
     let mut notifications = bilva::notifications::Panel::new(4);
     notifications.push(bilva::notifications::Notification {
         app: "Bilva".into(),
-        title: "glass shell running".into(),
+        title: format!("started, build {}", build_version()),
         lifetime: 30.0,
-        age: 0.0,
-    });
-    notifications.push(bilva::notifications::Notification {
-        app: "Bilva".into(),
-        title: "hot reload watching".into(),
-        lifetime: 0.0,
         age: 0.0,
     });
 
@@ -3885,6 +3884,15 @@ fn main() {
         }
 
         // a click on the notification card dismisses the newest note
+        if POWER_CHANGED.swap(false, Ordering::SeqCst) {
+            notifications.push(bilva::notifications::Notification {
+                app: "Bilva".into(),
+                title: "power source changed".into(),
+                lifetime: 8.0,
+                age: 0.0,
+            });
+            sync_notify_element(notify_el, width as i32, notifications.items.len());
+        }
         if NOTIFY_DISMISS_ALL.swap(false, Ordering::SeqCst) {
             let n = notifications.items.len();
             notifications.items.clear();
@@ -3924,6 +3932,13 @@ fn main() {
                             if clip { "yes" } else { "no" }
                         );
                         thumb_until = Some(std::time::Instant::now() + Duration::from_secs(4));
+                        notifications.push(bilva::notifications::Notification {
+                            app: "Bilva".into(),
+                            title: format!("screenshot.ppm {width}x{height}"),
+                            lifetime: 8.0,
+                            age: 0.0,
+                        });
+                        sync_notify_element(notify_el, width as i32, notifications.items.len());
                     }
                     Err(e) => println!("[shell] screenshot failed: {e}"),
                 }

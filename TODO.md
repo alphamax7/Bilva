@@ -38,7 +38,17 @@ placeholder value.
   Enter opens it) with Esc closing; **right-click on the notification bubble
   dismisses all of them**. **Left:** keyboard on the non-search surfaces
   (start menu, settings, switcher need a focused window).
-- [ ] No placeholder data: what is shown comes from the state store or a real source (windows, apps, tray, media, power, network, wallpaper).
+- [x] No placeholder data: what is shown comes from the state store or a real source (windows, apps, tray, media, power, network, wallpaper).
+  **Audit 2027-01-01:** the two hard-coded "Bilva" notes are gone — the
+  notification panel now carries the start note with the **build stamp**
+  (`started, build N`), one when the power source changes
+  (`WM_POWERBROADCAST`), and one per screenshot (`screenshot.ppm 1920x1080`).
+  The rest reads a real source: windows (state store), clock and date
+  (`GetLocalTime`), battery (`GetSystemPowerStatus`), Wi-Fi SSID and signal
+  (`WlanQueryInterface`), weather (wttr.in over WinHTTP), volume
+  (`waveOutGetVolume`), brightness (`GetMonitorBrightness`), file panel (the
+  real directory), overview thumbnails (`PrintWindow`), settings (`bilva.toml`).
+  Still absent as sources: the tray and media (see the WinRT items).
 - [ ] One look and one motion: one glass config, one tween clock, an open/close animation on every surface.
   **Tweens 2027-01-01:** `fade_slide` + a `Tween` per surface — search,
   start menu, settings, app switcher, volume flyout and lock screen now fade
