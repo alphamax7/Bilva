@@ -16,6 +16,11 @@ the pointer and the keyboard, and nothing is a hotkey-only demo or a
 placeholder value.
 
 - [ ] Every surface exists and is finished: dock, menu bar, Quick Search, widgets (clock, calendar, weather, battery, music), notification panel, overview, app switcher, start menu, file panel, volume/brightness flyouts, screenshots, lock screen, PC Settings.
+  **Text path 2027-01-01:** the SDF is an atlas of 20 rows of 512×128 (`u.j.w`
+  picks the row) — row 0 the menu bar, 1..=6 the start menu app names, 7..=14
+  the settings labels, 15..=16 the notifications (labels built, items not drawn
+  yet), 17..=18 the dock menu. Rebuilt only when a label changes. Still
+  missing: app switcher, lock screen, weather/music/calendar widgets.
 - [ ] Every surface answers: hover, press, right-click, keyboard (arrows, Enter, Esc) — a hotkey is an accelerator, never the only way in.
 - [ ] No placeholder data: what is shown comes from the state store or a real source (windows, apps, tray, media, power, network, wallpaper).
 - [ ] One look and one motion: one glass config, one tween clock, an open/close animation on every surface.
