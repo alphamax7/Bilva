@@ -467,10 +467,14 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   per tile from its own texture (texture array or per-tile bind group), taken
   only for tiles on screen (`FINDINGS/windows-capture.md`; Seelen UI's issue
   #2168 is the warning against `PrintWindow` on every window).
-- [ ] **Tray via `ITrayNotify`** — `SetAutoTrayEnabled(false)` → enumerate →
-  `SetAutoTrayEnabled(true)`, pinned system-icon GUIDs, `ShellServiceObject`
-  only when running as the shell (`FINDINGS/retrobar-managed-shell.md`,
-  Apache-2.0).
+- [ ] **Tray via `ITrayNotify`** — `tray_icons()` in the shell: `CoInitializeEx`,
+  `CoCreateInstance` of `TrayNotify` `{25DEAD04-…}` for `ITrayNotify`
+  `{D133CE13-…}`, a static `INotificationCB` (QueryInterface/AddRef/Release/
+  Notify) whose `Notify` reads `NOTIFYITEM.icon_text`, `RegisterCallback`
+  (slot 3) → `EnableAutoTray(false)` → `EnableAutoTray(true)` (slot 6) →
+  `Release` (slot 2); the startup log prints `tray: N icon(s)` and the texts.
+  **Left:** a tray surface that draws them, the pinned system-icon GUIDs, and
+  `ShellServiceObject` (only when running as the shell).
 - [x] **`SHAppBarMessage`** — `ABM_NEW`/`QUERYPOS`/`SETPOS`/`REMOVE` with the
   `APPBARDATA` struct (the v3 callback is not needed: no auto-hide).
   **Was:** the `APPBARMSGDATAV3` callback and

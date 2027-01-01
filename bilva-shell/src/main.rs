@@ -999,6 +999,155 @@ fn foreground_title() -> String {
 }
 
 /// (`bilva::menubar::clock_text`).
+// ---- the tray via ITrayNotify (FINDINGS/retrobar-managed-shell.md) ---------
+//
+// `TrayNotify` {25DEAD04-1EAC-4911-9E3A-AD0A4AB560FD}, interface `ITrayNotify`
+// {D133CE13-3537-48BA-93A7-AFCD5D2053B4}: RegisterCallback (slot 3),
+// UnregisterCallback (4), SetPreference (5), EnableAutoTray (6), DoAction (7).
+// With "show hidden icons" on the hidden icons are not reported, so the
+// callback is registered, EnableAutoTray(false) → the icons arrive →
+// EnableAutoTray(true).
+
+#[repr(C)]
+struct NotifyItem {
+    exe_name: *const u16,
+    icon_text: *const u16,
+    h_icon: *mut c_void,
+    hwnd: isize,
+    user_pref: u32,
+    id: u32,
+    guid: Guid,
+}
+
+#[repr(C)]
+struct NotifyCbVtbl {
+    query_interface:
+        unsafe extern "system" fn(*mut NotifyCb, *const Guid, *mut *mut c_void) -> i32,
+    add_ref: unsafe extern "system" fn(*mut NotifyCb) -> u32,
+    release: unsafe extern "system" fn(*mut NotifyCb) -> u32,
+    notify: unsafe extern "system" fn(*mut NotifyCb, u32, *const NotifyItem),
+}
+
+#[repr(C)]
+struct NotifyCb {
+    vtbl: *const NotifyCbVtbl,
+}
+
+// the single callback object: its vtable never changes, so one static is enough
+unsafe impl Sync for NotifyCb {}
+static NOTIFY_CB_VTBL: NotifyCbVtbl = NotifyCbVtbl {
+    query_interface: cb_query_interface,
+    add_ref: cb_add_ref,
+    release: cb_release,
+    notify: cb_notify,
+};
+static NOTIFY_CB: NotifyCb = NotifyCb {
+    vtbl: &NOTIFY_CB_VTBL,
+};
+
+/// The tray icon texts collected from the callback.
+static TRAY_ICONS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+unsafe extern "system" fn cb_query_interface(
+    this: *mut NotifyCb,
+    _iid: *const Guid,
+    out: *mut *mut c_void,
+) -> i32 {
+    // IUnknown and INotificationCB are the same pointer here
+    *out = this as *mut c_void;
+    0
+}
+
+unsafe extern "system" fn cb_add_ref(_this: *mut NotifyCb) -> u32 {
+    2 // a static object: never freed
+}
+
+unsafe extern "system" fn cb_release(_this: *mut NotifyCb) -> u32 {
+    1
+}
+
+unsafe extern "system" fn cb_notify(_this: *mut NotifyCb, _event: u32, item: *const NotifyItem) {
+    if item.is_null() {
+        return;
+    }
+    let p = (*item).icon_text;
+    if p.is_null() {
+        return;
+    }
+    let mut len = 0usize;
+    while len < 256 && *p.add(len) != 0 {
+        len += 1;
+    }
+    let text = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+    if text.is_empty() {
+        return;
+    }
+    if let Ok(mut v) = TRAY_ICONS.lock() {
+        if !v.contains(&text) {
+            v.push(text);
+        }
+    }
+}
+
+/// Ask Explorer for the tray icons through ITrayNotify; returns how many were
+/// collected (the texts are in `TRAY_ICONS`).
+fn tray_icons() -> usize {
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoInitializeEx(reserved: *mut c_void, coinit: u32) -> i32;
+        fn CoCreateInstance(
+            clsid: *const Guid,
+            outer: *mut c_void,
+            clsctx: u32,
+            iid: *const Guid,
+            out: *mut *mut c_void,
+        ) -> i32;
+    }
+    const CLSID_TRAY_NOTIFY: Guid = Guid {
+        data1: 0x25de_ad04,
+        data2: 0x1eac,
+        data3: 0x4911,
+        data4: [0x9e, 0x3a, 0xad, 0x0a, 0x4a, 0xb5, 0x60, 0xfd],
+    };
+    const IID_ITRAY_NOTIFY: Guid = Guid {
+        data1: 0xd133_ce13,
+        data2: 0x3537,
+        data3: 0x48ba,
+        data4: [0x93, 0xa7, 0xaf, 0xcd, 0x5d, 0x20, 0x53, 0xb4],
+    };
+    unsafe {
+        // S_OK / S_FALSE / RPC_E_CHANGED_MODE (already initialised) are all fine
+        let _ = CoInitializeEx(null_mut(), 0x2); // COINIT_APARTMENTTHREADED
+        let mut obj: *mut c_void = null_mut();
+        let hr = CoCreateInstance(
+            &CLSID_TRAY_NOTIFY,
+            null_mut(),
+            1, // CLSCTX_INPROC_SERVER
+            &IID_ITRAY_NOTIFY,
+            &mut obj,
+        );
+        if hr < 0 || obj.is_null() {
+            return 0;
+        }
+        let vtbl = *(obj as *const *const usize);
+        let register: unsafe extern "system" fn(*mut c_void, *const NotifyCb, *mut u64) -> i32 =
+            std::mem::transmute(*vtbl.add(3));
+        let enable: unsafe extern "system" fn(*mut c_void, i32) -> i32 =
+            std::mem::transmute(*vtbl.add(6));
+        let release: unsafe extern "system" fn(*mut c_void) -> u32 =
+            std::mem::transmute(*vtbl.add(2));
+        let mut handle: u64 = 0;
+        let hr_cb = register(obj, &NOTIFY_CB, &mut handle);
+        if hr_cb >= 0 {
+            // the hidden icons are only reported while auto-tray is off
+            enable(obj, 0);
+            enable(obj, 1);
+        }
+        release(obj);
+    }
+    TRAY_ICONS.lock().map(|v| v.len()).unwrap_or(0)
+}
+
 /// The weather widget's line, refreshed every 10 minutes with a plain HTTP
 /// GET to wttr.in (`?format=j1`) over WinHTTP; empty until the first reply.
 static WEATHER_TEXT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
@@ -3753,6 +3902,16 @@ fn main() {
         if session_ok { "on" } else { "off" },
         if power_notify.is_null() { "off" } else { "on" }
     );
+
+    // the tray icons Explorer keeps: ITrayNotify, the callback registered
+    // first, then EnableAutoTray(false) → (true)
+    let tray_count = tray_icons();
+    println!("[shell] tray: {tray_count} icon(s)");
+    if let Ok(icons) = TRAY_ICONS.lock() {
+        if !icons.is_empty() {
+            println!("[shell] tray: {}", icons.join(", "));
+        }
+    }
 
     // the menu bar as an app bar: the work area shrinks by its height
     if register_appbar(hwnd, width as i32, 56) {
