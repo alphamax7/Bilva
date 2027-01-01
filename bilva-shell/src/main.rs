@@ -1566,6 +1566,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
     if msg == WM_HOTKEY && wparam == HOTKEY_START as usize {
         let open = !START_OPEN.load(Ordering::SeqCst);
         START_OPEN.store(open, Ordering::SeqCst);
+        START_HOVER.store(usize::MAX, Ordering::SeqCst); // no stale hover on reopen
         println!(
             "[shell] start menu {}",
             if open { "open" } else { "closed" }
@@ -2054,12 +2055,59 @@ static START_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::ne
 static START_CLICK: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(usize::MAX);
 
+/// The start menu row the pointer is over (a hover highlight), or MAX.
+static START_HOVER: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+
+/// `TRACKMOUSEEVENT` (winuser.h).
+#[repr(C)]
+struct TrackMouseEvent {
+    cb_size: u32,
+    flags: u32,
+    hwnd_track: isize,
+    hover_time: u32,
+}
+
+const TME_LEAVE: u32 = 0x0000_0002;
+const WM_MOUSELEAVE: u32 = 0x02A3;
+
+#[link(name = "user32")]
+extern "system" {
+    fn TrackMouseEvent(tme: *mut TrackMouseEvent) -> i32;
+}
+
 unsafe extern "system" fn start_row_wndproc(
     hwnd: Hwnd,
     msg: u32,
     wparam: usize,
     lparam: isize,
 ) -> isize {
+    if msg == WM_MOUSEMOVE {
+        if let Ok(list) = START_HWNDS.lock() {
+            if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
+                START_HOVER.store(i, Ordering::SeqCst);
+            }
+        }
+        // ask for a WM_MOUSELEAVE so the highlight goes when the pointer does
+        let mut tme = TrackMouseEvent {
+            cb_size: std::mem::size_of::<TrackMouseEvent>() as u32,
+            flags: TME_LEAVE,
+            hwnd_track: hwnd as isize,
+            hover_time: 0,
+        };
+        TrackMouseEvent(&mut tme);
+        return 0;
+    }
+    if msg == WM_MOUSELEAVE {
+        if let Ok(list) = START_HWNDS.lock() {
+            if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
+                if START_HOVER.load(Ordering::SeqCst) == i {
+                    START_HOVER.store(usize::MAX, Ordering::SeqCst);
+                }
+            }
+        }
+        return 0;
+    }
     if msg == WM_LBUTTONDOWN {
         if let Ok(list) = START_HWNDS.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
@@ -4286,12 +4334,20 @@ fn main() {
                 [card_rect[2] as f32, card_rect[3] as f32],
             );
             frame_items.push(card);
+            let start_rows_start = frame_items.len();
             frame_items.extend(card_rows(
                 card_rect,
                 8,
                 &glass_config,
                 [width as f32, height as f32],
             ));
+            // the hover highlight: the row under the pointer lights up
+            let hovered = START_HOVER.load(Ordering::SeqCst);
+            if hovered < APPS.len() {
+                if let Some(row) = frame_items.get_mut(start_rows_start + hovered) {
+                    row.j[0] = 0.55; // the press light, as on a dock press
+                }
+            }
             // the app names, one atlas row each (rows 1..=6)
             for i in 0..APPS.len().min(6) {
                 let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
