@@ -182,7 +182,13 @@ mod tests {
 
     #[test]
     fn a_placement_is_clamped_into_the_screen() {
-        let off = Placement { x: -5000, y: 9000, w: 800, h: 600, maximised: false };
+        let off = Placement {
+            x: -5000,
+            y: 9000,
+            w: 800,
+            h: 600,
+            maximised: false,
+        };
         let c = clamp_to_screen(&off, [0, 0, 1920, 1080]);
         assert_eq!(c.x, 0);
         assert_eq!(c.y, 480);

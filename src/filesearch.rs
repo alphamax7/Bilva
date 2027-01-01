@@ -122,7 +122,8 @@ mod tests {
     use std::fs;
 
     fn temp_root(tag: &str) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("bilva-filesearch-{tag}-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("bilva-filesearch-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("docs/deep")).unwrap();
         fs::create_dir_all(root.join(".hidden")).unwrap();
