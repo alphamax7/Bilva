@@ -50,6 +50,8 @@ struct Flow {
     b: array<vec4<f32>, 12>,
 };
 @group(0) @binding(5) var<uniform> flow: Flow;
+// overview thumbnails: 8 layers of 512x288, u.k.y = layer + 1 (0 = none)
+@group(0) @binding(6) var gThumbs: texture_2d_array<f32>;
 
 /// Distance in SDF px that a stored value of 1.0 stands for (glass.hlsl).
 const SDF_RANGE: f32 = 512.0;
@@ -390,6 +392,13 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                 sample_src(uv_g, 0.0).g,
                 sample_src(uv_b, 0.0).b,
             );
+        }
+
+        // an overview tile shows its thumbnail instead of the backdrop
+        if (u.k.y > 0.5) {
+            let layer = i32(u.k.y) - 1;
+            let uv = clamp(p / (2.0 * half_size) + vec2<f32>(0.5), vec2<f32>(0.0), vec2<f32>(1.0));
+            refracted = textureSampleLevel(gThumbs, gLinear, uv, layer, 0.0).rgb;
         }
 
         var g = mix(refracted, tint, frosted_opacity);

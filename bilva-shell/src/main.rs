@@ -407,6 +407,117 @@ fn wifi_status() -> Option<(String, u32)> {
     }
 }
 
+/// `BITMAPINFOHEADER` (wingdi.h), 40 bytes.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct BitmapInfoHeader {
+    bi_size: u32,
+    bi_width: i32,
+    bi_height: i32,
+    bi_planes: u16,
+    bi_bit_count: u16,
+    bi_compression: u32,
+    bi_size_image: u32,
+    bi_x_pels_per_meter: i32,
+    bi_y_pels_per_meter: i32,
+    bi_clr_used: u32,
+    bi_clr_important: u32,
+}
+
+#[link(name = "gdi32")]
+extern "system" {
+    fn CreateCompatibleDC(hdc: *mut c_void) -> *mut c_void;
+    fn CreateDIBSection(
+        hdc: *mut c_void,
+        bmi: *const BitmapInfoHeader,
+        usage: u32,
+        bits: *mut *mut c_void,
+        section: *mut c_void,
+        offset: u32,
+    ) -> *mut c_void;
+    fn SelectObject(hdc: *mut c_void, obj: *mut c_void) -> *mut c_void;
+    fn DeleteObject(obj: *mut c_void) -> i32;
+    fn DeleteDC(hdc: *mut c_void) -> i32;
+    fn GdiFlush() -> i32;
+}
+
+#[link(name = "user32")]
+extern "system" {
+    /// PW_RENDERFULLCONTENT (2): what UWP and Chromium windows need.
+    fn PrintWindow(hwnd: Hwnd, hdc: *mut c_void, flags: u32) -> i32;
+    fn GetDC(hwnd: Hwnd) -> *mut c_void;
+    fn ReleaseDC(hwnd: Hwnd, hdc: *mut c_void) -> i32;
+}
+
+/// Capture a window into a 512x288 RGBA thumbnail with `PrintWindow(hwnd,
+/// hdc, PW_RENDERFULLCONTENT)` into a 32-bpp top-down DIB (BubuOS's
+/// `FUN_14012a0c0` recipe), scaled to the tile.
+fn capture_window_thumbnail(hwnd: Hwnd) -> Option<Vec<u8>> {
+    unsafe {
+        let mut r = Rect::default();
+        if GetWindowRect(hwnd, &mut r) == 0 {
+            return None;
+        }
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        if w < 64 || h < 64 || w > 4096 || h > 4096 {
+            return None;
+        }
+        let screen = GetDC(null_mut());
+        if screen.is_null() {
+            return None;
+        }
+        let mem = CreateCompatibleDC(screen);
+        if mem.is_null() {
+            ReleaseDC(null_mut(), screen);
+            return None;
+        }
+        let bmi = BitmapInfoHeader {
+            bi_size: std::mem::size_of::<BitmapInfoHeader>() as u32,
+            bi_width: w,
+            bi_height: -h, // top-down
+            bi_planes: 1,
+            bi_bit_count: 32,
+            bi_compression: 0, // BI_RGB
+            ..Default::default()
+        };
+        let mut bits: *mut c_void = null_mut();
+        let dib = CreateDIBSection(mem, &bmi, 0, &mut bits, null_mut(), 0);
+        if dib.is_null() || bits.is_null() {
+            DeleteDC(mem);
+            ReleaseDC(null_mut(), screen);
+            return None;
+        }
+        let old = SelectObject(mem, dib);
+        let ok = PrintWindow(hwnd, mem, 2);
+        GdiFlush();
+        SelectObject(mem, old);
+        let mut out = None;
+        if ok != 0 {
+            // BGRA -> RGBA and scale to 512x288 (nearest)
+            let src = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize);
+            let (tw, th) = (512usize, 288usize);
+            let mut rgba = vec![0u8; tw * th * 4];
+            for ty in 0..th {
+                let sy = (ty * h as usize / th).min(h as usize - 1);
+                for tx in 0..tw {
+                    let sx = (tx * w as usize / tw).min(w as usize - 1);
+                    let si = (sy * w as usize + sx) * 4;
+                    let di = (ty * tw + tx) * 4;
+                    rgba[di] = src[si + 2];
+                    rgba[di + 1] = src[si + 1];
+                    rgba[di + 2] = src[si];
+                    rgba[di + 3] = 255;
+                }
+            }
+            out = Some(rgba);
+        }
+        DeleteObject(dib);
+        DeleteDC(mem);
+        ReleaseDC(null_mut(), screen);
+        out
+    }
+}
+
 #[link(name = "wininet")]
 extern "system" {
     /// Is the machine on a network (any adapter)?
@@ -2806,6 +2917,7 @@ fn main() {
     let mut last_dock_geom: Vec<(i32, i32, i32)> = Vec::new();
     let mut next_wallpaper = std::time::Instant::now();
     let mut dock_order_seen: Vec<usize> = (0..APPS.len()).collect();
+    let mut overview_captured = false;
     // the one clock every tween steps on
     let mut search_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut last_frame = std::time::Instant::now();
@@ -3994,11 +4106,14 @@ fn main() {
                 [width as f32, height as f32],
             ));
         }
+        if !OVERVIEW_OPEN.load(Ordering::SeqCst) {
+            overview_captured = false;
+        }
         if OVERVIEW_OPEN.load(Ordering::SeqCst) {
             let mut own: Vec<Hwnd> = vec![hwnd, element, notify_el, search_input, selector];
             own.extend(dock_elements.iter().copied());
             own.extend(start_elements.iter().copied());
-            let previews: Vec<bilva::overview::WindowPreview> = STATE
+            let win_list: Vec<(isize, bilva::overview::WindowPreview)> = STATE
                 .lock()
                 .ok()
                 .and_then(|g| {
@@ -4006,16 +4121,38 @@ fn main() {
                         st.windows
                             .iter()
                             .filter(|w| !own.iter().any(|o| *o as isize == w.hwnd))
-                            .map(|w| bilva::overview::WindowPreview {
-                                title: w.title.clone(),
-                                rect: [w.rect[0], w.rect[1], w.width(), w.height()],
+                            .map(|w| {
+                                (
+                                    w.hwnd,
+                                    bilva::overview::WindowPreview {
+                                        title: w.title.clone(),
+                                        rect: [w.rect[0], w.rect[1], w.width(), w.height()],
+                                    },
+                                )
                             })
                             .collect()
                     })
                 })
                 .unwrap_or_default();
+            // capture each window's picture once, when the overview opens
+            if !overview_captured {
+                overview_captured = true;
+                let mut shots = 0;
+                for (i, (hwnd, _)) in win_list.iter().take(8).enumerate() {
+                    if let Some(rgba) = capture_window_thumbnail(*hwnd as Hwnd) {
+                        glass.set_thumbnail(i as u32, 512, 288, &rgba);
+                        shots += 1;
+                    }
+                }
+                println!("[shell] overview: {shots} thumbnail(s) captured");
+            }
+            let previews: Vec<bilva::overview::WindowPreview> =
+                win_list.iter().map(|(_, p)| p.clone()).collect();
             let area = [80, 120, width as i32 - 160, height as i32 - 240];
-            for tile in bilva::overview::grid_layout(&previews, area, 24) {
+            for (i, tile) in bilva::overview::grid_layout(&previews, area, 24)
+                .into_iter()
+                .enumerate()
+            {
                 let mut t = GlassParams::from_config(
                     &glass_config,
                     [width as f32, height as f32],
@@ -4026,6 +4163,9 @@ fn main() {
                     [tile.rect[2] as f32, tile.rect[3] as f32],
                 );
                 t.e[1] = 16.0;
+                if i < 8 {
+                    t.k[1] = (i + 1) as f32; // the thumbnail layer
+                }
                 frame_items.push(t);
             }
         }

@@ -212,6 +212,9 @@ pub struct GlassRenderer {
     wallpaper_view: wgpu::TextureView,
     /// The size of the wallpaper texture (to reuse it when it does not change).
     wallpaper_size: (u32, u32),
+    /// Overview thumbnails: an 8-layer 2D array (u.k.y = layer + 1).
+    thumbs: wgpu::Texture,
+    thumbs_view: wgpu::TextureView,
     target: wgpu::Texture,
     target_view: wgpu::TextureView,
     readback: wgpu::Buffer,
@@ -309,6 +312,34 @@ impl GlassRenderer {
         });
         let sdf_view = sdf.create_view(&wgpu::TextureViewDescriptor::default());
 
+        // overview thumbnails: 8 layers of 512x288, one per tile
+        let thumbs = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("thumbs"),
+            size: wgpu::Extent3d {
+                width: 512,
+                height: 288,
+                depth_or_array_layers: 8,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let thumbs_view = thumbs.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("thumbs view"),
+            format: None,
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            usage: None,
+            aspect: wgpu::TextureAspect::All,
+            base_mip_level: 0,
+            mip_level_count: None,
+            base_array_layer: 0,
+            array_layer_count: None,
+        });
+
         // the wallpaper texture, 1x1 until set_wallpaper is called (Spike H)
         let wallpaper = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("wallpaper"),
@@ -397,6 +428,16 @@ impl GlassRenderer {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
 
@@ -427,6 +468,10 @@ impl GlassRenderer {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: flow.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&thumbs_view),
                 },
             ],
         });
@@ -482,6 +527,8 @@ impl GlassRenderer {
             wallpaper,
             wallpaper_view,
             wallpaper_size: (1, 1),
+            thumbs,
+            thumbs_view,
             target,
             target_view,
             readback,
@@ -642,6 +689,10 @@ impl GlassRenderer {
                     binding: 5,
                     resource: self.flow.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&self.thumbs_view),
+                },
             ],
         });
     }
@@ -650,6 +701,48 @@ impl GlassRenderer {
     /// values, signed distance in units of `SDF_RANGE` (512 px) — negative
     /// inside the glyph. Stored as `Rgba16Float`, x = distance, y = smoothed
     /// distance (the shader reads both from the same value here).
+    /// Upload one overview thumbnail (layer 0..8, 512x288, RGBA). An item
+    /// with `u.k.y = layer + 1` shows it instead of the backdrop.
+    pub fn set_thumbnail(&mut self, layer: u32, w: u32, h: u32, rgba: &[u8]) {
+        if layer >= 8 || w == 0 || h == 0 || w > 512 || h > 288 {
+            return;
+        }
+        if rgba.len() < (w * h * 4) as usize {
+            return;
+        }
+        let row = w * 4;
+        let padded = row.div_ceil(256) * 256;
+        let mut buf = vec![0u8; (padded * h) as usize];
+        for y in 0..h as usize {
+            let src = y * row as usize;
+            let dst = y * padded as usize;
+            buf[dst..dst + row as usize].copy_from_slice(&rgba[src..src + row as usize]);
+        }
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.thumbs,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: layer,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &buf,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
     /// Upload the liquid-merge neighbours: up to 12 shapes that flow into this
     /// item's shape (`FlowSd` / `FlowOwn`). `n[0] = 0` turns the merge off.
     pub fn set_flow(&mut self, flow: &FlowParams) {
@@ -726,6 +819,10 @@ impl GlassRenderer {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: self.flow.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&self.thumbs_view),
                 },
             ],
         });

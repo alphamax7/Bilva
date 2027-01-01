@@ -439,7 +439,12 @@ Read from `decompiled/bubuos-decompiled.c` (alphamax7/BubuOS-reverse-engineering
 Ghidra 12.2, full analyzer set) — APIs BubuOS calls and Bilva never mentions:
 [`FINDINGS/bubuos-decompiled.md`](FINDINGS/bubuos-decompiled.md).
 
-- [ ] **Overview thumbnails with `PrintWindow(hwnd, hdc, 2)`** — BubuOS's recipe
+- [x] **Overview thumbnails with `PrintWindow(hwnd, hdc, 2)`** — `capture_window_thumbnail`
+  in the shell (GetWindowRect, reject < 64 or > 4096, 32-bpp top-down DIB,
+  `PrintWindow(…, PW_RENDERFULLCONTENT)`, `GdiFlush`, BGRA→RGBA, scaled to
+  512×288); the renderer has an 8-layer thumbnail texture array (binding 6,
+  `set_thumbnail`), the shader samples it when `u.k.y = layer + 1`, and the
+  overview captures each window once when it opens. **Was:** BubuOS's recipe
   (`FUN_14012a0c0`): GetWindowRect → reject w/h < 0x40 or > 20000 → 32-bpp
   top-down DIB → `PrintWindow(…, PW_RENDERFULLCONTENT)` → `GdiFlush`; scale with
   `SetStretchBltMode(hdc, HALFTONE)` + `StretchBlt` (`FUN_140140150`). One
