@@ -3397,6 +3397,17 @@ fn main() {
     let mut next_wallpaper = std::time::Instant::now();
     // the cached backdrop for the dirty-rect upload (bilva::dirty)
     let mut prev_backdrop: Vec<u8> = Vec::new();
+    // soak mode (BILVA_SOAK_MS): opens and closes every surface in turn so a
+    // long run exercises the whole frontend — "a day without a crash"
+    let soak_ms: u64 = std::env::var("BILVA_SOAK_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let mut soak_next = std::time::Instant::now() + Duration::from_millis(soak_ms.max(1));
+    let mut soak_step = 0usize;
+    if soak_ms > 0 {
+        println!("[shell] soak mode: every {soak_ms} ms, one surface toggled");
+    }
     let mut dock_order_seen: Vec<usize> = (0..APPS.len()).collect();
     let mut overview_captured = false;
     // the one clock every tween steps on
@@ -4003,6 +4014,55 @@ fn main() {
                     }
                 }
             }
+        }
+
+        // soak mode: one surface per tick, all of them, forever
+        if soak_ms > 0 && std::time::Instant::now() >= soak_next {
+            soak_next = std::time::Instant::now() + Duration::from_millis(soak_ms);
+            let name = match soak_step % 8 {
+                0 => {
+                    let o = !START_OPEN.load(Ordering::SeqCst);
+                    START_OPEN.store(o, Ordering::SeqCst);
+                    "start menu"
+                }
+                1 => {
+                    let o = !SETTINGS_OPEN.load(Ordering::SeqCst);
+                    SETTINGS_OPEN.store(o, Ordering::SeqCst);
+                    "settings"
+                }
+                2 => {
+                    let o = !SWITCH_OPEN.load(Ordering::SeqCst);
+                    SWITCH_OPEN.store(o, Ordering::SeqCst);
+                    "app switcher"
+                }
+                3 => {
+                    let o = !OVERVIEW_OPEN.load(Ordering::SeqCst);
+                    OVERVIEW_OPEN.store(o, Ordering::SeqCst);
+                    "overview"
+                }
+                4 => {
+                    let o = !LOCK_OPEN.load(Ordering::SeqCst);
+                    LOCK_OPEN.store(o, Ordering::SeqCst);
+                    "lock screen"
+                }
+                5 => {
+                    let o = !FLYOUT_OPEN.load(Ordering::SeqCst);
+                    FLYOUT_OPEN.store(o, Ordering::SeqCst);
+                    "flyout"
+                }
+                6 => {
+                    let o = !FILES_OPEN.load(Ordering::SeqCst);
+                    FILES_OPEN.store(o, Ordering::SeqCst);
+                    "file panel"
+                }
+                _ => {
+                    let o = !SEARCH_OPEN.load(Ordering::SeqCst);
+                    SEARCH_OPEN.store(o, Ordering::SeqCst);
+                    "search"
+                }
+            };
+            soak_step += 1;
+            println!("[shell] soak: toggled {name}");
         }
 
         // the weather: a 10-minute refresh, blocking on the poll only

@@ -157,6 +157,10 @@ From the repository root, in PowerShell:
 .\scripts\run.ps1
 ```
 
+For a long run, set `$env:BILVA_SOAK_MS = "2000"` before `run.ps1`: the shell
+then opens and closes every surface in turn, one per tick, forever
+(`[shell] soak: toggled …`), so a whole day's run exercises the frontend.
+
 `run.ps1` bumps the `BUILD` stamp in the repository root and prints it first
 (`bilva build N`); both programs print `[bilva] build N` as their first line, so
 a running build can always be told apart.

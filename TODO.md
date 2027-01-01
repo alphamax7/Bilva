@@ -48,7 +48,10 @@ placeholder value.
   `bilva::config::to_toml` (round-trip test). Rows have no text yet (the label
   is printed in the log).
 - [ ] Every hotkey in the README works from a clean start; the README's "Known limits" has nothing frontend left.
-- [ ] A whole day without a crash: surfaces open, close and reopen; a monitor change and an Explorer restart are survived.
+- [ ] A whole day without a crash: surfaces open, close and reopen; a monitor change and an Explorer restart.
+  **Soak mode 2027-01-01:** `$env:BILVA_SOAK_MS` makes the shell toggle one
+  surface per tick in rotation (start, settings, switcher, overview, lock,
+  flyout, file panel, search) — the run to leave going for a day. are survived.
 
 ---
 
