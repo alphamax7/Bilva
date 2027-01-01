@@ -16,16 +16,18 @@ the pointer and the keyboard, and nothing is a hotkey-only demo or a
 placeholder value.
 
 - [ ] Every surface exists and is finished: dock, menu bar, Quick Search, widgets (clock, calendar, weather, battery, music), notification panel, overview, app switcher, start menu, file panel, volume/brightness flyouts, screenshots, lock screen, PC Settings.
-  **Text path 2027-01-01:** the SDF is an atlas of 20 rows of 512×128 (`u.j.w`
+  **Text path 2027-01-01:** the SDF is an atlas of 32 rows of 512×128 (`u.j.w`
   picks the row) — row 0 the menu bar, 1..=6 the start menu app names, 7..=14
-  the settings labels, 15..=16 the notifications (drawn now), 17..=18 the dock
-  menu, 19..=26 the app switcher's window titles, 27 the lock screen clock.
-  Rebuilt only when a label changes.
-  **New surfaces 2027-01-01:** the app switcher (Ctrl+Alt+Tab — the state
-  store's windows as rows, a click brings one to the front) and the lock screen
-  (Ctrl+Alt+L — a full-screen card with the clock). Still missing:
-  weather/music/calendar widgets, hover and keyboard on the non-search
-  surfaces, an animation on surfaces other than search.
+  the settings labels, 15..=16 the notifications, 17..=18 the dock menu,
+  19..=26 the app switcher's window titles, 27 the lock screen clock, 28 the
+  calendar date, 29 the weather. Rebuilt only when a label changes.
+  **New surfaces 2027-01-01:** the app switcher (Ctrl+Alt+G — the state
+  store's windows as rows, a click brings one to the front), the lock screen
+  (Ctrl+Alt+L — a full-screen card with the clock), the calendar date and the
+  weather (WinHTTP GET to wttr.in `?format=j1`, 10-minute refresh,
+  `bilva::weather::parse_wttr` 4 tests) on the widget card.
+  Still missing: the music widget, hover and keyboard on the non-search
+  surfaces.
 - [ ] Every surface answers: hover, press, right-click, keyboard (arrows, Enter, Esc) — a hotkey is an accelerator, never the only way in.
   **Hover 2027-01-01:** the start menu rows track the pointer (`WM_MOUSEMOVE` +
   `TrackMouseEvent(TME_LEAVE)` → `START_HOVER`, reset when the menu closes) and
