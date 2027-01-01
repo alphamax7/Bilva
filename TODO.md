@@ -355,7 +355,9 @@ Open items it suggests:
 - [x] **The update flow** written down: `DISTRIBUTION.md` §6 — `version.txt` on
   the release page, the SHA-256 from the release checked before running, no
   other host. (The check itself is not coded yet.)
-- [ ] **`SHAppBarMessage`** for the menu bar instead of a plain topmost window.
+- [x] **`SHAppBarMessage`** for the menu bar: the bar is a real app bar now
+  (`register_appbar`, `AppBarData` 48 bytes, `ABM_NEW`/`QUERYPOS`/`SETPOS`/
+  `REMOVE`).
 
 ## From the maintained-project review (2027-01-01)
 
@@ -376,7 +378,9 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   `SetAutoTrayEnabled(true)`, pinned system-icon GUIDs, `ShellServiceObject`
   only when running as the shell (`FINDINGS/retrobar-managed-shell.md`,
   Apache-2.0).
-- [ ] **`SHAppBarMessage`** — the `APPBARMSGDATAV3` callback and
+- [x] **`SHAppBarMessage`** — `ABM_NEW`/`QUERYPOS`/`SETPOS`/`REMOVE` with the
+  `APPBARDATA` struct (the v3 callback is not needed: no auto-hide).
+  **Was:** the `APPBARMSGDATAV3` callback and
   `AppBarWindow` base from ManagedShell as the reference (the open item above).
 - [ ] **Search**: Everything SDK/IPC, then Windows Index over OLE DB
   (`SystemIndex`), then the directory walk — the Flow Launcher split
@@ -449,9 +453,9 @@ Ghidra 12.2, full analyzer set) — APIs BubuOS calls and Bilva never mentions:
   top-down DIB → `PrintWindow(…, PW_RENDERFULLCONTENT)` → `GdiFlush`; scale with
   `SetStretchBltMode(hdc, HALFTONE)` + `StretchBlt` (`FUN_140140150`). One
   texture per tile (texture array) — the plan in the overview item above.
-- [ ] **`SHAppBarMessage` for the menu bar** — `ABM_QUERYPOS` (2) then
-  `ABM_SETPOS` (3) on the bar's edge (`FUN_1400be1c0`), `ABM_NEW` (0) /
-  `ABM_REMOVE` (1) / `ABM_GETSTATE` (4) / `ABM_SETSTATE` (10).
+- [x] **`SHAppBarMessage` for the menu bar** — `register_appbar`: `ABM_NEW`,
+  `ABM_QUERYPOS`, `ABM_SETPOS` (top 56 px), `ABM_REMOVE` on exit; the log says
+  `menu bar app bar registered (top 56 px)`.
 - [x] **Natural sort in the file panel** — `bilva::filemanager::natural_cmp`
   (digit runs compared as numbers, the rest case-insensitive; `file2` before
   `file10`, `file007 == file7`), 2 tests. Pure Rust, so it sorts the same on

@@ -518,6 +518,72 @@ fn capture_window_thumbnail(hwnd: Hwnd) -> Option<Vec<u8>> {
     }
 }
 
+/// `APPBARDATA` (shellapi.h), 48 bytes on x64.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct AppBarData {
+    cb_size: u32,
+    hwnd: isize,
+    callback_message: u32,
+    edge: u32,
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+    lparam: isize,
+}
+
+const ABM_NEW: u32 = 0;
+const ABM_REMOVE: u32 = 1;
+const ABM_QUERYPOS: u32 = 2;
+const ABM_SETPOS: u32 = 3;
+const ABE_TOP: u32 = 1;
+
+#[link(name = "shell32")]
+extern "system" {
+    /// The menu bar as a real app bar (BubuOS's `FUN_1400be1c0`): ABM_NEW,
+    /// ABM_QUERYPOS, ABM_SETPOS; ABM_REMOVE on exit.
+    fn SHAppBarMessage(message: u32, data: *mut AppBarData) -> usize;
+}
+
+/// Register the menu bar as an app bar across the top of the screen: the
+/// work area shrinks by the bar height, like a real shell bar.
+fn register_appbar(hwnd: Hwnd, width: i32, bar_bottom: i32) -> bool {
+    unsafe {
+        let mut abd = AppBarData {
+            cb_size: std::mem::size_of::<AppBarData>() as u32,
+            hwnd: hwnd as isize,
+            callback_message: 0,
+            edge: ABE_TOP,
+            ..Default::default()
+        };
+        if SHAppBarMessage(ABM_NEW, &mut abd) == 0 {
+            return false;
+        }
+        abd.left = 0;
+        abd.top = 0;
+        abd.right = width;
+        abd.bottom = bar_bottom;
+        SHAppBarMessage(ABM_QUERYPOS, &mut abd);
+        // the system may adjust the top edge; keep our height
+        abd.bottom = abd.top + bar_bottom;
+        SHAppBarMessage(ABM_SETPOS, &mut abd);
+        true
+    }
+}
+
+/// Undo the app bar registration.
+fn remove_appbar(hwnd: Hwnd) {
+    unsafe {
+        let mut abd = AppBarData {
+            cb_size: std::mem::size_of::<AppBarData>() as u32,
+            hwnd: hwnd as isize,
+            ..Default::default()
+        };
+        SHAppBarMessage(ABM_REMOVE, &mut abd);
+    }
+}
+
 #[link(name = "wininet")]
 extern "system" {
     /// Is the machine on a network (any adapter)?
@@ -3146,6 +3212,13 @@ fn main() {
         );
     }
 
+    // the menu bar as an app bar: the work area shrinks by its height
+    if register_appbar(hwnd, width as i32, 56) {
+        println!("[shell] menu bar app bar registered (top 56 px)");
+    } else {
+        println!("[shell] menu bar app bar not registered (SHAppBarMessage failed)");
+    }
+
     println!("[shell] drawing; Ctrl+C to stop");
 
     loop {
@@ -4416,6 +4489,9 @@ fn main() {
         let frame_ms = 1000 / bilva::quality::frame_cap(quality) as u64;
         std::thread::sleep(Duration::from_millis(frame_ms));
     }
+
+    remove_appbar(hwnd);
+    println!("[shell] menu bar app bar removed");
 
     // save the window placements for the next start
     {
