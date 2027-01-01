@@ -1761,6 +1761,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
     if msg == WM_HOTKEY && wparam == HOTKEY_SWITCH as usize {
         let open = !SWITCH_OPEN.load(Ordering::SeqCst);
         SWITCH_OPEN.store(open, Ordering::SeqCst);
+        SWITCH_SEL.store(0, Ordering::SeqCst); // the keyboard starts at the top
         println!(
             "[shell] app switcher {}",
             if open { "open" } else { "closed" }
@@ -1785,6 +1786,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
     if msg == WM_HOTKEY && wparam == HOTKEY_SETTINGS as usize {
         let open = !SETTINGS_OPEN.load(Ordering::SeqCst);
         SETTINGS_OPEN.store(open, Ordering::SeqCst);
+        SETTINGS_SEL.store(0, Ordering::SeqCst); // the keyboard starts at the top
         println!("[shell] settings {}", if open { "open" } else { "closed" });
         return 0;
     }
@@ -2377,6 +2379,9 @@ static START_HOVER: std::sync::atomic::AtomicUsize =
 /// The start menu row the arrow keys have selected (a focused window is not
 /// needed: the loop polls `GetAsyncKeyState` while the menu is open).
 static START_SEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// The settings row the arrow keys have selected, and the switcher row.
+static SETTINGS_SEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static SWITCH_SEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// `TRACKMOUSEEVENT` (winuser.h).
 #[repr(C)]
@@ -4142,6 +4147,60 @@ fn main() {
                 }
             }
         }
+        if SETTINGS_OPEN.load(Ordering::SeqCst) {
+            unsafe {
+                let pressed = |vk: usize| -> bool { GetAsyncKeyState(vk as i32) & 0x0001 != 0 };
+                let n = SETTINGS_ROWS.len();
+                if pressed(VK_DOWN_KEY) {
+                    let sel = (SETTINGS_SEL.load(Ordering::SeqCst) + 1).min(n - 1);
+                    SETTINGS_SEL.store(sel, Ordering::SeqCst);
+                }
+                if pressed(VK_UP_KEY) {
+                    let sel = SETTINGS_SEL.load(Ordering::SeqCst).saturating_sub(1);
+                    SETTINGS_SEL.store(sel, Ordering::SeqCst);
+                }
+                if pressed(VK_RETURN) {
+                    let sel = SETTINGS_SEL.load(Ordering::SeqCst).min(n - 1);
+                    let line = settings_step(&mut glass_config, sel);
+                    println!("[shell] settings: {line}");
+                    save_config(&glass_config);
+                }
+                if pressed(VK_ESCAPE) {
+                    SETTINGS_OPEN.store(false, Ordering::SeqCst);
+                }
+            }
+        }
+        if SWITCH_OPEN.load(Ordering::SeqCst) {
+            unsafe {
+                let pressed = |vk: usize| -> bool { GetAsyncKeyState(vk as i32) & 0x0001 != 0 };
+                let n = SWITCH_LIST.lock().map(|l| l.len()).unwrap_or(0);
+                if n > 0 {
+                    if pressed(VK_DOWN_KEY) {
+                        let sel = (SWITCH_SEL.load(Ordering::SeqCst) + 1).min(n - 1);
+                        SWITCH_SEL.store(sel, Ordering::SeqCst);
+                    }
+                    if pressed(VK_UP_KEY) {
+                        let sel = SWITCH_SEL.load(Ordering::SeqCst).saturating_sub(1);
+                        SWITCH_SEL.store(sel, Ordering::SeqCst);
+                    }
+                    if pressed(VK_RETURN) {
+                        let sel = SWITCH_SEL.load(Ordering::SeqCst).min(n - 1);
+                        if let Ok(list) = SWITCH_LIST.lock() {
+                            if let Some(hwnd) = list.get(sel).copied() {
+                                if hwnd != 0 {
+                                    unsafe { SetForegroundWindow(hwnd as Hwnd) };
+                                    println!("[shell] app switcher: switched to {hwnd:#x}");
+                                }
+                            }
+                        }
+                        SWITCH_OPEN.store(false, Ordering::SeqCst);
+                    }
+                    if pressed(VK_ESCAPE) {
+                        SWITCH_OPEN.store(false, Ordering::SeqCst);
+                    }
+                }
+            }
+        }
 
         // soak mode: one surface per tick, all of them, forever
         if soak_ms > 0 && std::time::Instant::now() >= soak_next {
@@ -4736,6 +4795,12 @@ fn main() {
                             row.j[0] = 0.55 * hover_a;
                         }
                     }
+                    let sel = SWITCH_SEL.load(Ordering::SeqCst);
+                    if sel < n {
+                        if let Some(row) = frame_items.get_mut(switch_rows_start + sel) {
+                            row.j[0] = row.j[0].max(0.55);
+                        }
+                    }
                     for i in 0..n {
                         let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
                         frame_items.push(atlas_text_item(
@@ -4949,6 +5014,12 @@ fn main() {
                 if hovered < SETTINGS_ROWS.len() {
                     if let Some(row) = frame_items.get_mut(settings_rows_start + hovered) {
                         row.j[0] = 0.55 * hover_a;
+                    }
+                }
+                let sel = SETTINGS_SEL.load(Ordering::SeqCst);
+                if sel < SETTINGS_ROWS.len() {
+                    if let Some(row) = frame_items.get_mut(settings_rows_start + sel) {
+                        row.j[0] = row.j[0].max(0.55);
                     }
                 }
                 for i in 0..SETTINGS_ROWS.len() {

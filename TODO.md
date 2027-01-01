@@ -39,8 +39,11 @@ placeholder value.
   dismisses all of them**. **And the start menu's keyboard 2027-01-01:** the
   overlay has no focused window, so the loop polls `GetAsyncKeyState` while
   the menu is open — up/down move `START_SEL` (the row lights up steadily),
-  Enter launches it and closes the menu, Esc closes. **Left:** the settings
-  and app switcher rows are pointer-only.
+  Enter launches it and closes the menu, Esc closes. **The settings and app
+  switcher too:** up/down move `SETTINGS_SEL` / `SWITCH_SEL` (the row lights),
+  Enter steps the setting / switches to the window, Esc closes; the selection
+  resets when the surface opens. **Left:** right-click outside the dock and the
+  notification bubble.
 - [x] No placeholder data: what is shown comes from the state store or a real source (windows, apps, tray, media, power, network, wallpaper).
   **Audit 2027-01-01:** the two hard-coded "Bilva" notes are gone — the
   notification panel now carries the start note with the **build stamp**
