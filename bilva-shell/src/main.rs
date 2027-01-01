@@ -1286,6 +1286,18 @@ fn make_items(
     items
 }
 
+/// Fade and slide the items pushed since `start` by a surface tween.
+fn fade_slide(items: &mut [GlassParams], start: usize, a: f32, eased: f32, slide_px: f32) {
+    if a >= 0.999 || start > items.len() {
+        return;
+    }
+    let slide = (1.0 - eased) * slide_px;
+    for it in items[start..].iter_mut() {
+        it.f[3] *= a;
+        it.a[3] += slide;
+    }
+}
+
 /// Rasterise `text` with the embedded monospace font and turn the coverage
 /// into a signed distance field (`bilva::sdf`), normalised to `SDF_RANGE`.
 fn text_sdf(font_bytes: &[u8], text: &str, px: f32, w: usize, h: usize) -> Vec<f32> {
@@ -3040,6 +3052,11 @@ fn main() {
     let mut overview_captured = false;
     // the one clock every tween steps on
     let mut search_anim = bilva::anim::Tween::new(tokens.normal_speed());
+    let mut start_anim = bilva::anim::Tween::new(tokens.normal_speed());
+    let mut settings_anim = bilva::anim::Tween::new(tokens.normal_speed());
+    let mut switch_anim = bilva::anim::Tween::new(tokens.normal_speed());
+    let mut flyout_anim = bilva::anim::Tween::new(tokens.normal_speed());
+    let mut lock_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut last_frame = std::time::Instant::now();
 
     // frame-time profile (printed every 5 s)
@@ -3968,7 +3985,12 @@ fn main() {
                 frame_items.push(pill);
             }
         }
-        if FLYOUT_OPEN.load(Ordering::SeqCst) {
+        flyout_anim.set(if FLYOUT_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        let flyout_anim_a = flyout_anim.step(frame_dt);
+        if flyout_anim_a > 0.01 {
+            let flyout_anim_start = frame_items.len();
+            if FLYOUT_OPEN.load(Ordering::SeqCst) {
+
             // the volume flyout: placed above the tray icon (bottom right)
             let tray = [width as i32 - 60, height as i32 - 40, 24, 24];
             let r = bilva::flyouts::place_above(tray, [320, 90], [width as i32, height as i32], 8);
@@ -3992,10 +4014,18 @@ fn main() {
             );
             level.i[0] = 1.0; // the level bar, a pill
             frame_items.push(level);
+                    }
+            fade_slide(&mut frame_items, flyout_anim_start, flyout_anim_a, flyout_anim.eased(), -24.0);
         }
+
         // the app switcher: the state store's windows, a click brings one to
         // the front
-        if SWITCH_OPEN.load(Ordering::SeqCst) {
+        switch_anim.set(if SWITCH_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        let switch_anim_a = switch_anim.step(frame_dt);
+        if switch_anim_a > 0.01 {
+            let switch_anim_start = frame_items.len();
+            if SWITCH_OPEN.load(Ordering::SeqCst) {
+
             let wins: Vec<(isize, String)> = STATE
                 .lock()
                 .ok()
@@ -4070,7 +4100,10 @@ fn main() {
                     }
                 }
             }
-        } else if let Ok(list) = SWITCH_HWNDS.lock() {
+                    }
+            fade_slide(&mut frame_items, switch_anim_start, switch_anim_a, switch_anim.eased(), -24.0);
+        }
+ else if let Ok(list) = SWITCH_HWNDS.lock() {
             for h in list.iter() {
                 unsafe { ShowWindowAsync(*h as Hwnd, SW_HIDE) };
             }
@@ -4104,7 +4137,12 @@ fn main() {
         }
 
         // the lock screen: a full-screen card with the clock
-        if LOCK_OPEN.load(Ordering::SeqCst) {
+        lock_anim.set(if LOCK_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        let lock_anim_a = lock_anim.step(frame_dt);
+        if lock_anim_a > 0.01 {
+            let lock_anim_start = frame_items.len();
+            if LOCK_OPEN.load(Ordering::SeqCst) {
+
             let mut card = GlassParams::from_config(
                 &glass_config,
                 [width as f32, height as f32],
@@ -4120,9 +4158,17 @@ fn main() {
                 [320.0, 80.0],
                 27,
             ));
+                    }
+            fade_slide(&mut frame_items, lock_anim_start, lock_anim_a, lock_anim.eased(), -24.0);
         }
 
-        if START_OPEN.load(Ordering::SeqCst) {
+
+        start_anim.set(if START_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        let start_anim_a = start_anim.step(frame_dt);
+        if start_anim_a > 0.01 {
+            let start_anim_start = frame_items.len();
+            if START_OPEN.load(Ordering::SeqCst) {
+
             // the start menu: a card with a row per app
             let card_rect = [24, height as i32 - 560, 420, 520];
             let card = GlassParams::from_config(
@@ -4152,10 +4198,18 @@ fn main() {
                     1 + i,
                 ));
             }
+                    }
+            fade_slide(&mut frame_items, start_anim_start, start_anim_a, start_anim.eased(), -24.0);
         }
+
         // PC Settings: the glass numbers as rows; a click steps the value and
         // writes bilva.toml
-        if SETTINGS_OPEN.load(Ordering::SeqCst) {
+        settings_anim.set(if SETTINGS_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        let settings_anim_a = settings_anim.step(frame_dt);
+        if settings_anim_a > 0.01 {
+            let settings_anim_start = frame_items.len();
+            if SETTINGS_OPEN.load(Ordering::SeqCst) {
+
             let card_rect = [width as i32 - 500, 120, 440, 16 + 44 * SETTINGS_ROWS.len() as i32];
             let card = GlassParams::from_config(
                 &glass_config,
@@ -4204,7 +4258,10 @@ fn main() {
                     }
                 }
             }
-        } else if let Ok(list) = SETTINGS_HWNDS.lock() {
+                    }
+            fade_slide(&mut frame_items, settings_anim_start, settings_anim_a, settings_anim.eased(), -24.0);
+        }
+ else if let Ok(list) = SETTINGS_HWNDS.lock() {
             for h in list.iter() {
                 unsafe { ShowWindowAsync(*h as Hwnd, SW_HIDE) };
             }
