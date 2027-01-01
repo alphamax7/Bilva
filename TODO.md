@@ -189,7 +189,7 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [x] `ManagedShell/WindowsTray/{ExplorerTrayService,NotificationArea}.cs` — the `TrayNotify` class, `ITrayNotify` / `INotificationCB` GUIDs, `NOTIFYITEM`, the `EnableAutoTray(false)` → enumerate → `true` trick and the `TB_GETBUTTON` fallback (FINDINGS/retrobar-managed-shell.md).
 - [x] `ManagedShell/AppBar/AppBarManager.cs` — the `ABM_*` list, `APPBARDATAV2` through `SHAllocShared` in Explorer's process, `ABN_FULLSCREENAPP` (FINDINGS/retrobar-managed-shell.md).
 - [x] `Flow.Launcher.Plugin.Explorer/Search/` — the Everything SDK calls (`Everything_SetSearchW` → `SetRequestFlags` → `QueryW(true)` → `GetResultFullPathNameW` → `Reset`) and the Windows Index OLE DB query (`SystemIndex`, `System.FileName/ItemUrl/ItemType`, a reserved-character guard) (FINDINGS/flow-launcher.md).
-- [ ] `windows-rs/crates/libs/bindgen` — generating only the interfaces Bilva uses (FINDINGS/windows-rs.md).
+- [x] `windows-rs/crates/libs/bindgen` — filters (function / namespace / interface, dependencies auto-included), the committed-`bindings.rs` + regeneration-test pattern, `.output()`, `write_diff`, no dependency tracking emitted (FINDINGS/windows-rs.md).
 
 ## Licensing checklist (PROBLEMS.md §14)
 
