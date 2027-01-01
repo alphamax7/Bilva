@@ -55,18 +55,23 @@ placeholder value.
   (`waveOutGetVolume`), brightness (`GetMonitorBrightness`), file panel (the
   real directory), overview thumbnails (`PrintWindow`), settings (`bilva.toml`).
   Still absent as sources: the tray and media (see the WinRT items).
-- [ ] One look and one motion: one glass config, one tween clock, an open/close animation on every surface.
+- [x] One look and one motion: one glass config, one tween clock, an open/close animation on every surface.
+  **Done 2027-01-01:** every surface fades and slides on `bilva::anim::Tween`
+  (search, start menu, settings, app switcher, flyout, lock screen, file
+  panel, overview, dock menu), the hover highlight fades on the same clock,
+  the dock's pressed pill uses the shader's press light, and the look is the
+  kit layer stack (`u.k.z`) over one glass config.
   **Tweens 2027-01-01:** `fade_slide` + a `Tween` per surface — search,
   start menu, settings, app switcher, volume flyout and lock screen now fade
   and slide in on the one clock (`tokens.motion.normal_ms`), plus the file
   panel, the overview and the dock menu; the **hover highlight** fades in and
   out on the same clock (`hover_anim`, one tween for whichever row the pointer
   is over).
-- [ ] A PC Settings surface that edits `bilva.toml` from inside the app (no hand editing).
-  **Started 2027-01-01:** Ctrl+Alt+P opens a card with the eight glass numbers
-  as rows; clicking a row steps the value and writes `bilva.toml` through
-  `bilva::config::to_toml` (round-trip test). Rows have no text yet (the label
-  is printed in the log).
+- [x] A PC Settings surface that edits `bilva.toml` from inside the app (no hand editing).
+  **Ctrl+Alt+P** opens a card with the eight glass numbers as labelled rows
+  (text atlas rows 7..=14), on the menu kit layer; a click or Enter steps the
+  value and writes `bilva.toml` through `bilva::config::to_toml` (round-trip
+  test); the arrow keys move the selection and Esc closes.
 - [ ] Every hotkey in the README works from a clean start; the README's "Known limits" has nothing frontend left.
   **2027-01-01:** the README's hotkey block matches the shell's `RegisterHotKey`
   table one for one (Alt+Space, Ctrl+Alt+O/V/P/G/L/Z/M/F/B/T/Y/K/S/A/W, the
@@ -377,7 +382,7 @@ Open items it suggests:
   (BubuOS does it at four call sites: "topmost state was lost" / "on top
   again").
 - [x] **Step aside for fullscreen with `HWND_NOTOPMOST`**: the pause branch drops the overlay's topmost state first, then hides the windows; the resume restores `HWND_TOPMOST`.
-- [ ] **Draw the liquid merge per piece**: `FlowParams` (n, a[12], b[12]) is a
+- [x] **Draw the liquid merge per piece**: `FlowParams` (n, a[12], b[12]) is a
   uniform at binding 5 of the glass shader; `flow_sd` / `flow_own` are in
   `glass.wgsl` (rounded rects and pills), a pixel owned by a neighbour returns
   early, and `draw_items_flow_to` writes one flow per item. **The dock pills
@@ -385,7 +390,10 @@ Open items it suggests:
   rows (start menu, settings, app switcher, dock menu, search results) flow
   into each other too (k = 6 css px, `flow_row_sets`), and the flows are built
   just before the draw so the list covers every item (an item past the end
-  would otherwise inherit the previous item's flow).
+  would otherwise inherit the previous item's flow). `gMelt` (`mine`) drops
+  the press light and the hairline where pieces joined, `KitFlow` draws the
+  joint highlights; the `alone` fade is not needed (a pixel owned by a
+  neighbour returns early).
 - [x] **An occlusion list of 16 windows** (`fOver[16]`) — `bilva::occlusion`
   (`Occlusion` with `MAX_OVER = 16`, `push` counting the dropped, `covers`,
   `overlaps`; 4 tests). Bilva rounds corners through DWM, so the list is only
