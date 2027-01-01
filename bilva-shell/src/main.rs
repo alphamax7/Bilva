@@ -1952,6 +1952,9 @@ unsafe extern "system" fn switch_row_wndproc(
     wparam: usize,
     lparam: isize,
 ) -> isize {
+    if row_hover(hwnd, msg, &SWITCH_HWNDS, &SWITCH_HOVER) {
+        return 0;
+    }
     if msg == WM_LBUTTONDOWN {
         if let Ok(list) = SWITCH_HWNDS.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
@@ -1980,12 +1983,58 @@ const SETTINGS_ROWS: [&str; 8] = [
     "shadow_softness",
 ];
 
+/// The settings row under the pointer, or MAX.
+static SETTINGS_HOVER: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+/// The switcher row under the pointer, or MAX.
+static SWITCH_HOVER: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+
+/// Track the pointer over a row: set `hover` to the row index, ask for a
+/// leave message, and clear it on leave.
+fn row_hover(
+    hwnd: Hwnd,
+    msg: u32,
+    list: &std::sync::Mutex<Vec<isize>>,
+    hover: &std::sync::atomic::AtomicUsize,
+) -> bool {
+    if msg == WM_MOUSEMOVE {
+        if let Ok(l) = list.lock() {
+            if let Some(i) = l.iter().position(|&h| h == hwnd as isize) {
+                hover.store(i, Ordering::SeqCst);
+            }
+        }
+        let mut tme = TrackMouseEvent {
+            cb_size: std::mem::size_of::<TrackMouseEvent>() as u32,
+            flags: TME_LEAVE,
+            hwnd_track: hwnd as isize,
+            hover_time: 0,
+        };
+        unsafe { TrackMouseEvent(&mut tme) };
+        return true;
+    }
+    if msg == WM_MOUSELEAVE {
+        if let Ok(l) = list.lock() {
+            if let Some(i) = l.iter().position(|&h| h == hwnd as isize) {
+                if hover.load(Ordering::SeqCst) == i {
+                    hover.store(usize::MAX, Ordering::SeqCst);
+                }
+            }
+        }
+        return true;
+    }
+    false
+}
+
 unsafe extern "system" fn settings_row_wndproc(
     hwnd: Hwnd,
     msg: u32,
     wparam: usize,
     lparam: isize,
 ) -> isize {
+    if row_hover(hwnd, msg, &SETTINGS_HWNDS, &SETTINGS_HOVER) {
+        return 0;
+    }
     if msg == WM_LBUTTONDOWN {
         if let Ok(list) = SETTINGS_HWNDS.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
@@ -4215,12 +4264,19 @@ fn main() {
                     [card_w as f32, card_h as f32],
                 );
                 frame_items.push(card);
+                let switch_rows_start = frame_items.len();
                 frame_items.extend(card_rows(
                     card_rect,
                     n,
                     &glass_config,
                     [width as f32, height as f32],
                 ));
+                let hovered = SWITCH_HOVER.load(Ordering::SeqCst);
+                if hovered < n {
+                    if let Some(row) = frame_items.get_mut(switch_rows_start + hovered) {
+                        row.j[0] = 0.55;
+                    }
+                }
                 for i in 0..n {
                     let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
                     frame_items.push(atlas_text_item(
@@ -4382,12 +4438,19 @@ fn main() {
                 [card_rect[2] as f32, card_rect[3] as f32],
             );
             frame_items.push(card);
+            let settings_rows_start = frame_items.len();
             frame_items.extend(card_rows(
                 card_rect,
                 SETTINGS_ROWS.len(),
                 &glass_config,
                 [width as f32, height as f32],
             ));
+            let hovered = SETTINGS_HOVER.load(Ordering::SeqCst);
+            if hovered < SETTINGS_ROWS.len() {
+                if let Some(row) = frame_items.get_mut(settings_rows_start + hovered) {
+                    row.j[0] = 0.55;
+                }
+            }
             for i in 0..SETTINGS_ROWS.len() {
                 let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
                 frame_items.push(atlas_text_item(

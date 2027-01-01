@@ -29,9 +29,10 @@ placeholder value.
 - [ ] Every surface answers: hover, press, right-click, keyboard (arrows, Enter, Esc) — a hotkey is an accelerator, never the only way in.
   **Hover 2027-01-01:** the start menu rows track the pointer (`WM_MOUSEMOVE` +
   `TrackMouseEvent(TME_LEAVE)` → `START_HOVER`, reset when the menu closes) and
-  the hovered row gets the press light; the dock already magnifies and presses.
-  **Left:** hover on the settings / switcher / dock-menu rows, right-click on
-  surfaces other than the dock, keyboard arrows/Enter/Esc outside search.
+  the hovered row gets the press light (`row_hover` is shared by the settings
+  and app switcher rows too); the dock already magnifies and presses.
+  **Left:** hover on the dock-menu rows, right-click on surfaces other than
+  the dock, keyboard arrows/Enter/Esc outside search.
 - [ ] No placeholder data: what is shown comes from the state store or a real source (windows, apps, tray, media, power, network, wallpaper).
 - [ ] One look and one motion: one glass config, one tween clock, an open/close animation on every surface.
   **Tweens 2027-01-01:** `fade_slide` + a `Tween` per surface — search,
