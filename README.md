@@ -170,9 +170,9 @@ with the SHA-256 printed.
   start menu); the dock and the start menu launch apps and the search field
   takes typing. Not implemented: live window thumbnails in the overview, real
   volume/brightness values, and the actions of the natural-language commands.
-- One monitor only for the glass (the wallpaper covers the virtual screen);
-  the two layers pick different adapters (Intel UHD for the glass, RTX 3050
-  for the wallpaper).
+- The glass is primary-monitor only (the wallpaper now has one window per
+  monitor); the two layers pick different adapters (Intel UHD for the glass,
+  RTX 3050 for the wallpaper).
 - wgpu versions differ: `bilva-glass` and `bilva-shell` on 31, `bilva-wallpaper`
   on 0.19 (ascii_wave's).
 - Windows 11 24H2+ only (see `COMPATIBILITY.md`).

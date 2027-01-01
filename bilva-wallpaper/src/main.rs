@@ -366,6 +366,8 @@ const SRCCOPY: DWORD = 0x00CC_0020;
 
 // -------------------------------------------------------------------- state
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
+/// Every wallpaper window (one per monitor); the first is MAIN_HWND.
+static MONITOR_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
 
 /// The id of the shell's `TaskbarCreated` message — Explorer broadcasts it
 /// whenever it restarts (`PROBLEMS.md` §7). 0 until it is registered.
@@ -484,11 +486,34 @@ fn on_display_change(hwnd: HWND) {
             host.screen_h = h;
         }
     });
+    // move every window onto its monitor again (the monitor list may have
+    // changed: fewer monitors → the extra windows are hidden)
+    let mons = monitor_rects();
     unsafe {
-        SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
-        InvalidateRect(hwnd, ptr::null(), 0);
+        let list: Vec<HWND> = MONITOR_HWNDS
+            .lock()
+            .map(|l| l.iter().map(|h| *h as HWND).collect())
+            .unwrap_or_else(|_| vec![hwnd]);
+        if list.len() <= 1 {
+            SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+            InvalidateRect(hwnd, ptr::null(), 0);
+        } else {
+            for (i, h) in list.iter().enumerate() {
+                match mons.get(i) {
+                    Some(m) => {
+                        let (mw, mh) = ((m[2] - m[0]).max(1), (m[3] - m[1]).max(1));
+                        ShowWindow(*h, 5);
+                        SetWindowPos(*h, 0, m[0], m[1], mw, mh, SWP_NOZORDER | SWP_NOACTIVATE);
+                        InvalidateRect(*h, ptr::null(), 0);
+                    }
+                    None => {
+                        ShowWindow(*h, 0); // SW_HIDE: this monitor is gone
+                    }
+                }
+            }
+        }
     }
-    println!("[wallpaper] display changed: virtual screen {w}x{h} at ({x},{y})");
+    println!("[wallpaper] display changed: virtual screen {w}x{h} at ({x},{y}), {} monitor(s)", mons.len());
 }
 
 fn draw_frame(hwnd: HWND) {
@@ -527,7 +552,15 @@ fn draw_frame(hwnd: HWND) {
         host.frames += 1;
 
         unsafe {
-            InvalidateRect(hwnd, ptr::null(), 0);
+            if let Ok(list) = MONITOR_HWNDS.lock() {
+                if list.is_empty() {
+                    InvalidateRect(hwnd, ptr::null(), 0);
+                } else {
+                    for h in list.iter() {
+                        InvalidateRect(*h as HWND, ptr::null(), 0);
+                    }
+                }
+            }
         }
 
         let now = Instant::now();
@@ -556,16 +589,30 @@ fn paint(hwnd: HWND) {
 
         STATE.with(|cell| {
             if let Some(host) = cell.borrow_mut().as_mut() {
+                // this window's slice of the virtual-screen frame: with one
+                // window per monitor each paints only its own monitor
+                let mut wr: RECT = std::mem::zeroed();
+                GetWindowRect(hwnd, &mut wr);
+                let ww = (wr.right - wr.left).max(1);
+                let wh = (wr.bottom - wr.top).max(1);
+                let sx = host.screen_x;
+                let sy = host.screen_y;
+                let sw = host.screen_w.max(1);
+                let sh = host.screen_h.max(1);
+                let src_x = ((wr.left - sx) as f32 * WIDTH as f32 / sw as f32) as c_int;
+                let src_y = ((wr.top - sy) as f32 * HEIGHT as f32 / sh as f32) as c_int;
+                let src_w = ((ww as f32 * WIDTH as f32 / sw as f32) as c_int).max(1);
+                let src_h = ((wh as f32 * HEIGHT as f32 / sh as f32) as c_int).max(1);
                 StretchDIBits(
                     hdc,
                     0,
                     0,
-                    host.screen_w,
-                    host.screen_h,
-                    0,
-                    0,
-                    WIDTH as c_int,
-                    HEIGHT as c_int,
+                    ww,
+                    wh,
+                    src_x,
+                    src_y,
+                    src_w,
+                    src_h,
                     host.frame.as_ptr() as *const c_void,
                     &host.bmi,
                     0,
@@ -592,11 +639,23 @@ fn reslot(hwnd: HWND) {
     let worker = unsafe { FindWindowExW(progman, 0, wide("WorkerW").as_ptr(), ptr::null()) };
     SHELL_PROGMAN.store(progman, Ordering::SeqCst);
     SHELL_WORKER.store(worker, Ordering::SeqCst);
-    unsafe {
-        if GetParent(hwnd) != progman {
-            SetParent(hwnd, progman);
+    let mut wins: Vec<HWND> = vec![hwnd];
+    if let Ok(list) = MONITOR_HWNDS.lock() {
+        for h in list.iter() {
+            let h = *h as HWND;
+            if h != 0 && !wins.contains(&h) {
+                wins.push(h);
+            }
         }
-        place(hwnd, desktop_defview(progman), worker);
+    }
+    unsafe {
+        let def_view = desktop_defview(progman);
+        for w in wins {
+            if GetParent(w) != progman {
+                SetParent(w, progman);
+            }
+            place(w, def_view, worker);
+        }
     }
 }
 
@@ -943,6 +1002,74 @@ fn main() {
             SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
         place(hwnd, def_view, worker);
+
+        // one window per monitor (TODO Phase 2): the main window takes the
+        // first monitor, every other monitor gets its own layered child of
+        // Progman; paint() slices the frame by the window's rectangle
+        let mons = monitor_rects();
+        let mut all: Vec<HWND> = vec![hwnd];
+        if mons.len() > 1 {
+            let first = mons[0];
+            let (fw, fh) = ((first[2] - first[0]).max(1), (first[3] - first[1]).max(1));
+            SetWindowPos(
+                hwnd,
+                0,
+                first[0],
+                first[1],
+                fw,
+                fh,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+            for m in &mons[1..] {
+                let (w, h) = ((m[2] - m[0]).max(1), (m[3] - m[1]).max(1));
+                let h2 = CreateWindowExW(
+                    WS_EX_LAYERED | WS_EX_NOACTIVATE,
+                    class.as_ptr(),
+                    empty.as_ptr(),
+                    WS_POPUP,
+                    m[0],
+                    m[1],
+                    w,
+                    h,
+                    0,
+                    0,
+                    instance_handle,
+                    ptr::null_mut(),
+                );
+                if h2 == 0 {
+                    eprintln!("[wallpaper] monitor window failed: {}", GetLastError());
+                    continue;
+                }
+                SetWindowLongW(h2, GWL_STYLE, (WS_CHILD | WS_VISIBLE) as i32);
+                SetParent(h2, progman);
+                SetWindowPos(
+                    h2,
+                    0,
+                    m[0],
+                    m[1],
+                    w,
+                    h,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+                SetLayeredWindowAttributes(h2, 0, 255, LWA_ALPHA);
+                ShowWindow(h2, 5);
+                SetWindowPos(
+                    h2,
+                    0,
+                    m[0],
+                    m[1],
+                    w,
+                    h,
+                    SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+                place(h2, def_view, worker);
+                all.push(h2);
+            }
+        }
+        if let Ok(mut list) = MONITOR_HWNDS.lock() {
+            *list = all.iter().map(|h| *h as isize).collect();
+        }
+        println!("[wallpaper] {} monitor window(s) over {} monitor(s)", all.len(), mons.len());
 
         MAIN_HWND.store(hwnd, Ordering::SeqCst);
         SetConsoleCtrlHandler(Some(on_ctrl), 1);
