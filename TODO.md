@@ -355,7 +355,8 @@ Open items it suggests:
   (all layers: dock 0.086/0.502·0.86 pairs, buttons, windows, menu) and
   `KitShadow` (dock outline, buttons, the menu's wide + side + outline
   darkening) — the glow size is 1 (no free field for BubuOS's uK.y).
-  **Left:** `KitFlow` (the joint highlights).
+  **And** `KitFlow` (the joint highlights when `flow.n.x > 0.5`, else
+  `KitInner`).
 - [ ] **Shader items**: `uK.x = 10` plain-colour item — **done** as shape 4
   (`u.i.x > 3.5`: the tint only, no glass, no shadow); bubble tails in four
   directions — **done** (`u.j.z` 2 right / -2 left: the axes swap, the sign

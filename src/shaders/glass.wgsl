@@ -10,13 +10,12 @@
 // with Vogel taps (20 and 8), the press light, the grain, the hairline edge,
 // the drop shadow and the premultiplied "over".
 //
-// Ported since: the kit fill (KitFill — u.k.z, the Apple-design-kit layers:
-// dock, menu, window, buttons, PanelFill light mode), the text shape
-// (uI.x = 2), the plain colour item (shape 4, BubuOS's uK.x = 10), four tail
-// directions (uJ.z), the liquid merge (FlowSd / FlowOwn, binding 5), the
-// overview thumbnails (binding 6) and the magnifier (shape 5).
-// NOT ported: KitInner / KitShadow highlights and PSFrame (frames on other
-// apps' windows — DWM rounds those).
+// Ported since: the kit layer stack (KitFill, KitInner, KitShadow, KitFlow —
+// u.k.z), the text shape (uI.x = 2), the plain colour item (shape 4, BubuOS's
+// uK.x = 10), four tail directions (uJ.z), the liquid merge (FlowSd / FlowOwn,
+// binding 5), the overview thumbnails (binding 6) and the magnifier (shape 5).
+// NOT ported: PSFrame (frames on other apps' windows — DWM rounds those) and
+// PSPull (the pull gesture).
 
 struct Params {
     a: vec4<f32>, // xy window size (px)        zw glass centre in window (px)
@@ -334,6 +333,25 @@ fn kit_inner(p: vec2<f32>, h: vec2<f32>, r: f32, k: f32) -> vec3<f32> {
                + inner_sd(p, h, r, vec2<f32>(0.0, 40.0), -40.0, 10.0));
 }
 
+/// `KitFlow`: the same highlights on the joint shape of pieces that flow
+/// together (the dock pills). One loop, so the shader stays small.
+fn kit_flow(p: vec2<f32>, h: vec2<f32>, r: f32, sd: f32, k: f32) -> vec3<f32> {
+    let menu = k > 1.5 && k < 2.5;
+    var v = 0.0;
+    if (menu) {
+        v = mix(0.25, 0.55, menu_day(k)) * cdf((sd + 0.5) / 0.25);
+    }
+    let first: i32 = select(0, 2, menu);
+    for (var i: i32 = first; i < 4; i = i + 1) {
+        let far = select(select(16.0, 40.0, menu), 2.5, i < 2);
+        let blur = select(select(16.0, 10.0, menu), 1.5, i < 2);
+        let w = select(select(0.086, 0.051, menu), mix(0.502, 0.86, dock_day(k)), i < 2);
+        let off = select(-far, far, (i & 1) == 1);
+        v += w * cdf((flow_sd(p + vec2<f32>(0.0, off), h, r) - far) / max(blur * 0.5, 0.05));
+    }
+    return vec3<f32>(v);
+}
+
 /// `KitShadow`: what darkens the outside of a kit layer (0..1, black).
 fn kit_shadow(p: vec2<f32>, h: vec2<f32>, r: f32, sd: f32, dpr: f32, k: f32) -> f32 {
     let line0 = sat(0.5 - (sd - 0.5) * dpr); // a half-pixel outline
@@ -592,7 +610,13 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         // the kit layer: a dock, a menu or a window does more than tint
         if (u.k.z > 0.5) {
             g = kit_fill(g, u.k.z);
-            g += kit_inner(p, half_size, corner_radius, u.k.z);
+            // the joint highlights when the pieces flow together, the
+            // per-layer ones otherwise (BubuOS: if vN.x > 0.5 KitFlow else KitInner)
+            if (flow.n.x > 0.5) {
+                g += kit_flow(p, half_size, corner_radius, sd, u.k.z);
+            } else {
+                g += kit_inner(p, half_size, corner_radius, u.k.z);
+            }
         }
 
         // gMelt: how much of the shape at this pixel comes from the neighbours
