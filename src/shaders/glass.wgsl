@@ -11,8 +11,10 @@
 // the drop shadow and the premultiplied "over".
 //
 // NOT ported: the Apple-design-kit layers (uK > 0.5 — KitFill/KitInner and
-// the label), the text shape (uI.x = 2 — it needs the SDF texture lookup),
-// and PSFrame (rounded corners on other apps' windows).
+// the label) and PSFrame (rounded corners on other apps' windows). The text
+// shape (uI.x = 2) is here since the SDF texture was added; shape 4 is the
+// plain colour item (BubuOS's uK.x = 10); the bubble takes four tail
+// directions (uJ.z: 1 down, -1 up, 2 right, -2 left).
 
 struct Params {
     a: vec4<f32>, // xy window size (px)        zw glass centre in window (px)
@@ -23,10 +25,11 @@ struct Params {
     f: vec4<f32>, // rgb glassTint  w overall opacity
     g: vec4<f32>, // clip rect (left, top, right, bottom) in window px
     h: vec4<f32>, // xy shadow offset (css px)  z shadow edge-fade distance (px)  w rim bend
-    i: vec4<f32>, // x shape: 0 rounded rect, 1 pill, 3 speech bubble
+    i: vec4<f32>, // x shape: 0 rounded rect, 1 pill, 2 text, 3 speech bubble,
+                  //   4 plain colour (tint only, no glass)
                   // y capture scale (0.5..1)   z blur radius (css px)   w refraction (pill)
     j: vec4<f32>, // rounded rect: x press light (0..1)  yz its centre  w its radius
-                  // bubble: x tail x  y tail height  z 1 down, -1 up
+                  // bubble: x tail x  y tail height  z 1 down, -1 up, 2 right, -2 left
     k: vec4<f32>, // x kit layer (unused here)  y glow size  z strength  w performance mode (>0.5: 8 taps)
 };
 
@@ -84,20 +87,30 @@ fn sd_round_rect(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
 }
 
 // Speech bubble: the capsule and a small rounded wedge flow into each other.
+// u.j.z: 1 tail below, -1 above, 2 right, -2 left (BubuOS's encoding — a side
+// tail swaps the axes and halves its reach).
 fn bubble_sd(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+    var q0 = p;
+    var h = b;
+    var up = u.j.z;
+    if (abs(up) > 1.5) {
+        q0 = p.yx;
+        h = b.yx;
+        up *= 0.5;
+    }
     let t = max(u.j.y, 0.01);
     let bb = t * 1.12;
     let tip = t * 0.16;
     let len = sqrt(t * t + bb * bb);
-    let body = sd_round_rect(p, b, r);
-    let q = vec2<f32>(abs(p.x - u.j.x), p.y * u.j.z - (b.y + t - tip));
+    let body = sd_round_rect(q0, h, r);
+    let q = vec2<f32>(abs(q0.x - u.j.x), q0.y * up - (h.y + t - tip));
     let side = dot(q, vec2<f32>(t, bb) / len);
     let along = dot(q, vec2<f32>(bb, -t) / len);
     let near = select(side, length(q), along < 0.0);
-    let wedge = max(near - tip, b.y - 3.0 - p.y * u.j.z);
+    let wedge = max(near - tip, h.y - 3.0 - q0.y * up);
     let k = t * 0.55;
-    let h = max(k - abs(body - wedge), 0.0) / k;
-    return min(body, wedge) - h * h * k * 0.25;
+    let m = max(k - abs(body - wedge), 0.0) / k;
+    return min(body, wedge) - m * m * k * 0.25;
 }
 
 // TextSd in glass.hlsl: the SDF texture covers the item box; outside it the
@@ -171,6 +184,13 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 
     // anti-aliased coverage: one device pixel of transition at the edge
     let cov = sat(0.5 - sd * dpr);
+
+    // shape 4: a plain colour item — BubuOS's uK.x = 10, "not glass at all:
+    // one plain colour". No refraction, no shadow: just the tint over the
+    // shape, with the coverage and the overall opacity.
+    if (u.i.x > 3.5) {
+        return vec4<f32>(tint, 1.0) * cov * u.f.w;
+    }
 
     // drop shadow, only where the glass does not cover it
     var shadow_a = 0.0;

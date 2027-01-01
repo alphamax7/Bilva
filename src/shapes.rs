@@ -19,6 +19,65 @@ pub struct Tail {
     pub down: bool,
 }
 
+/// Which way a bubble's tail points (BubuOS's `uJ.z`: 1 below, -1 above,
+/// 2 right, -2 left).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TailDir {
+    Down,
+    Up,
+    Right,
+    Left,
+}
+
+impl TailDir {
+    /// The `uJ.z` value the shader reads.
+    pub fn z(self) -> f32 {
+        match self {
+            TailDir::Down => 1.0,
+            TailDir::Up => -1.0,
+            TailDir::Right => 2.0,
+            TailDir::Left => -2.0,
+        }
+    }
+}
+
+/// `bubble_sd` for any of the four tail directions: a side tail swaps the axes
+/// and halves its reach, exactly as `bubble_sd` in `glass.wgsl` does.
+pub fn bubble_sd_dir(
+    p: [f32; 2],
+    half: [f32; 2],
+    radius: f32,
+    dir: TailDir,
+    x: f32,
+    height: f32,
+) -> f32 {
+    let (pp, hh, z) = match dir {
+        TailDir::Down => (p, half, 1.0),
+        TailDir::Up => (p, half, -1.0),
+        // BubuOS's uJ.z is ±2 for a side tail; after the axis swap the sign
+        // normalises to ±1 (the *0.5 in its shader is that normalisation)
+        TailDir::Right => ([p[1], p[0]], [half[1], half[0]], 1.0),
+        TailDir::Left => ([p[1], p[0]], [half[1], half[0]], -1.0),
+    };
+    let t = height.max(0.01);
+    let b = t * 1.12;
+    let tip = t * 0.16;
+    let len = (t * t + b * b).sqrt();
+    let body = sd_round_rect(pp, hh, radius);
+    let q = [(pp[0] - x).abs(), pp[1] * z - (hh[1] + t - tip)];
+    let side = q[0] * (t / len) + q[1] * (b / len);
+    let along = q[0] * (b / len) - q[1] * (t / len);
+    let near = if along < 0.0 {
+        (q[0] * q[0] + q[1] * q[1]).sqrt()
+    } else {
+        side
+    };
+    let wedge = (near - tip).max(hh[1] - 3.0 - pp[1] * z);
+    let k = t * 0.55;
+    let h = (k - (body - wedge).abs()).max(0.0) / k;
+    body.min(wedge) - h * h * k * 0.25
+}
+
 /// `BubbleSd` in `glass.hlsl`: the rounded body and a small rounded wedge
 /// that flow into each other.
 pub fn bubble_sd(p: [f32; 2], half: [f32; 2], radius: f32, tail: Tail) -> f32 {
@@ -167,5 +226,52 @@ mod tests {
         let d = bubble_sd([0.0, 0.0], HALF, R, tiny);
         assert!(d.is_finite());
         assert!(d < 0.0);
+    }
+
+    #[test]
+    fn the_tail_directions_encode_as_bubos_u_j_z() {
+        assert_eq!(TailDir::Down.z(), 1.0);
+        assert_eq!(TailDir::Up.z(), -1.0);
+        assert_eq!(TailDir::Right.z(), 2.0);
+        assert_eq!(TailDir::Left.z(), -2.0);
+    }
+
+    #[test]
+    fn a_down_tail_matches_the_single_direction_bubble() {
+        let p = [10.0, 30.0];
+        let a = bubble_sd_dir(p, HALF, R, TailDir::Down, 5.0, 12.0);
+        let b = bubble_sd(
+            p,
+            HALF,
+            R,
+            Tail {
+                x: 5.0,
+                height: 12.0,
+                down: true,
+            },
+        );
+        assert!(near(a, b, 1e-4), "{a} vs {b}");
+    }
+
+    #[test]
+    fn a_right_tail_is_the_down_tail_on_swapped_axes() {
+        // a point above the bubble (no tail there) is the body in both
+        let p = [10.0, -40.0];
+        let right = bubble_sd_dir(p, HALF, R, TailDir::Right, 0.0, 12.0);
+        let body = sd_round_rect(p, HALF, R);
+        assert!(near(right, body, 1e-3), "{right} vs {body}");
+        // the tail sticks out to the right: a point just past the right edge
+        let out = [HALF[0] + 4.0, 0.0];
+        let tail = bubble_sd_dir(out, HALF, R, TailDir::Right, 0.0, 12.0);
+        let plain = sd_round_rect(out, HALF, R);
+        assert!(tail < plain, "the right tail should reach out: {tail} vs {plain}");
+    }
+
+    #[test]
+    fn a_left_tail_points_the_other_way() {
+        let out = [-HALF[0] - 4.0, 0.0];
+        let tail = bubble_sd_dir(out, HALF, R, TailDir::Left, 0.0, 12.0);
+        let plain = sd_round_rect(out, HALF, R);
+        assert!(tail < plain, "the left tail should reach out: {tail} vs {plain}");
     }
 }

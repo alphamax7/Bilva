@@ -304,8 +304,12 @@ Open items it suggests:
   middle and bends towards the rim, `SampleLevel` → `Load` at zoom > 3.
 - [ ] **The pull gesture** (`PSPull`): `Melt` (cubic smooth-min) + `Thread`
   (capsule SDF) — the Notification Panel drawn out of the bubble.
-- [ ] **Shader items**: `uK.x = 10` plain-colour item, `PanelFill` light-mode
-  tint for menus and panels, bubble tails in four directions (`uJ.z` ±2).
+- [ ] **Shader items**: `uK.x = 10` plain-colour item — **done** as shape 4
+  (`u.i.x > 3.5`: the tint only, no glass, no shadow); bubble tails in four
+  directions — **done** (`u.j.z` 2 right / -2 left: the axes swap, the sign
+  normalises; `bilva::shapes::bubble_sd_dir` + `TailDir` with 4 tests).
+  **Left:** `PanelFill` (the light-mode tint for menus and panels) — it belongs
+  to the kit layer stack (`uK.x = 2`), which Bilva does not port.
 - [x] **Ask for the integrated GPU with `GpuPreference=1`**: `bilva-shell --prefer-integrated` writes `HKCU\Software\Microsoft\DirectX\UserGpuPreferences\<exe> = "GpuPreference=1;"` and prints that a restart is needed.
 - [ ] **Everything IPC** for instant file search (Bilva's search ranks the dock
   names only).
