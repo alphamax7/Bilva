@@ -33,6 +33,7 @@ BubuOS installer and the shader compiled into the exe:
 |---|---|---|---|
 | [bubuos-app-1.8.2.md](bubuos-app-1.8.2.md) | what the closed BubuOS 1.8.2 app does: unpacking, PE facts, architecture, feature surface, registry/network, security | **not** MIT (app) | the design knowledge: window-class-per-input, rider vs overlay, `GpuPreference=1`, Everything IPC, per-part frame-time logs |
 | [bubuos-glass-embedded.md](bubuos-glass-embedded.md) | the shader inside `BubuOS.exe` (537 lines) vs the public `glass.hlsl` (416) | closed copy of an MIT shader | the liquid merge drawn per piece, `KitFlow`, the loupe, the pull (`Melt`/`Thread`), `PSFrame` with an occlusion list |
+| [bubuos-decompiled.md](bubuos-decompiled.md) | the 4,661-function Ghidra decompile (alphamax7/BubuOS-reverse-engineering): APIs BubuOS calls and Bilva never mentions | closed-source app, decompiled | `PrintWindow(hwnd,hdc,2)` thumbnails, `SHAppBarMessage` (QUERYPOS/SETPOS), `StrCmpLogicalW` natural sort, `WlanQueryInterface` SSID, `SystemParametersInfoW`, `GetLastInputInfo`, session/power notifications |
 
 Read on 2027-01-01, the maintained projects matched to Bilva's open problems
 (capture, taskbar, search, tiling, bindings):

@@ -397,3 +397,30 @@ ever reaches the shell. Started on the shortest path it names.
 - [ ] **One event loop, one wgpu version, one adapter, one overlay per
   monitor** — then the backdrop can be live.
 - [x] **Persist the dock order**: `dock.txt`, one app index per line; loaded at start (validated as a permutation), written on exit.
+
+## From the BubuOS decompile (2027-01-01)
+
+Read from `decompiled/bubuos-decompiled.c` (alphamax7/BubuOS-reverse-engineering,
+Ghidra 12.2, full analyzer set) — APIs BubuOS calls and Bilva never mentions:
+[`FINDINGS/bubuos-decompiled.md`](FINDINGS/bubuos-decompiled.md).
+
+- [ ] **Overview thumbnails with `PrintWindow(hwnd, hdc, 2)`** — BubuOS's recipe
+  (`FUN_14012a0c0`): GetWindowRect → reject w/h < 0x40 or > 20000 → 32-bpp
+  top-down DIB → `PrintWindow(…, PW_RENDERFULLCONTENT)` → `GdiFlush`; scale with
+  `SetStretchBltMode(hdc, HALFTONE)` + `StretchBlt` (`FUN_140140150`). One
+  texture per tile (texture array) — the plan in the overview item above.
+- [ ] **`SHAppBarMessage` for the menu bar** — `ABM_QUERYPOS` (2) then
+  `ABM_SETPOS` (3) on the bar's edge (`FUN_1400be1c0`), `ABM_NEW` (0) /
+  `ABM_REMOVE` (1) / `ABM_GETSTATE` (4) / `ABM_SETSTATE` (10).
+- [ ] **Natural sort in the file panel** — `StrCmpLogicalW` instead of
+  `to_lowercase()` (`src/filemanager.rs`): `file2` before `file10`.
+- [ ] **Wi-Fi SSID and signal** — `WlanQueryInterface(…, 7 = current_connection)`
+  after `WlanEnumInterfaces` (`FUN_140141370`); Bilva has only
+  `InternetGetConnectedState`.
+- [ ] **`SystemParametersInfoW`**: `SPI_GETDESKWALLPAPER` (0x73) for the wallpaper
+  path, `SPI_GETCLIENTAREAANIMATION` (0x1042) as an "animations off" flag for the
+  tween / pause rule.
+- [ ] **Idle + session events** — `GetLastInputInfo`, `WTSRegisterSessionNotification`
+  (lock/unlock), `RegisterPowerSettingNotification` (AC/battery pushed).
+- [ ] **`ShowWindowAsync`** for show/hide so a hung app cannot block the shell;
+  `IsIconic` / `IsZoomed` for the dock dot and the "maximised stays square" rule.
