@@ -10,11 +10,13 @@
 // with Vogel taps (20 and 8), the press light, the grain, the hairline edge,
 // the drop shadow and the premultiplied "over".
 //
-// NOT ported: the Apple-design-kit layers (uK > 0.5 — KitFill/KitInner and
-// the label) and PSFrame (rounded corners on other apps' windows). The text
-// shape (uI.x = 2) is here since the SDF texture was added; shape 4 is the
-// plain colour item (BubuOS's uK.x = 10); the bubble takes four tail
-// directions (uJ.z: 1 down, -1 up, 2 right, -2 left).
+// Ported since: the kit fill (KitFill — u.k.z, the Apple-design-kit layers:
+// dock, menu, window, buttons, PanelFill light mode), the text shape
+// (uI.x = 2), the plain colour item (shape 4, BubuOS's uK.x = 10), four tail
+// directions (uJ.z), the liquid merge (FlowSd / FlowOwn, binding 5), the
+// overview thumbnails (binding 6) and the magnifier (shape 5).
+// NOT ported: KitInner / KitShadow highlights and PSFrame (frames on other
+// apps' windows — DWM rounds those).
 
 struct Params {
     a: vec4<f32>, // xy window size (px)        zw glass centre in window (px)
@@ -31,7 +33,7 @@ struct Params {
     j: vec4<f32>, // rounded rect: x press light (0..1)  yz its centre  w its radius
                   // bubble: x tail x  y tail height  z 1 down, -1 up, 2 right, -2 left
                   // text: x css px per SDF px  w the atlas row (0..19)
-    k: vec4<f32>, // x kit layer (unused here)  y glow size  z strength  w performance mode (>0.5: 8 taps)
+    k: vec4<f32>, // x wallpaper (Spike H)  y thumbnail layer + 1  z kit layer (0 off, 1 dock .. 2 menu ..)  w performance mode (>0.5: 8 taps)
 };
 
 @group(0) @binding(0) var<uniform> u: Params;
@@ -196,6 +198,78 @@ fn cdf(z: f32) -> f32 {
     let q = 0.3989423 * exp(-0.5 * z * z) * t
         * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
     return select(q, 1.0 - q, z > 0.0);
+}
+
+// ---- the Apple-design-kit layer stack (BubuOS's uK.x) ----------------------
+// u.k.z: 0 off, 1 dock (dark) .. 1.3 dock light, 2 menu .. 2.3 menu light,
+// 3 dark window, 4 light window, 6 light button, 7 dark button, 8 dock
+// inner shadows only, 9 name label, 10 plain colour (shape 4).
+fn lum3(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.3, 0.59, 0.11));
+}
+
+fn set_lum(c: vec3<f32>, l: f32) -> vec3<f32> {
+    let d = l - lum3(c);
+    return c + vec3<f32>(d);
+}
+
+fn dock_day(k: f32) -> f32 {
+    if (k < 1.5) {
+        return sat((k - 1.0) / 0.3);
+    }
+    if (k > 7.5 && k < 8.5) {
+        return sat((k - 8.0) / 0.3);
+    }
+    return 0.0;
+}
+
+fn menu_day(k: f32) -> f32 {
+    if (k > 1.5 && k < 2.5) {
+        return sat((k - 2.0) / 0.3);
+    }
+    return 0.0;
+}
+
+/// Light-mode tint for menus and panels: the dock's tint, lifted so black
+/// text stays readable on any wallpaper (BubuOS's PanelFill).
+fn panel_fill(c: vec3<f32>) -> vec3<f32> {
+    let l = lum3(c);
+    return sat3(l * 0.27 + 0.69 + (c - l) * 0.65);
+}
+
+/// The kit fill: what a layer's glass does to the colour behind it.
+fn kit_fill(c: vec3<f32>, k: f32) -> vec3<f32> {
+    if (k > 7.5) {
+        return mix(c, panel_fill(c), dock_day(k));
+    }
+    if (k < 1.5) {
+        // dock: lift the dark, hardly touch the light (measured on a real Mac)
+        let l0 = lum3(c);
+        let day = sat3(l0 * 0.726 + 0.160 + (c - l0) * 1.25);
+        var d = mix(c, set_lum(c, 0.271), 0.5);
+        d = mix(d, max(d + 0.102 - 1.0, vec3<f32>(0.0)), 0.1);
+        return mix(max(d, vec3<f32>(0.08)), day, dock_day(k));
+    }
+    if (k > 6.5) {
+        return mix(c, vec3<f32>(0.27, 0.27, 0.285), 0.62); // buttons
+    }
+    if (k > 5.5) {
+        return mix(c, vec3<f32>(1.0), 0.72) - 0.018;
+    }
+    if (k > 2.5) {
+        // windows: nearly solid, a hint of the colours behind them
+        let l = select(0.99, 0.226, k < 3.5);
+        return mix(c, mix(vec3<f32>(l), set_lum(c, l), select(0.5, 0.30, k < 3.5)), select(0.992, 0.95, k < 3.5));
+    }
+    // menu
+    let o = vec3<f32>(
+        select(1.0, 2.0 * c.r, c.r < 0.5),
+        select(1.0, 2.0 * c.g, c.g < 0.5),
+        select(1.0, 2.0 * c.b, c.b < 0.5),
+    );
+    let day = panel_fill(c);
+    let m = mix(c, o, 0.2);
+    return mix(mix(m, set_lum(m, 0.25), 0.8), day, menu_day(k));
 }
 
 fn hash21(p: vec2<f32>) -> f32 {
@@ -428,6 +502,11 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         }
 
         var g = mix(refracted, tint, frosted_opacity);
+
+        // the kit layer: a dock, a menu or a window does more than tint
+        if (u.k.z > 0.5) {
+            g = kit_fill(g, u.k.z);
+        }
 
         // gMelt: how much of the shape at this pixel comes from the neighbours
         // — where two pieces have flowed together there is no rectangle to

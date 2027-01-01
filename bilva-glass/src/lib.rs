@@ -67,7 +67,8 @@ pub struct GlassParams {
     /// rounded rect: x press light, yz its centre, w its radius.
     /// bubble: x tail x, y tail height, z 1 down / -1 up.
     pub j: [f32; 4],
-    /// x kit layer (unused), y glow size, z strength, w performance mode.
+    /// x wallpaper (Spike H), y thumbnail layer + 1, z kit layer (0 off,
+    /// 1 dock .. 2 menu ..), w performance mode.
     pub k: [f32; 4],
 }
 

@@ -1267,6 +1267,7 @@ fn make_items(
     menu_bar.a[2] = window[0] - 180.0;
     menu_bar.a[3] = 34.0;
     menu_bar.i[0] = 1.0; // a pill
+    menu_bar.k[2] = 2.0; // the kit layer: a menu
 
     let mut items = vec![panel, pill, bubble, menu_bar];
 
@@ -4448,6 +4449,7 @@ fn main() {
                     [size, size],
                 );
                 p.i[0] = 1.0; // a pill
+                p.k[2] = 1.0; // the kit layer: the dock
                 if dock_wallpaper {
                     p.k[0] = 1.0; // refract the live wallpaper, not the capture
                 }
