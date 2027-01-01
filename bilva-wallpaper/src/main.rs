@@ -1089,7 +1089,7 @@ fn main() {
             }
         }
         if let Ok(mut list) = MONITOR_HWNDS.lock() {
-            *list = all.iter().map(|h| *h).collect();
+            *list = all.iter().copied().collect();
         }
         println!(
             "[wallpaper] {} monitor window(s) over {} monitor(s)",
