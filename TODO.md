@@ -183,7 +183,7 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [x] `TranslucentTB/ExplorerHooks/swcadetour.cpp` — the worker-forwarding detour (FINDINGS/translucenttb.md).
 - [x] `PROBLEMS.md` — the solution steps for the problems you are about to hit.
 - [x] Themia article — the licence column and the feature list; the "how to pick" decision tree.
-- [ ] `windows-capture/src/dxgi_duplication_api.rs` — the DDA sequence (DPI context, `DuplicateOutput1` format list, `AccessLost`) (FINDINGS/windows-capture.md).
+- [x] `windows-capture/src/dxgi_duplication_api.rs` — the DDA sequence: per-monitor DPI awareness first, output by HMONITOR, `DuplicateOutput1` with a format list (B8G8R8A8 always appended), AccessLost → recreate, release before acquire (FINDINGS/windows-capture.md).
 - [ ] `Seelen-UI/libs/slu-ipc/src/taskbar_guard.rs` — the taskbar guard protocol (FINDINGS/seelen-ui.md).
 - [ ] `Seelen-UI/src/background/widgets/wallpaper_manager/windows.rs` — the WorkerW destroy loop and the `SPI_SETDESKWALLPAPER` warning.
 - [ ] `ManagedShell/WindowsTray/{ExplorerTrayService,NotificationArea}.cs` — `ITrayNotify` and the pinned icon GUIDs (FINDINGS/retrobar-managed-shell.md).

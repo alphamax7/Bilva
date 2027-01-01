@@ -1,71 +1,46 @@
-# windows-capture
+# windows-capture — NiiightmareXD/windows-capture
 
 | | |
 |---|---|
 | Repo | https://github.com/NiiightmareXD/windows-capture |
-| Licence | MIT (`LICENCE`) |
-| Language | Rust (crate `windows-capture` 2.1.0) |
-| Stars | 541 (2027-01-01) |
-| Status | active, pushed 2026-12-30 |
+| Licence | MIT (Bilva is Apache-2.0 → ideas only, no code copied) |
+| Read | 2027-01-01, `src/dxgi_duplication_api.rs` (883 lines) |
 
-Read 2027-01-01: README, `src/dxgi_duplication_api.rs`, `src/frame.rs`, the
-20 newest issues.
+## What Bilva takes from it
 
-## What it is
+Bilva's capture (`bilva-shell/src/capture.rs`) already does Desktop Duplication;
+this file is the reference for the order and the error handling.
 
-A Rust wrapper over **Windows Graphics Capture** (a per-monitor or per-window
-capture session with a callback) and, in a separate module, over the **DXGI
-Desktop Duplication** API (`DxgiDuplicationApi`). It also carries a video
-encoder and a Python binding.
+### The DDA sequence (`DxgiDuplicationApi::new`)
 
-## Worth using in Bilva
+1. **Per-monitor DPI awareness first** — `SetProcessDpiAwarenessContext(
+   DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)`; `E_ACCESSDENIED` means the
+   process already has an awareness set, which is fine (not an error).
+2. Find the output for the monitor: `IDXGIDevice4::GetAdapter` →
+   `IDXGIAdapter::EnumOutputs(i)` → `IDXGIOutput::GetDesc` → compare
+   `desc.Monitor` with the monitor's HMONITOR; `DXGI_ERROR_NOT_FOUND` ends the
+   loop.
+3. **`DuplicateOutput1(&d3d_device, 0, formats.len(), formats.as_ptr())`** —
+   the format list is a preference order, not a demand; B8G8R8A8_UNORM is always
+   appended (`map_supported_formats`), so the call cannot fail on an unknown
+   format. `DuplicateOutput` (no list) is not used.
+4. `GetDesc` on the duplication gives the format and dimensions the internal
+   staging texture is made from — the format is whatever DXGI picked, so the
+   copy path must handle R16G16B16A16_FLOAT, R8G8B8A8 and B8G8R8A8.
 
-- **The DDA sequence, as Bilva should write it** (`dxgi_duplication_api.rs`):
-  - calls `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` before
-    `DuplicateOutput1` — the same measured requirement as PROBLEMS.md §4;
-  - passes the format list `{ R16G16B16A16_FLOAT, R8G8B8A8_UNORM, B8G8R8A8_UNORM }`
-    and always appends `B8G8R8A8_UNORM` so the fallback is safe;
-  - `DXGI_ERROR_ACCESS_LOST` → `recreate()` (rebuilds the duplication), the
-    normal path after a mode change;
-  - `DXGI_ERROR_WAIT_TIMEOUT` → `Error::Timeout`, keep the last frame.
-- **The WGC settings struct** (`src/settings.rs`) is the complete list of
-  toggles a WGC capture session has: `ColorFormat`, `CursorCaptureSettings`,
-  `DirtyRegionSettings`, `DrawBorderSettings` (the yellow border),
-  `MinimumUpdateIntervalSettings`, `SecondaryWindowSettings` — the same set
-  Bilva would need for **per-window previews in the overview**.
-- **Dirty regions exist only on the WGC path**: `Frame::dirty_regions()`
-  (`IDirect3D11CaptureFrame2::DirtyRegions`, Windows 11). The DDA path exposes
-  the raw `DXGI_OUTDUPL_FRAME_INFO` (`frame_info()`) but **does not parse**
-  dirty or move rects — you read the metadata buffer yourself. So this crate
-  does not fix Bilva's missing move-rect handling (PROBLEMS.md §4).
-- **Frames are CPU-side.** Both paths give a `FrameBuffer` from a staging
-  texture (`buffer()`, `save_as_image()`), not a GPU texture. Bilva's wgpu
-  pipeline would still do its own copy — the crate is a reference, not a
-  drop-in.
+### Errors
 
-## Issues read (what breaks)
+* `DXGI_ERROR_ACCESS_LOST` (from `AcquireNextFrame` or `ReleaseFrame`) →
+  `Error::AccessLost` → the caller **recreates** the duplication
+  (`recreate_with_formats`); a second live duplication on the same output is
+  rejected, so the old one must be dropped first.
+* `DXGI_ERROR_WAIT_TIMEOUT` → `Error::Timeout` (no new frame), not a failure.
+* `release_frame_if_needed` runs at the start of every acquire: holding two
+  frames is an error, so release the previous one before acquiring.
 
-- #222 (open) — request to allow an **external D3D11 device** and to decouple
-  frame consumption from the WGC callback cadence: the crate does not let the
-  caller supply the device.
-- #210 — `minimum_update_interval` 0/1 capped at ~55 fps on a Win11 laptop
-  with Optimus (two adapters) despite a 165 Hz display.
-- #221 — `Monitor::name()` queries the target name on the source adapter and
-  can return another monitor's name.
-- #207 — `window_name` capture always fails for own-process windows, and the
-  frame buffer dangles after the capture stops.
-- #223 (open) — `RequestAccessAsync(Borderless)` must come before
-  `IsBorderRequired(false)`; the border API is unsupported on some builds.
-- #187 — `graphics_capture` example panicked with `0x800401FD` (object not
-  connected to server): the WGC handler runs on a different thread.
+### What Bilva does differently
 
-## Licence note
-
-MIT — usable with attribution in `NOTICE`. The crate's dependency tree is the
-`windows` crates plus rayon; Bilva would add it as a dev/reference dependency,
-not necessarily link it.
-
----
-
-See also: [`PROBLEMS.md`](../PROBLEMS.md) — §4 (capture pitfalls), §13 (shader
-loop), §10 (multi-monitor).
+Bilva uses `DuplicateOutput` (no format list) on the primary output and falls
+back to a GDI copy; the DPI awareness call and the AccessLost → recreate loop
+are the two things worth adopting if the capture ever fails on a scaled or
+secondary display.

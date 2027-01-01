@@ -2188,12 +2188,19 @@ static DOCK_MENU_UNTIL: std::sync::Mutex<Option<std::time::Instant>> =
     std::sync::Mutex::new(None);
 const DOCK_MENU_ROWS: [&str; 2] = ["Close windows", "Hide from dock"];
 
+/// The dock menu row under the pointer, or MAX.
+static DOCK_MENU_HOVER: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+
 unsafe extern "system" fn dock_menu_wndproc(
     hwnd: Hwnd,
     msg: u32,
     wparam: usize,
     lparam: isize,
 ) -> isize {
+    if row_hover(hwnd, msg, &DOCK_MENU_HWNDS, &DOCK_MENU_HOVER) {
+        return 0;
+    }
     if msg == WM_LBUTTONDOWN {
         if let Ok(list) = DOCK_MENU_HWNDS.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
@@ -4773,12 +4780,19 @@ fn main() {
                 [card_w as f32, card_h as f32],
             );
             frame_items.push(card);
+            let dock_menu_rows_start = frame_items.len();
             frame_items.extend(card_rows(
                 card_rect,
                 DOCK_MENU_ROWS.len(),
                 &glass_config,
                 [width as f32, height as f32],
             ));
+            let hovered = DOCK_MENU_HOVER.load(Ordering::SeqCst);
+            if hovered < DOCK_MENU_ROWS.len() {
+                if let Some(row) = frame_items.get_mut(dock_menu_rows_start + hovered) {
+                    row.j[0] = 0.55;
+                }
+            }
             for i in 0..DOCK_MENU_ROWS.len() {
                 let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
                 frame_items.push(atlas_text_item(
