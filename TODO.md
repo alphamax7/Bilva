@@ -470,9 +470,11 @@ Ghidra 12.2, full analyzer set) — APIs BubuOS calls and Bilva never mentions:
 - [x] **`SystemParametersInfoW`**: `SPI_GETDESKWALLPAPER` (0x73) prints the
   desktop wallpaper path at start-up; `SPI_GETCLIENTAREAANIMATION` (0x1042)
   makes every tween complete in one frame when animations are off.
-- [ ] **Idle + session events** — `GetLastInputInfo` **done** (idle seconds in
-  the 5 s profile line). **Left:** `WTSRegisterSessionNotification`
-  (lock/unlock) and `RegisterPowerSettingNotification` (AC/battery pushed).
+- [x] **Idle + session events** — `GetLastInputInfo` (idle seconds in the 5 s
+  profile line), `WTSRegisterSessionNotification` (`WM_WTSSESSION_CHANGE`:
+  lock → the lock screen surface on, unlock → off), and
+  `RegisterPowerSettingNotification(GUID_ACDC_POWER_SOURCE)` (`WM_POWERBROADCAST`
+  logged); both unregistered on exit.
 - [x] **`ShowWindowAsync`** for the overlay's show/hide (a hung app cannot block
   the shell) and `IsIconic` for the dock dot (a minimised window's dot is 6 px
   instead of 8); `IsZoomed` is wrapped in `window_flags`.

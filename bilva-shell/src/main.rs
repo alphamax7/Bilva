@@ -587,6 +587,32 @@ fn remove_appbar(hwnd: Hwnd) {
     }
 }
 
+// Session notifications (wtsapi32) and power-setting notifications (user32
+// + the AC/DC source GUID): pushed, not polled.
+#[link(name = "wtsapi32")]
+extern "system" {
+    fn WTSRegisterSessionNotification(hwnd: Hwnd, flags: u32) -> i32;
+    fn WTSUnRegisterSessionNotification(hwnd: Hwnd) -> i32;
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn RegisterPowerSettingNotification(
+        hwnd: Hwnd,
+        guid: *const [u32; 4],
+        flags: u32,
+    ) -> *mut c_void;
+    fn UnregisterPowerSettingNotification(handle: *mut c_void) -> i32;
+}
+
+const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
+const WTS_SESSION_LOCK: usize = 0x7;
+const WTS_SESSION_UNLOCK: usize = 0x8;
+const WM_POWERBROADCAST: u32 = 0x0218;
+const PBT_POWERSETTINGCHANGE: usize = 0x8013;
+/// GUID_ACDC_POWER_SOURCE {5d3e9a59-e9d5-4b00-a6bd-ff34ff516548}
+const GUID_ACDC_POWER_SOURCE: [u32; 4] = [0x5d3e_9a59, 0xe9d5_4b00, 0xa6bd_ff34, 0xff51_6548];
+
 #[link(name = "wininet")]
 extern "system" {
     /// Is the machine on a network (any adapter)?
@@ -1435,6 +1461,22 @@ fn snap_foreground(cols: i32, rows: i32, zone: usize) {
 unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
     if msg == WM_APP_STATE {
         STATE_DIRTY.store(true, Ordering::SeqCst);
+        return 0;
+    }
+    if msg == WM_WTSSESSION_CHANGE {
+        // the session locked or unlocked: the lock screen surface follows it
+        if wparam == WTS_SESSION_LOCK {
+            LOCK_OPEN.store(true, Ordering::SeqCst);
+            println!("[shell] session locked");
+        } else if wparam == WTS_SESSION_UNLOCK {
+            LOCK_OPEN.store(false, Ordering::SeqCst);
+            println!("[shell] session unlocked");
+        }
+        return 0;
+    }
+    if msg == WM_POWERBROADCAST && wparam == PBT_POWERSETTINGCHANGE {
+        // AC / battery changed: the battery pill is read fresh next frame
+        println!("[shell] power source changed");
         return 0;
     }
     if msg == WM_CLOSE {
@@ -3224,6 +3266,17 @@ fn main() {
         );
     }
 
+    // pushed events: session lock/unlock and the power source
+    let session_ok = unsafe { WTSRegisterSessionNotification(hwnd, 0) } != 0;
+    let power_notify = unsafe {
+        RegisterPowerSettingNotification(hwnd, &GUID_ACDC_POWER_SOURCE, 0)
+    };
+    println!(
+        "[shell] session notifications: {}, power notification: {}",
+        if session_ok { "on" } else { "off" },
+        if power_notify.is_null() { "off" } else { "on" }
+    );
+
     // the menu bar as an app bar: the work area shrinks by its height
     if register_appbar(hwnd, width as i32, 56) {
         println!("[shell] menu bar app bar registered (top 56 px)");
@@ -4519,6 +4572,12 @@ fn main() {
 
     remove_appbar(hwnd);
     println!("[shell] menu bar app bar removed");
+    unsafe {
+        WTSUnRegisterSessionNotification(hwnd);
+        if !power_notify.is_null() {
+            UnregisterPowerSettingNotification(power_notify);
+        }
+    }
 
     // save the window placements for the next start
     {
