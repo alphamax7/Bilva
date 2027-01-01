@@ -186,8 +186,8 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [x] `windows-capture/src/dxgi_duplication_api.rs` — the DDA sequence: per-monitor DPI awareness first, output by HMONITOR, `DuplicateOutput1` with a format list (B8G8R8A8 always appended), AccessLost → recreate, release before acquire (FINDINGS/windows-capture.md).
 - [x] `Seelen-UI/libs/slu-ipc/src/taskbar_guard.rs` — the taskbar guard protocol: `TaskbarGuardCallWndProc`, `ATTACH_MESSAGE`/`DETACH_MESSAGE`, wParam = shell pid (fails open) (FINDINGS/seelen-ui.md).
 - [x] `Seelen-UI/src/background/widgets/wallpaper_manager/windows.rs` — the two WorkerW layouts, `0x052C` only when no WorkerW exists (else a destroy loop), the style fix, and the `SPI_SETDESKWALLPAPER` warning (FINDINGS/seelen-ui.md).
-- [ ] `ManagedShell/WindowsTray/{ExplorerTrayService,NotificationArea}.cs` — `ITrayNotify` and the pinned icon GUIDs (FINDINGS/retrobar-managed-shell.md).
-- [ ] `ManagedShell/AppBar/AppBarManager.cs` — the `APPBARMSGDATAV3` / `SHAppBarMessage` implementation.
+- [x] `ManagedShell/WindowsTray/{ExplorerTrayService,NotificationArea}.cs` — the `TrayNotify` class, `ITrayNotify` / `INotificationCB` GUIDs, `NOTIFYITEM`, the `EnableAutoTray(false)` → enumerate → `true` trick and the `TB_GETBUTTON` fallback (FINDINGS/retrobar-managed-shell.md).
+- [x] `ManagedShell/AppBar/AppBarManager.cs` — the `ABM_*` list, `APPBARDATAV2` through `SHAllocShared` in Explorer's process, `ABN_FULLSCREENAPP` (FINDINGS/retrobar-managed-shell.md).
 - [ ] `Flow.Launcher.Plugin.Explorer/Search/` — the Everything SDK and the Windows Index OLE DB query (FINDINGS/flow-launcher.md).
 - [ ] `windows-rs/crates/libs/bindgen` — generating only the interfaces Bilva uses (FINDINGS/windows-rs.md).
 

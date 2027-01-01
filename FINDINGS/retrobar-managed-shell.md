@@ -71,6 +71,45 @@ licence as Bilva, so code can be reused with attribution.
 - `IsAppRunningAsShell` paths (ShellServiceObject, the tray) only work when
   the process really is the shell — the fallback path has to exist.
 
+
+## The tray's `ITrayNotify` (read 2027-01-01, `ManagedShell.WindowsTray/`)
+
+* COM class **`TrayNotify`** `{25DEAD04-1EAC-4911-9E3A-AD0A4AB560FD}`, interface
+  **`ITrayNotify`** `{D133CE13-3537-48BA-93A7-AFCD5D2053B4}` (Windows 8+;
+  `ITrayNotifyLegacy` before): `RegisterCallback(cb, &handle)`,
+  `UnregisterCallback(handle)`, `SetPreference(item)`, `EnableAutoTray(bool)`,
+  `DoAction(bool)`. The callback interface `INotificationCB`
+  `{D782CCBA-AFB0-43F1-94DB-FDA3779EACCB}` has one method `Notify(nEvent, item)`.
+* `NOTIFYITEM` = `pszExeName`, `pszIconText`, `hIcon`, `hWnd`, `dwUserPref`
+  (0 show-when-active, 1 never, 2 always), `uID`, `guidItem`.
+* **The trick**: with "show hidden icons" on, the hidden icons are not reported.
+  `ExplorerTrayService` creates the `TrayNotify` object, calls
+  `EnableAutoTray(false)`, enumerates the icons, then `EnableAutoTray(true)` —
+  and releases the object.
+* `GetAutoTrayEnabled` reads `EnableAutoTray` from the registry first and only
+  touches `ITrayNotify` when it is on.
+* A second, older path walks the toolbar (`TB_GETBUTTON` = `WM_USER + 23`,
+  `TB_BUTTONCOUNT` = `WM_USER + 24`, `TBSTATE_HIDDEN = 8`) when the COM call
+  fails.
+
+## The app bar (`ManagedShell.AppBar/AppBarManager.cs`)
+
+* `APPBARDATA` (cbSize, hWnd, uCallbackMessage, uEdge, rc, lParam) for
+  `ABM_NEW` / `ABM_REMOVE` / `ABM_ACTIVATE` / `ABM_QUERYPOS` / `ABM_SETPOS` /
+  `ABM_GETSTATE` / `ABM_GETTASKBARPOS` / `ABM_GETAUTOHIDEBAR(EX)` /
+  `ABM_WINDOWPOSCHANGED`.
+* The v2/v3 structs (`APPBARDATAV2`, `APPBARMSGDATAV3`) arrive **through
+  `SHAllocShared`** (`hShared`): the manager casts the shared block to
+  `APPBARDATAV2`, and for the callback messages it allocates a new shared block
+  sized for `APPBARDATAV2`, copies the old one and hands it back — the
+  allocation is made **in Explorer's process** (`explorerPid`).
+* The callback window receives `ABN_POSCHANGED`, `ABN_FULLSCREENAPP`,
+  `ABN_STATECHANGE`, `ABN_WINDOWARRANGE`; `ABN_FULLSCREENAPP` (wParam 1/0) is
+  how the bar learns to get out of a full-screen app's way.
+
+Bilva's menu bar uses the plain `APPBARDATA` with `ABM_NEW` / `ABM_QUERYPOS` /
+`ABM_SETPOS` / `ABM_REMOVE` (no auto-hide, so no v3 callback block yet).
+
 ## Licence note
 
 Apache-2.0 on both repos — compatible with Bilva's Apache-2.0. Reuse needs the
