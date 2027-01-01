@@ -42,8 +42,12 @@ placeholder value.
   Enter launches it and closes the menu, Esc closes. **The settings and app
   switcher too:** up/down move `SETTINGS_SEL` / `SWITCH_SEL` (the row lights),
   Enter steps the setting / switches to the window, Esc closes; the selection
-  resets when the surface opens. **Left:** right-click outside the dock and the
-  notification bubble.
+  resets when the surface opens. **Right-click 2027-01-01:** on a start menu
+  row it hides that app from the dock (`start menu: Notepad hidden from the
+  dock`), on a PC Settings row it puts that number back to its default
+  (`settings: corner_radius = default`, `bilva.toml` written) — so every
+  surface with rows answers hover, left-click and right-click, and the
+  keyboard-driven ones answer the arrows, Enter and Esc.
 - [x] No placeholder data: what is shown comes from the state store or a real source (windows, apps, tray, media, power, network, wallpaper).
   **Audit 2027-01-01:** the two hard-coded "Bilva" notes are gone — the
   notification panel now carries the start note with the **build stamp**

@@ -2420,6 +2420,9 @@ const SETTINGS_ROWS: [&str; 8] = [
 /// The settings row under the pointer, or MAX.
 static SETTINGS_HOVER: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(usize::MAX);
+/// The settings row right-clicked: put that number back to its default.
+static SETTINGS_RCLICK: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
 /// The switcher row under the pointer, or MAX.
 static SWITCH_HOVER: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(usize::MAX);
@@ -2467,6 +2470,14 @@ unsafe extern "system" fn settings_row_wndproc(
     lparam: isize,
 ) -> isize {
     if row_hover(hwnd, msg, &SETTINGS_HWNDS, &SETTINGS_HOVER) {
+        return 0;
+    }
+    if msg == WM_RBUTTONDOWN {
+        if let Ok(list) = SETTINGS_HWNDS.lock() {
+            if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
+                SETTINGS_RCLICK.store(i, Ordering::SeqCst);
+            }
+        }
         return 0;
     }
     if msg == WM_LBUTTONDOWN {
@@ -2533,6 +2544,22 @@ fn settings_step(glass: &mut bilva::config::GlassParams, row: usize) -> String {
     }
 }
 
+/// Put one setting back to its default (a right-click on the row).
+fn settings_reset(glass: &mut bilva::config::GlassParams, row: usize) -> String {
+    let d = bilva::config::GlassParams::default();
+    match row {
+        0 => glass.refraction_strength = d.refraction_strength,
+        1 => glass.edge_thickness = d.edge_thickness,
+        2 => glass.chromatic_aberration = d.chromatic_aberration,
+        3 => glass.frosted_opacity = d.frosted_opacity,
+        4 => glass.grain_opacity = d.grain_opacity,
+        5 => glass.corner_radius = d.corner_radius,
+        6 => glass.shadow_opacity = d.shadow_opacity,
+        _ => glass.shadow_softness = d.shadow_softness,
+    }
+    format!("{} = default", SETTINGS_ROWS[row.min(SETTINGS_ROWS.len() - 1)])
+}
+
 /// The start menu row element windows and the index clicked.
 static START_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
 static START_CLICK: std::sync::atomic::AtomicUsize =
@@ -2544,6 +2571,9 @@ static START_HOVER: std::sync::atomic::AtomicUsize =
 /// The start menu row the arrow keys have selected (a focused window is not
 /// needed: the loop polls `GetAsyncKeyState` while the menu is open).
 static START_SEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// The start menu row right-clicked: hide that app from the dock.
+static START_RCLICK: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
 /// The settings row the arrow keys have selected, and the switcher row.
 static SETTINGS_SEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static SWITCH_SEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -2596,6 +2626,14 @@ unsafe extern "system" fn start_row_wndproc(
                 if START_HOVER.load(Ordering::SeqCst) == i {
                     START_HOVER.store(usize::MAX, Ordering::SeqCst);
                 }
+            }
+        }
+        return 0;
+    }
+    if msg == WM_RBUTTONDOWN {
+        if let Ok(list) = START_HWNDS.lock() {
+            if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
+                START_RCLICK.store(i, Ordering::SeqCst);
             }
         }
         return 0;
@@ -5271,6 +5309,12 @@ fn main() {
                 unsafe { ShowWindowAsync(*h as Hwnd, SW_HIDE) };
             }
         }
+        let settings_reset_row = SETTINGS_RCLICK.swap(usize::MAX, Ordering::SeqCst);
+        if settings_reset_row < SETTINGS_ROWS.len() {
+            let line = settings_reset(&mut glass_config, settings_reset_row);
+            println!("[shell] settings: {line}");
+            save_config(&glass_config);
+        }
         let settings_clicked = SETTINGS_CLICK.swap(usize::MAX, Ordering::SeqCst);
         if settings_clicked != usize::MAX && settings_clicked < SETTINGS_ROWS.len() {
             let line = settings_step(&mut glass_config, settings_clicked);
@@ -5612,6 +5656,24 @@ fn main() {
         }
 
         // a row of the dock menu was clicked
+        // right-click on a start menu row: hide that app from the dock
+        let rclicked = START_RCLICK.swap(usize::MAX, Ordering::SeqCst);
+        if rclicked < APPS.len() {
+            let (name, exe) = APPS[rclicked];
+            if let Some(slot) = dock_exe.iter().position(|e| *e == exe) {
+                if let Ok(mut order) = DOCK_ORDER.lock() {
+                    if slot < order.len() {
+                        order.remove(slot);
+                    }
+                }
+                dock.remove(slot);
+                dock_exe.remove(slot);
+                println!("[shell] start menu: {name} hidden from the dock");
+            } else {
+                println!("[shell] start menu: {name} is not in the dock");
+            }
+        }
+
         let row_clicked = DOCK_MENU_CLICK.swap(usize::MAX, Ordering::SeqCst);
         if row_clicked != usize::MAX {
             let slot = DOCK_MENU.load(Ordering::SeqCst);
