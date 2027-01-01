@@ -166,9 +166,11 @@ with the SHA-256 printed.
 ## Known limits
 
 - The glass refracts a **captured** desktop, not the live one: the backdrop is
-  taken before the glass appears and refreshed (with `BILVA_REFRESH_MS`) only
-  outside the glass items — a window moving behind a glass item does not bend
-  until the item moves.
+  taken before the glass appears and refreshed with `BILVA_REFRESH_MS`. The
+  overlay is excluded from the capture (`WDA_EXCLUDEFROMCAPTURE`, measured to
+  leave the desktop behind it), so a window moving behind a glass item bends
+  only when the next refresh lands; if the exclusion is refused the shell
+  falls back to skipping the glass rects.
 - The shell features are glass surfaces with their maths wired (dock, search,
   widgets, menu bar, notifications, overview, flyouts, tiling, file panel,
   start menu); the dock and the start menu launch apps and the search field

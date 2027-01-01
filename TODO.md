@@ -285,7 +285,10 @@ Open items it suggests:
   builds the shell's real shape (GlassOverlay window, D3D11 device,
   `DCompositionCreateDevice` → target → visual → composition swap chain cleared
   to magenta → `SetContent` → `SetRoot` → `Commit` → `Present`), excludes it and
-  measures magenta/nonblack; needs a run on the desktop.
+  measures magenta/nonblack. **Ran 2027-01-01: passes — `magenta 1.000 -> 0.000,
+  nonblack 0.998`, the desktop shows behind the excluded DComp window.**
+  **The shell now excludes the overlay and its element windows** and skips the
+  glass rects only if the call is refused (`OVERLAY_EXCLUDED`).
 - [x] **Re-assert topmost on the overlay** on a timer, and log when it was lost
   (BubuOS does it at four call sites: "topmost state was lost" / "on top
   again").

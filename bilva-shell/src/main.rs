@@ -573,6 +573,8 @@ struct WndClassW {
 #[link(name = "user32")]
 extern "system" {
     fn MonitorFromWindow(hwnd: Hwnd, flags: u32) -> *mut c_void;
+    /// WDA_EXCLUDEFROMCAPTURE: the glass never sees itself in the capture.
+    fn SetWindowDisplayAffinity(hwnd: Hwnd, affinity: u32) -> i32;
     fn RegisterClassW(wc: *const WndClassW) -> u16;
     fn CreateWindowExW(
         ex_style: u32,
@@ -1562,6 +1564,16 @@ fn create_element(x: i32, y: i32, w: i32, h: i32) -> Hwnd {
     create_element_with("BilvaElement", "Bilva Element", element_wndproc, x, y, w, h)
 }
 
+/// WDA_EXCLUDEFROMCAPTURE — measured 2027-01-01 on this machine: an excluded
+/// window (layered or a DComp swap chain) leaves the **desktop** in the
+/// capture behind it (nonblack 0.996 / 0.998), so the glass never sees itself
+/// and the backdrop stays live behind it.
+const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
+
+/// Did the overlay accept `WDA_EXCLUDEFROMCAPTURE`? If not, the refresh skips
+/// the glass rectangles instead (the old behaviour).
+static OVERLAY_EXCLUDED: AtomicBool = AtomicBool::new(false);
+
 fn create_element_with(
     class_name: &str,
     title_text: &str,
@@ -1606,6 +1618,8 @@ fn create_element_with(
             eprintln!("[shell] element window failed");
         } else {
             SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
+            // the glass never sees itself in the capture
+            SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
         }
         hwnd
     }
@@ -2425,6 +2439,19 @@ fn main() {
     );
     refresh_state();
 
+    // the overlay itself is excluded from the capture (measured: the desktop
+    // stays behind an excluded window, nonblack 0.998)
+    let excluded = unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) };
+    OVERLAY_EXCLUDED.store(excluded != 0, Ordering::SeqCst);
+    println!(
+        "[shell] overlay excluded from the capture: {}",
+        if excluded != 0 {
+            "yes (the backdrop is live behind the glass)"
+        } else {
+            "no — the glass rects will be skipped instead"
+        }
+    );
+
     println!("[shell] drawing; Ctrl+C to stop");
 
     loop {
@@ -2472,7 +2499,15 @@ fn main() {
             if let Some(c) = capture.as_mut() {
                 // every glass item drawn last frame: the panel, pill, bubble,
                 // menu bar, dock, notifications, widgets and open panels
-                let avoid = glass_rects(&last_items, 70);
+                // excluded from the capture → nothing to skip, the backdrop is
+                // live behind the glass; if the exclusion was refused, fall
+                // back to skipping the glass rects
+                let avoid: Vec<(i32, i32, i32, i32)> = if OVERLAY_EXCLUDED.load(Ordering::SeqCst)
+                {
+                    Vec::new()
+                } else {
+                    glass_rects(&last_items, 70)
+                };
                 if let Some((w, h)) = c.grab(&mut backdrop, &avoid) {
                     if (w, h) == (width, height) {
                         glass.set_backdrop(&backdrop);
@@ -2536,7 +2571,15 @@ fn main() {
             // take a fresh frame first: with refresh off the backdrop would be
             // the desktop as it was when the shell started
             if let Some(c) = capture.as_mut() {
-                let avoid = glass_rects(&last_items, 70);
+                // excluded from the capture → nothing to skip, the backdrop is
+                // live behind the glass; if the exclusion was refused, fall
+                // back to skipping the glass rects
+                let avoid: Vec<(i32, i32, i32, i32)> = if OVERLAY_EXCLUDED.load(Ordering::SeqCst)
+                {
+                    Vec::new()
+                } else {
+                    glass_rects(&last_items, 70)
+                };
                 let _ = c.grab(&mut backdrop, &avoid);
             }
             if backdrop.len() == (width * height * 4) as usize {
@@ -2559,7 +2602,15 @@ fn main() {
         // the area drag finished: save that rectangle
         if SELECT_DONE.swap(false, Ordering::SeqCst) {
             if let Some(c) = capture.as_mut() {
-                let avoid = glass_rects(&last_items, 70);
+                // excluded from the capture → nothing to skip, the backdrop is
+                // live behind the glass; if the exclusion was refused, fall
+                // back to skipping the glass rects
+                let avoid: Vec<(i32, i32, i32, i32)> = if OVERLAY_EXCLUDED.load(Ordering::SeqCst)
+                {
+                    Vec::new()
+                } else {
+                    glass_rects(&last_items, 70)
+                };
                 let _ = c.grab(&mut backdrop, &avoid);
             }
             let rect = SELECT_RECT.lock().ok().and_then(|r| *r);
@@ -2592,7 +2643,15 @@ fn main() {
         // Ctrl+Alt+W: crop the foreground window out of the backdrop
         if WINDOW_SHOT_REQUESTED.swap(false, Ordering::SeqCst) {
             if let Some(c) = capture.as_mut() {
-                let avoid = glass_rects(&last_items, 70);
+                // excluded from the capture → nothing to skip, the backdrop is
+                // live behind the glass; if the exclusion was refused, fall
+                // back to skipping the glass rects
+                let avoid: Vec<(i32, i32, i32, i32)> = if OVERLAY_EXCLUDED.load(Ordering::SeqCst)
+                {
+                    Vec::new()
+                } else {
+                    glass_rects(&last_items, 70)
+                };
                 let _ = c.grab(&mut backdrop, &avoid);
             }
             unsafe {
