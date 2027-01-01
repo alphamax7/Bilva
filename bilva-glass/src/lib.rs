@@ -87,7 +87,7 @@ impl GlassParams {
             h: [0.0, 6.0, 40.0, 1.0],
             i: [0.0, 1.0, 12.0, 0.0],
             j: [0.0, 0.0, 0.0, 0.0],
-            k: [0.0, 1.0, 1.0, 0.0],
+            k: [0.0, 0.0, 0.0, 0.0], // no wallpaper, no thumbnail, no kit layer, no perf mode
         }
     }
 

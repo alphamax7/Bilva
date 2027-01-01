@@ -245,13 +245,17 @@ fn the_text_shape_draws_from_the_sdf_texture() {
 
     // an 8x8 SDF: the middle 4x4 is inside the glyph (negative), the border
     // outside. 1.0 stands for 512 px, so 0.05 is 25.6 px.
-    let mut values = vec![0.05f32; 8 * 8];
+    // The SDF is an atlas of 32 rows (u.j.w picks the row), so the glyph goes
+    // in row 0 and the other 31 rows stay empty.
+    let mut row0 = vec![0.05f32; 8 * 8];
     for y in 2..6 {
         for x in 2..6 {
-            values[y * 8 + x] = -0.05;
+            row0[y * 8 + x] = -0.05;
         }
     }
-    glass.set_sdf(&values, 8, 8);
+    let mut values = vec![0.0f32; 8 * 8 * 32];
+    values[..64].copy_from_slice(&row0);
+    glass.set_sdf(&values, 8, 8 * 32);
 
     let mut text = GlassParams::rounded_rect([W as f32, H as f32], [200.0, 150.0], [200.0, 120.0]);
     text.i[0] = 2.0; // the text shape
