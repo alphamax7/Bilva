@@ -168,6 +168,57 @@ fn parse_value(raw: &str, line: usize) -> Result<Value, ConfigError> {
 }
 
 /// Parse a config file. Sections: `[glass]`, `[wallpaper]`, `[widgets]`.
+/// Write the config back out in the same `bilva.toml` format `parse` reads —
+/// the PC Settings surface edits the file with this.
+pub fn to_toml(config: &Config) -> String {
+    let g = &config.glass;
+    let w = &config.wallpaper;
+    let widgets: Vec<String> = config
+        .widgets
+        .iter()
+        .map(|s| format!("\"{s}\""))
+        .collect();
+    format!(
+        "[glass]\n\
+refraction_strength = {}\n\
+edge_thickness = {}\n\
+chromatic_aberration = {}\n\
+frosted_opacity = {}\n\
+grain_opacity = {}\n\
+corner_radius = {}\n\
+shadow_opacity = {}\n\
+shadow_softness = {}\n\
+opacity = {}\n\
+blur_radius = {}\n\
+tint = [{}, {}, {}]\n\
+\n\
+[wallpaper]\n\
+cols = {}\n\
+rows = {}\n\
+period = {}\n\
+\n\
+[widgets]\n\
+list = [{}]\n",
+        g.refraction_strength,
+        g.edge_thickness,
+        g.chromatic_aberration,
+        g.frosted_opacity,
+        g.grain_opacity,
+        g.corner_radius,
+        g.shadow_opacity,
+        g.shadow_softness,
+        g.opacity,
+        g.blur_radius,
+        g.tint[0],
+        g.tint[1],
+        g.tint[2],
+        w.cols,
+        w.rows,
+        w.period,
+        widgets.join(", "),
+    )
+}
+
 pub fn parse(text: &str) -> Result<Config, ConfigError> {
     let mut config = Config::default();
     let mut section = String::new();
@@ -378,5 +429,18 @@ mod tests {
     fn a_tint_needs_three_numbers() {
         let error = parse("[glass]\ntint = [1.0, 0.5]\n").unwrap_err();
         assert!(error.message.contains("three numbers"));
+    }
+
+    #[test]
+    fn the_config_round_trips_through_to_toml() {
+        let mut c = Config::default();
+        c.glass.refraction_strength = 3.5;
+        c.glass.corner_radius = 28.0;
+        c.glass.tint = [0.9, 0.95, 1.0];
+        c.wallpaper.period = 12.0;
+        c.widgets = vec!["clock".into(), "calendar".into()];
+        let text = to_toml(&c);
+        let back = parse(&text).expect("to_toml output must parse");
+        assert_eq!(back, c);
     }
 }

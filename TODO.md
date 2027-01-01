@@ -20,6 +20,10 @@ placeholder value.
 - [ ] No placeholder data: what is shown comes from the state store or a real source (windows, apps, tray, media, power, network, wallpaper).
 - [ ] One look and one motion: one glass config, one tween clock, an open/close animation on every surface.
 - [ ] A PC Settings surface that edits `bilva.toml` from inside the app (no hand editing).
+  **Started 2027-01-01:** Ctrl+Alt+P opens a card with the eight glass numbers
+  as rows; clicking a row steps the value and writes `bilva.toml` through
+  `bilva::config::to_toml` (round-trip test). Rows have no text yet (the label
+  is printed in the log).
 - [ ] Every hotkey in the README works from a clean start; the README's "Known limits" has nothing frontend left.
 - [ ] A whole day without a crash: surfaces open, close and reopen; a monitor change and an Explorer restart are survived.
 

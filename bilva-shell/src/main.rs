@@ -70,6 +70,8 @@ const VK_A: u32 = 0x41;
 const HOTKEY_TAB_NEW: i32 = 16;
 const HOTKEY_TAB_NEXT: i32 = 17;
 const HOTKEY_SORT: i32 = 18;
+/// Ctrl+Alt+P: PC Settings (edits bilva.toml in the app).
+const HOTKEY_SETTINGS: i32 = 21;
 const VK_T: u32 = 0x54;
 const VK_Y: u32 = 0x59;
 const VK_K: u32 = 0x4B;
@@ -1147,6 +1149,12 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         );
         return 0;
     }
+    if msg == WM_HOTKEY && wparam == HOTKEY_SETTINGS as usize {
+        let open = !SETTINGS_OPEN.load(Ordering::SeqCst);
+        SETTINGS_OPEN.store(open, Ordering::SeqCst);
+        println!("[shell] settings {}", if open { "open" } else { "closed" });
+        return 0;
+    }
     if msg == WM_HOTKEY && wparam == HOTKEY_START as usize {
         let open = !START_OPEN.load(Ordering::SeqCst);
         START_OPEN.store(open, Ordering::SeqCst);
@@ -1510,6 +1518,93 @@ unsafe extern "system" fn search_wndproc(
         }
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+/// PC Settings: the surface that edits `bilva.toml` from inside the app.
+static SETTINGS_OPEN: AtomicBool = AtomicBool::new(false);
+static SETTINGS_CLICK: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+static SETTINGS_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+/// The eight glass numbers the settings rows change, in row order.
+const SETTINGS_ROWS: [&str; 8] = [
+    "refraction_strength",
+    "edge_thickness",
+    "chromatic_aberration",
+    "frosted_opacity",
+    "grain_opacity",
+    "corner_radius",
+    "shadow_opacity",
+    "shadow_softness",
+];
+
+unsafe extern "system" fn settings_row_wndproc(
+    hwnd: Hwnd,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if msg == WM_LBUTTONDOWN {
+        if let Ok(list) = SETTINGS_HWNDS.lock() {
+            if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
+                SETTINGS_CLICK.store(i, Ordering::SeqCst);
+            }
+        }
+        return 0;
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+/// Write the glass numbers back into `bilva.toml` (the rest of the file is
+/// kept as it was; a missing file is written from the defaults).
+fn save_config(glass: &bilva::config::GlassParams) {
+    let path = std::path::Path::new("bilva.toml");
+    let mut cfg = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| bilva::config::parse(&t).ok())
+        .unwrap_or_default();
+    cfg.glass = glass.clone();
+    match std::fs::write(path, bilva::config::to_toml(&cfg)) {
+        Ok(()) => println!("[shell] settings: bilva.toml written"),
+        Err(e) => println!("[shell] settings: bilva.toml not written: {e}"),
+    }
+}
+
+/// One row's step: (new value) for the field at `row`.
+fn settings_step(glass: &mut bilva::config::GlassParams, row: usize) -> String {
+    match row {
+        0 => {
+            glass.refraction_strength = (glass.refraction_strength + 0.25).min(8.0);
+            format!("refraction_strength = {:.2}", glass.refraction_strength)
+        }
+        1 => {
+            glass.edge_thickness = (glass.edge_thickness + 1.0).min(60.0);
+            format!("edge_thickness = {:.1}", glass.edge_thickness)
+        }
+        2 => {
+            glass.chromatic_aberration = (glass.chromatic_aberration + 0.01).min(0.2);
+            format!("chromatic_aberration = {:.2}", glass.chromatic_aberration)
+        }
+        3 => {
+            glass.frosted_opacity = (glass.frosted_opacity + 0.05).min(1.0);
+            format!("frosted_opacity = {:.2}", glass.frosted_opacity)
+        }
+        4 => {
+            glass.grain_opacity = (glass.grain_opacity + 0.05).min(1.0);
+            format!("grain_opacity = {:.2}", glass.grain_opacity)
+        }
+        5 => {
+            glass.corner_radius = (glass.corner_radius + 4.0).min(200.0);
+            format!("corner_radius = {:.1}", glass.corner_radius)
+        }
+        6 => {
+            glass.shadow_opacity = (glass.shadow_opacity + 0.05).min(1.0);
+            format!("shadow_opacity = {:.2}", glass.shadow_opacity)
+        }
+        _ => {
+            glass.shadow_softness = (glass.shadow_softness + 2.0).min(200.0);
+            format!("shadow_softness = {:.1}", glass.shadow_softness)
+        }
+    }
 }
 
 /// The start menu row element windows and the index clicked.
@@ -2213,6 +2308,7 @@ fn main() {
         (HOTKEY_TAB_NEW, VK_T, "Ctrl+Alt+T (new file tab)"),
         (HOTKEY_TAB_NEXT, VK_Y, "Ctrl+Alt+Y (next file tab)"),
         (HOTKEY_SORT, VK_K, "Ctrl+Alt+K (file sort column)"),
+        (HOTKEY_SETTINGS, VK_P, "Ctrl+Alt+P (PC Settings)"),
     ] {
         let ok = unsafe { RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk) };
         println!(
@@ -2431,6 +2527,30 @@ fn main() {
             *list = rows.iter().map(|h| *h as isize).collect();
         }
         println!("[shell] dock menu: {} row window(s)", rows.len());
+    }
+
+    // the PC Settings rows: eight hidden element windows, shown when it opens
+    {
+        let mut rows: Vec<Hwnd> = Vec::new();
+        for _ in 0..SETTINGS_ROWS.len() {
+            let h = create_element_with(
+                "BilvaSettingsRow",
+                "Bilva Settings Row",
+                settings_row_wndproc,
+                0,
+                0,
+                300,
+                36,
+            );
+            if !h.is_null() {
+                unsafe { ShowWindow(h, SW_HIDE) };
+                rows.push(h);
+            }
+        }
+        if let Ok(mut list) = SETTINGS_HWNDS.lock() {
+            *list = rows.iter().map(|h| *h as isize).collect();
+        }
+        println!("[shell] settings: {} row window(s)", rows.len());
     }
 
     let mut thumb_until: Option<std::time::Instant> = None;
@@ -3299,6 +3419,58 @@ fn main() {
                 &glass_config,
                 [width as f32, height as f32],
             ));
+        }
+        // PC Settings: the glass numbers as rows; a click steps the value and
+        // writes bilva.toml
+        if SETTINGS_OPEN.load(Ordering::SeqCst) {
+            let card_rect = [width as i32 - 500, 120, 440, 16 + 44 * SETTINGS_ROWS.len() as i32];
+            let card = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [
+                    card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
+                    card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
+                ],
+                [card_rect[2] as f32, card_rect[3] as f32],
+            );
+            frame_items.push(card);
+            frame_items.extend(card_rows(
+                card_rect,
+                SETTINGS_ROWS.len(),
+                &glass_config,
+                [width as f32, height as f32],
+            ));
+            if let Ok(list) = SETTINGS_HWNDS.lock() {
+                for (i, h) in list.iter().enumerate() {
+                    let h = *h as Hwnd;
+                    if h.is_null() {
+                        continue;
+                    }
+                    let y = card_rect[1] + 16 + 44 * i as i32;
+                    unsafe {
+                        SetWindowPos(
+                            h,
+                            HWND_TOPMOST,
+                            card_rect[0] + 8,
+                            y,
+                            card_rect[2] - 16,
+                            36,
+                            SWP_NOACTIVATE,
+                        );
+                        ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+                    }
+                }
+            }
+        } else if let Ok(list) = SETTINGS_HWNDS.lock() {
+            for h in list.iter() {
+                unsafe { ShowWindowAsync(*h as Hwnd, SW_HIDE) };
+            }
+        }
+        let settings_clicked = SETTINGS_CLICK.swap(usize::MAX, Ordering::SeqCst);
+        if settings_clicked != usize::MAX && settings_clicked < SETTINGS_ROWS.len() {
+            let line = settings_step(&mut glass_config, settings_clicked);
+            println!("[shell] settings: {line}");
+            save_config(&glass_config);
         }
         if FILES_OPEN.load(Ordering::SeqCst) {
             // the file panel: the current directory, one row per entry

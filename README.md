@@ -124,6 +124,7 @@ cd bilva-shell && cargo run --release             # the glass shell over the des
 #     Alt+Space        quick search panel
 #     Ctrl+Alt+O       window overview
 #     Ctrl+Alt+V       volume flyout
+#     Ctrl+Alt+P       PC Settings: click a row to step a glass number, written to bilva.toml
 #     Ctrl+Alt+M       start menu
 #     Ctrl+Alt+F       file panel (the current directory); Ctrl+Alt+B up, Ctrl+Alt+T new tab, Ctrl+Alt+Y next tab, Ctrl+Alt+K sort column
 #     Ctrl+Alt+S       screenshot -> screenshot.ppm  (falls back to Ctrl+Alt+Shift+S, Ctrl+Alt+P, Ctrl+Alt+PrintScreen)
