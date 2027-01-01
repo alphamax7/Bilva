@@ -1463,6 +1463,35 @@ static DOCK_DRAG_START: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(usize::MAX);
 static DOCK_ORDER: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
 
+/// The dock's right-click menu: the slot it is open for, the row clicked and
+/// the two row windows.
+static DOCK_MENU: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+static DOCK_MENU_CLICK: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+static DOCK_MENU_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+/// When the menu closes by itself (a few seconds without a click).
+static DOCK_MENU_UNTIL: std::sync::Mutex<Option<std::time::Instant>> =
+    std::sync::Mutex::new(None);
+const DOCK_MENU_ROWS: [&str; 2] = ["Close windows", "Hide from dock"];
+
+unsafe extern "system" fn dock_menu_wndproc(
+    hwnd: Hwnd,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if msg == WM_LBUTTONDOWN {
+        if let Ok(list) = DOCK_MENU_HWNDS.lock() {
+            if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
+                DOCK_MENU_CLICK.store(i, Ordering::SeqCst);
+            }
+        }
+        return 0;
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
 /// The dock element windows, in dock order, and the index clicked.
 static DOCK_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
 static DOCK_CLICK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
@@ -1524,13 +1553,17 @@ unsafe extern "system" fn dock_wndproc(
     if msg == WM_RBUTTONDOWN {
         if let Ok(list) = DOCK_HWNDS.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
+                DOCK_MENU.store(i, Ordering::SeqCst);
+                if let Ok(mut until) = DOCK_MENU_UNTIL.lock() {
+                    *until = Some(std::time::Instant::now() + Duration::from_secs(5));
+                }
                 let app = DOCK_ORDER
                     .lock()
                     .ok()
                     .and_then(|o| o.get(i).copied())
                     .and_then(|k| APPS.get(k).map(|(n, _)| *n))
                     .unwrap_or("?");
-                println!("[shell] dock: right-click on {app}");
+                println!("[shell] dock menu for {app}");
             }
         }
         return 0;
@@ -2294,6 +2327,31 @@ fn main() {
     );
     if !notify_el.is_null() {
         println!("[shell] notification element {notify_el:p} ({notify_h}px tall)");
+    }
+
+    // the dock's right-click menu rows: two hidden element windows, shown
+    // when the menu opens
+    {
+        let mut rows: Vec<Hwnd> = Vec::new();
+        for _ in 0..DOCK_MENU_ROWS.len() {
+            let h = create_element_with(
+                "BilvaDockMenu",
+                "Bilva Dock Menu",
+                dock_menu_wndproc,
+                0,
+                0,
+                200,
+                40,
+            );
+            if !h.is_null() {
+                unsafe { ShowWindow(h, SW_HIDE) };
+                rows.push(h);
+            }
+        }
+        if let Ok(mut list) = DOCK_MENU_HWNDS.lock() {
+            *list = rows.iter().map(|h| *h as isize).collect();
+        }
+        println!("[shell] dock menu: {} row window(s)", rows.len());
     }
 
     let mut thumb_until: Option<std::time::Instant> = None;
@@ -3259,6 +3317,138 @@ fn main() {
                 p
             },
         ));
+
+        // running indicator: a small dot under each dock icon whose app has a
+        // window right now (the state store, kept fresh by the window events)
+        let running: Vec<String> = STATE
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|st| st.running_apps()))
+            .unwrap_or_default();
+        for (slot, &(cx, scale)) in dock_laid.iter().enumerate() {
+            let exe = dock_exe.get(slot).copied().unwrap_or("");
+            let app = exe
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(exe)
+                .trim_end_matches(".exe")
+                .to_lowercase();
+            if app.is_empty() || !running.iter().any(|r| r.to_lowercase() == app) {
+                continue;
+            }
+            let size = dock[slot].width * scale;
+            let mut dot = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [
+                    width as f32 / 2.0 + cx,
+                    height as f32 - 80.0 + size * 0.5 + 9.0,
+                ],
+                [8.0, 8.0],
+            );
+            dot.i[0] = 1.0; // a pill
+            frame_items.push(dot);
+        }
+
+        // the dock's right-click menu: a card above the icon with two rows
+        if let Ok(until) = DOCK_MENU_UNTIL.lock() {
+            if let Some(t) = *until {
+                if std::time::Instant::now() >= t {
+                    DOCK_MENU.store(usize::MAX, Ordering::SeqCst);
+                }
+            }
+        }
+        let menu_slot = DOCK_MENU.load(Ordering::SeqCst);
+        if menu_slot != usize::MAX && menu_slot < dock_laid.len() && menu_slot < dock.len() {
+            let (cx, scale) = dock_laid[menu_slot];
+            let size = dock[menu_slot].width * scale;
+            let card_w = 220i32;
+            let card_h = 16 + 44 * DOCK_MENU_ROWS.len() as i32;
+            let centre_x = width as f32 / 2.0 + cx;
+            let card_x = (centre_x - card_w as f32 / 2.0) as i32;
+            let card_y = (height as f32 - 80.0 - size / 2.0 - 12.0 - card_h as f32) as i32;
+            let card_rect = [card_x, card_y, card_w, card_h];
+            let card = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [
+                    card_x as f32 + card_w as f32 / 2.0,
+                    card_y as f32 + card_h as f32 / 2.0,
+                ],
+                [card_w as f32, card_h as f32],
+            );
+            frame_items.push(card);
+            frame_items.extend(card_rows(
+                card_rect,
+                DOCK_MENU_ROWS.len(),
+                &glass_config,
+                [width as f32, height as f32],
+            ));
+            if let Ok(list) = DOCK_MENU_HWNDS.lock() {
+                for (i, h) in list.iter().enumerate() {
+                    let h = *h as Hwnd;
+                    if h.is_null() {
+                        continue;
+                    }
+                    let y = card_y + 16 + 44 * i as i32;
+                    unsafe {
+                        SetWindowPos(h, HWND_TOPMOST, card_x + 8, y, card_w - 16, 40, SWP_NOACTIVATE);
+                        ShowWindow(h, SW_SHOWNOACTIVATE);
+                    }
+                }
+            }
+        } else if let Ok(list) = DOCK_MENU_HWNDS.lock() {
+            for h in list.iter() {
+                unsafe { ShowWindow(*h as Hwnd, SW_HIDE) };
+            }
+        }
+
+        // a row of the dock menu was clicked
+        let row_clicked = DOCK_MENU_CLICK.swap(usize::MAX, Ordering::SeqCst);
+        if row_clicked != usize::MAX {
+            let slot = DOCK_MENU.load(Ordering::SeqCst);
+            if slot != usize::MAX && slot < dock.len() {
+                let name = dock[slot].name.clone();
+                let exe = dock_exe.get(slot).copied().unwrap_or("");
+                let app = exe
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(exe)
+                    .trim_end_matches(".exe")
+                    .to_lowercase();
+                if row_clicked == 0 {
+                    // close every window of that app
+                    let mut closed = 0;
+                    if let Ok(g) = STATE.lock() {
+                        if let Some(st) = g.as_ref() {
+                            for w in st.windows.iter() {
+                                if !app.is_empty() && w.app.to_lowercase() == app {
+                                    unsafe { PostMessageW(w.hwnd as Hwnd, WM_CLOSE, 0, 0) };
+                                    closed += 1;
+                                }
+                            }
+                        }
+                    }
+                    println!("[shell] dock menu: closed {closed} window(s) of {name}");
+                } else {
+                    // hide from the dock: the order, the dock list and the exe
+                    // list all shrink together
+                    if let Ok(mut order) = DOCK_ORDER.lock() {
+                        if slot < order.len() {
+                            order.remove(slot);
+                        }
+                    }
+                    if slot < dock.len() {
+                        dock.remove(slot);
+                    }
+                    if slot < dock_exe.len() {
+                        dock_exe.remove(slot);
+                    }
+                    println!("[shell] dock menu: {name} hidden from the dock");
+                }
+            }
+            DOCK_MENU.store(usize::MAX, Ordering::SeqCst);
+        }
 
         if performance_mode {
             // u.k.w = 1: the shader's 8-tap performance path

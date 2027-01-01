@@ -383,8 +383,13 @@ ever reaches the shell. Started on the shortest path it names.
   Index, then a walk. **Done 2027-01-01:** volume via winmm `waveOutGetVolume`
   and brightness via dxva2 `GetMonitorBrightness` — the flyout's level bar is
   the real master volume, and opening it logs both values.
-- [ ] **A right-click menu** on the dock icon (close, pin, quit) — today it
-  only prints.
+- [x] **A right-click menu on the dock icon**: a glass card above the icon with
+  two rows ("Close windows" — posts `WM_CLOSE` to every window of the app from
+  the state store; "Hide from dock" — removes it from `DOCK_ORDER`, the dock
+  and the exe list), two hidden element windows shown over the rows, closing
+  after 5 s without a click.
+- [x] **Running indicator**: a small dot under each dock icon whose app has a
+  window right now, read from the state store (so it follows the window events).
 - [x] **A tween on one clock**: `bilva::anim::Tween` (value chases a target at a speed, `eased()` smoothstep; 5 tests), stepped once per frame with `frame_dt` — the search panel is the first user.
 - [ ] **One event loop, one wgpu version, one adapter, one overlay per
   monitor** — then the backdrop can be live.
