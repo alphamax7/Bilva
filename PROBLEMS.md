@@ -24,6 +24,16 @@ parented into Progman is clipped or invisible. ascii_wave's 7-step sequence
 was measured on Windows 11 24H2 and parents its window to Progman, which is the
 raised-desktop branch; the top-level WorkerW sibling is the pre-24H2 layout.
 
+Two traps once the window is parented (Seelen UI, `FINDINGS/seelen-ui.md`):
+
+- **Do not send `0x052C` again when a raised WorkerW already exists** —
+  Explorer tears the WorkerW down and recreates it, destroying the child
+  parented into it, which re-runs the same code: an endless create/destroy
+  loop. Send it only when no WorkerW is found.
+- **Never call `SPI_SETDESKWALLPAPER` to refresh the desktop** — Explorer
+  re-applies the native wallpaper and can recreate the WorkerW (Seelen UI
+  #1704, #1883). Invalidate `SHELLDLL_DefView` instead.
+
 **Solution — steps.**
 
 1. At process start, set per-monitor DPI awareness v2 (`SetProcessDpiAwarenessContext`) before creating any window.
@@ -55,6 +65,8 @@ slot recipe put a magenta window behind the icons.
   https://github.com/Ivy-Interactive/Ivy-Windows-Wallpaper
 - The classic recipe (pre-24H2), C single-header library:
   https://github.com/Francesco149/weebp
+- Seelen UI's Rust implementation and its WorkerW destroy-loop notes:
+  https://github.com/eythaann/Seelen-UI/blob/main/src/background/widgets/wallpaper_manager/windows.rs
 
 ---
 
@@ -152,6 +164,13 @@ work; the `WM_NCHITTEST` route below is what fails on a DComp window.
   `DXGI_ERROR_UNSUPPORTED`, and a retry loop can access-violate.
 - Duplication cannot see the secure desktop unless running as SYSTEM, and
   cannot capture a window with another window in front of it.
+- **Move regions are not dirty regions.** A window that moves reports the
+  pixels it *moved* in `GetFrameMoveRects` (destination rect + source point)
+  and only the new pixels in `GetFrameDirtyRects`. Microsoft's guide is
+  explicit: *"your client app must first process all the move regions and then
+  process all the dirty regions"*. `bilva-shell/src/capture.rs` reads only the
+  dirty rects (vtable slot 9) and never calls `GetFrameMoveRects` (slot 10),
+  so after a window moves, the area it left behind keeps stale pixels.
 
 **Solution — steps.**
 
@@ -161,7 +180,7 @@ work; the `WM_NCHITTEST` route below is what fails on a DComp window.
 4. Call `IDXGIOutput5::DuplicateOutput1` with a format list `{ R16G16B16A16_FLOAT, B8G8R8A8_UNORM }`; if the interface is missing, fall back to `DuplicateOutput`.
 5. Call `AcquireNextFrame` with a timeout (about 100 ms). On `DXGI_ERROR_WAIT_TIMEOUT` keep the previous texture — there is no new frame.
 6. On `DXGI_ERROR_ACCESS_LOST`: release the duplication object and recreate it from step 3. This is the normal path after a mode change, UAC prompt or display change.
-7. Read `GetFrameDirtyRects` and `GetFrameMoveRects` and re-shade only the changed rectangles.
+7. Read `GetFrameMoveRects` **first** and apply each move to your own copy of the previous frame (copy the source point's pixels to the destination rect). Then read `GetFrameDirtyRects` and copy those rects from the new frame. Skipping the move pass leaves stale pixels wherever a window was.
 8. Call `ReleaseFrame` before the next `AcquireNextFrame`.
 9. Tone-map HDR frames yourself in a shader — DXGI's built-in conversion to 8-bit is poor.
 10. On `WM_DISPLAYCHANGE`, tear down every duplication object and re-run from step 1.
@@ -292,6 +311,7 @@ Explorer.
 5. Feature-detect by Windows build and switch the effect off gracefully when the call fails.
 6. Keep a restore path: a "restore taskbar" action in the watchdog and a script.
 7. Test on every Windows build you claim to support, and re-test after each Windows update.
+8. To hide the real taskbar and keep it hidden, Seelen UI's **taskbar guard** is the pattern (`FINDINGS/seelen-ui.md`): hook the taskbar thread with `SetWindowsHookExW(WH_CALLWNDPROC)` from a tiny DLL, subclass the window and **suppress `SWP_SHOWWINDOW` in `WM_WINDOWPOSCHANGING`** while Bilva is alive; attach with a registered message whose `wParam` is the Bilva PID so the guard fails open when Bilva dies; re-attach (5 retries, 1 s apart) after `TaskbarCreated` and `WM_DISPLAYCHANGE` for the secondary taskbars.
 
 **Sources.**
 - TranslucentTB's detour and the "avoid freezing Explorer" comment:
@@ -300,6 +320,8 @@ Explorer.
   https://github.com/TranslucentTB/TranslucentTB/issues
 - The archived ModernFlyouts tracker:
   https://github.com/ModernFlyouts-Community/ModernFlyouts/issues
+- Seelen UI's taskbar guard:
+  https://github.com/eythaann/Seelen-UI/blob/main/libs/slu-ipc/src/taskbar_guard.rs
 
 ---
 

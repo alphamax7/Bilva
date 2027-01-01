@@ -34,6 +34,21 @@ BubuOS installer and the shader compiled into the exe:
 | [bubuos-app-1.8.2.md](bubuos-app-1.8.2.md) | what the closed BubuOS 1.8.2 app does: unpacking, PE facts, architecture, feature surface, registry/network, security | **not** MIT (app) | the design knowledge: window-class-per-input, rider vs overlay, `GpuPreference=1`, Everything IPC, per-part frame-time logs |
 | [bubuos-glass-embedded.md](bubuos-glass-embedded.md) | the shader inside `BubuOS.exe` (537 lines) vs the public `glass.hlsl` (416) | closed copy of an MIT shader | the liquid merge drawn per piece, `KitFlow`, the loupe, the pull (`Melt`/`Thread`), `PSFrame` with an occlusion list |
 
+Read on 2027-01-01, the maintained projects matched to Bilva's open problems
+(capture, taskbar, search, tiling, bindings):
+
+| file | repo | licence | verdict |
+|---|---|---|---|
+| [windows-capture.md](windows-capture.md) | NiiightmareXD/windows-capture | MIT | the DDA sequence done right in Rust (DPI context, `DuplicateOutput1` format list, `AccessLost` → recreate); WGC for per-window previews; frames are CPU-side, and it does **not** parse move rects |
+| [seelen-ui.md](seelen-ui.md) | eythaann/Seelen-UI | **AGPL-3.0** | the **taskbar guard** (WH_CALLWNDPROC in Explorer, suppress `SWP_SHOWWINDOW` in `WM_WINDOWPOSCHANGING`, fail-open on the PID) and the WorkerW destroy loop |
+| [retrobar-managed-shell.md](retrobar-managed-shell.md) | dremin/RetroBar + cairoshell/ManagedShell | **Apache-2.0** both | the tray (`ITrayNotify`, `ShellServiceObject`, pinned icon GUIDs), the task list (`ICollectionView` live filter on `HMonitor`), the `SHAppBarMessage` implementation, full-screen events |
+| [flow-launcher.md](flow-launcher.md) | Flow-Launcher/Flow.Launcher | MIT | three file-search backends: Everything SDK, Windows Index over OLE DB, directory walk; the plugin contract and `Result` scoring |
+| [windows-rs.md](windows-rs.md) | microsoft/windows-rs | MIT OR Apache-2.0 | what replaces Bilva's 53 `extern "system"` blocks and 17 hand-indexed vtable slots; `windows-bindgen` for a subset |
+
+Two corrections to that list: the RetroBar link (`pmprog/RetroBar`) is a fork
+with 0 stars — the maintained repo is **dremin/RetroBar**; and Lively now lives
+at **lively-community/lively** (the old `rocksdanister/lively` redirects).
+
 ## The three things this folder adds to FINDINGS.md
 
 1. **Lively documents the answer to Bilva's open question.** Its `WinDesktopCore.cs`

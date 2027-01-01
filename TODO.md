@@ -141,6 +141,13 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [x] `TranslucentTB/ExplorerHooks/swcadetour.cpp` — the worker-forwarding detour (FINDINGS/translucenttb.md).
 - [x] `PROBLEMS.md` — the solution steps for the problems you are about to hit.
 - [x] Themia article — the licence column and the feature list; the "how to pick" decision tree.
+- [ ] `windows-capture/src/dxgi_duplication_api.rs` — the DDA sequence (DPI context, `DuplicateOutput1` format list, `AccessLost`) (FINDINGS/windows-capture.md).
+- [ ] `Seelen-UI/libs/slu-ipc/src/taskbar_guard.rs` — the taskbar guard protocol (FINDINGS/seelen-ui.md).
+- [ ] `Seelen-UI/src/background/widgets/wallpaper_manager/windows.rs` — the WorkerW destroy loop and the `SPI_SETDESKWALLPAPER` warning.
+- [ ] `ManagedShell/WindowsTray/{ExplorerTrayService,NotificationArea}.cs` — `ITrayNotify` and the pinned icon GUIDs (FINDINGS/retrobar-managed-shell.md).
+- [ ] `ManagedShell/AppBar/AppBarManager.cs` — the `APPBARMSGDATAV3` / `SHAppBarMessage` implementation.
+- [ ] `Flow.Launcher.Plugin.Explorer/Search/` — the Everything SDK and the Windows Index OLE DB query (FINDINGS/flow-launcher.md).
+- [ ] `windows-rs/crates/libs/bindgen` — generating only the interfaces Bilva uses (FINDINGS/windows-rs.md).
 
 ## Licensing checklist (PROBLEMS.md §14)
 
@@ -150,6 +157,9 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [x] `assets/DejaVu-LICENSE.txt` shipped with the font.
 - [x] No code copied from GPL tools (Rainmeter, Lively Wallpaper, TranslucentTB, ModernFlyouts), proprietary ones (Themia, Nimi Places, 8GadgetPack), FancyWM (PolyForm Perimeter), or Open-Shell's `StartMenu.cpp` (confidential header).
 - [x] MIT code (PowerToys, TaskbarX, Files, ModernFlyouts) is usable only with attribution — if any is borrowed.
+- [ ] If ManagedShell / RetroBar code is borrowed: `NOTICE` entry (Apache-2.0, same licence as Bilva) and the Apache-2.0 text kept (FINDINGS/retrobar-managed-shell.md).
+- [ ] If windows-capture, Flow Launcher or windows-rs code is borrowed: `NOTICE` entry (MIT; windows-rs is MIT OR Apache-2.0 — take the Apache-2.0 branch).
+- [ ] Seelen UI is **AGPL-3.0** — ideas only, no code (FINDINGS/seelen-ui.md).
 
 ## Review fixes (2026-12-31)
 
@@ -292,3 +302,39 @@ Open items it suggests:
   the release page, the SHA-256 from the release checked before running, no
   other host. (The check itself is not coded yet.)
 - [ ] **`SHAppBarMessage`** for the menu bar instead of a plain topmost window.
+
+## From the maintained-project review (2027-01-01)
+
+Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
+[FINDINGS/seelen-ui.md](FINDINGS/seelen-ui.md),
+[FINDINGS/retrobar-managed-shell.md](FINDINGS/retrobar-managed-shell.md),
+[FINDINGS/flow-launcher.md](FINDINGS/flow-launcher.md),
+[FINDINGS/windows-rs.md](FINDINGS/windows-rs.md).
+
+- [ ] **Process move rects before dirty rects** in `bilva-shell/src/capture.rs`
+  (`PROBLEMS.md` §4): call `GetFrameMoveRects` (vtable slot 10), copy each
+  source→destination in the CPU copy of the previous frame, then apply the
+  dirty rects. Today only slot 9 is read, so a moved window leaves stale pixels.
+- [ ] **Overview previews from Windows Graphics Capture, lazily** — a preview
+  per tile from its own texture (texture array or per-tile bind group), taken
+  only for tiles on screen (`FINDINGS/windows-capture.md`; Seelen UI's issue
+  #2168 is the warning against `PrintWindow` on every window).
+- [ ] **Tray via `ITrayNotify`** — `SetAutoTrayEnabled(false)` → enumerate →
+  `SetAutoTrayEnabled(true)`, pinned system-icon GUIDs, `ShellServiceObject`
+  only when running as the shell (`FINDINGS/retrobar-managed-shell.md`,
+  Apache-2.0).
+- [ ] **`SHAppBarMessage`** — the `APPBARMSGDATAV3` callback and
+  `AppBarWindow` base from ManagedShell as the reference (the open item above).
+- [ ] **Search**: Everything SDK/IPC, then Windows Index over OLE DB
+  (`SystemIndex`), then the directory walk — the Flow Launcher split
+  (`FINDINGS/flow-launcher.md`).
+- [ ] **Taskbar guard** (only if a taskbar replacement ships): the Seelen UI
+  protocol — `WH_CALLWNDPROC` into Explorer, suppress `SWP_SHOWWINDOW` in
+  `WM_WINDOWPOSCHANGING`, fail open on the PID, re-attach after
+  `TaskbarCreated` / `WM_DISPLAYCHANGE` (`FINDINGS/seelen-ui.md`, ideas only).
+- [ ] **Adopt `windows-rs` one module at a time** — start with
+  `bilva-shell/src/capture.rs` (17 hand-indexed vtable slots), generate only
+  the interfaces used with `windows-bindgen` (`FINDINGS/windows-rs.md`).
+- [ ] **Elevated windows**: a non-elevated shell cannot manage them — PowerToys
+  documents "run as administrator" for FancyZones, Seelen UI issue #2163 is the
+  dock version of the same failure. Decide the policy (skip + say so).
