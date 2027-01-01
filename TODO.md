@@ -291,6 +291,7 @@ Open items it suggests:
 - [x] **Private fonts** with `AddFontMemResourceEx`: the shell registers the TTF with the process at start-up.
 - [x] **A single-instance mutex** (`BilvaShellRunning`): a second start prints and exits.
 - [x] **Natural-language commands** in Quick Search: `src/commands.rs` parses `volume 40`, `brightness 70`, `timer 10 minutes`, `dark mode` / `light mode`, `mute`, `close Chrome` (5 tests); Enter prints the parsed command — the actions themselves are not wired yet.
-- [ ] **The update flow**: `version.txt` on the release page, SHA-256 of the
-  installer, silent run — link it to the Distribution item.
+- [x] **The update flow** written down: `DISTRIBUTION.md` §6 — `version.txt` on
+  the release page, the SHA-256 from the release checked before running, no
+  other host. (The check itself is not coded yet.)
 - [ ] **`SHAppBarMessage`** for the menu bar instead of a plain topmost window.

@@ -55,10 +55,27 @@ reputation. The README must say: if Smart App Control is on, either turn it
 off (it cannot be turned back on without a reset) or run from source with
 `cargo run --release`.
 
-## 6. Before publishing
+## 6. The update check
+
+The shape BubuOS uses, worth copying when Bilva ships releases:
+
+1. A small `version.txt` next to the download on the release page (just the
+   version number, e.g. `0.1.0`).
+2. On start (or on a menu item) the app fetches it over HTTPS and compares it
+   with its own version. A newer one offers the download.
+3. The download goes to `%TEMP%`, its **SHA-256 is checked against the hash
+   published with the release** (section 3) before anything runs, then it is
+   started silently (`/SILENT /NORESTART` for an installer, or the two exes
+   replaced with the app closed).
+4. No other host is contacted. The release page is the only update source.
+
+Not implemented in Bilva yet — `scripts/release.ps1` already prints the hash
+that step 3 needs.
+
+## 7. Before publishing
 
 - [ ] Run `scripts/release.ps1` from the repository root: it builds `bilva-wallpaper.exe` and `bilva-shell.exe` in release mode, copies them with README/LICENSE/NOTICE/bilva.toml.example/run.ps1 into `dist/`, zips it to `bilva-release.zip` and prints the SHA-256 to publish.
-- [ ] `cargo test` green on the release commit (root: 213 pure-logic tests; `bilva-glass`: 5 render tests).
+- [ ] `cargo test` green on the release commit (root: 221 pure-logic tests; `bilva-glass`: 9 render tests; `bilva-shell`: 12 unit tests).
 - [ ] `cargo test --test windows -- --test-threads=1` green on Windows 11.
 - [ ] `cargo run --release --bin bilva-wallpaper` shows the wallpaper behind
       the icons, and Ctrl+Alt+Shift+Q / Ctrl+C restores the desktop.
