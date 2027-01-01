@@ -79,6 +79,9 @@ const HOTKEY_SETTINGS: i32 = 21;
 const HOTKEY_SWITCH: i32 = 22;
 const HOTKEY_LOCK: i32 = 23;
 const HOTKEY_LOUPE: i32 = 24;
+/// Ctrl+Alt+N: the tray card (the icon texts ITrayNotify reported).
+const HOTKEY_TRAY: i32 = 25;
+const VK_N: u32 = 0x4E;
 const VK_Z: u32 = 0x5A;
 const VK_T: u32 = 0x54;
 const VK_Y: u32 = 0x59;
@@ -916,7 +919,7 @@ fn foreground_menus() -> Vec<String> {
 /// The text atlas: `TEXT_ROWS` rows of 512x128 SDF, one row per label.
 /// Row 0 is the menu-bar text, 1..=6 the start menu, 7..=14 the settings,
 /// 15..=16 the notifications, 17..=18 the dock menu.
-const TEXT_ROWS: usize = 32;
+const TEXT_ROWS: usize = 40;
 
 /// Build the atlas from `labels` and upload it; returns the row count used.
 fn build_atlas(
@@ -1933,6 +1936,12 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         );
         return 0;
     }
+    if msg == WM_HOTKEY && wparam == HOTKEY_TRAY as usize {
+        let open = !TRAY_OPEN.load(Ordering::SeqCst);
+        TRAY_OPEN.store(open, Ordering::SeqCst);
+        println!("[shell] tray card {}", if open { "open" } else { "closed" });
+        return 0;
+    }
     if msg == WM_HOTKEY && wparam == HOTKEY_LOUPE as usize {
         let open = !LOUPE_OPEN.load(Ordering::SeqCst);
         LOUPE_OPEN.store(open, Ordering::SeqCst);
@@ -2379,6 +2388,8 @@ static SWITCH_LIST: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::ne
 static LOCK_OPEN: AtomicBool = AtomicBool::new(false);
 /// The magnifier (Ctrl+Alt+Z): a lens that follows the pointer (shape 5).
 static LOUPE_OPEN: AtomicBool = AtomicBool::new(false);
+/// The tray card (Ctrl+Alt+N): the tray icon texts as rows.
+static TRAY_OPEN: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "system" fn switch_row_wndproc(
     hwnd: Hwnd,
@@ -3403,6 +3414,7 @@ fn main() {
         (HOTKEY_SWITCH, VK_G, "Ctrl+Alt+G (app switcher)"),
         (HOTKEY_LOCK, VK_L, "Ctrl+Alt+L (lock screen)"),
         (HOTKEY_LOUPE, VK_Z, "Ctrl+Alt+Z (magnifier)"),
+        (HOTKEY_TRAY, VK_N, "Ctrl+Alt+N (tray card)"),
     ] {
         let ok = unsafe { RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk) };
         println!(
@@ -3703,6 +3715,7 @@ fn main() {
     let mut files_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut overview_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut dock_menu_anim = bilva::anim::Tween::new(tokens.normal_speed());
+    let mut tray_anim = bilva::anim::Tween::new(tokens.normal_speed());
     // the hover highlight fades in and out on the one clock
     let mut hover_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut last_frame = std::time::Instant::now();
@@ -4570,6 +4583,13 @@ fn main() {
                 }
                 want[28] = local_date_text();
                 want[29] = WEATHER_TEXT.lock().map(|w| w.clone()).unwrap_or_default();
+                if TRAY_OPEN.load(Ordering::SeqCst) {
+                    if let Ok(icons) = TRAY_ICONS.lock() {
+                        for (i, text) in icons.iter().take(8).enumerate() {
+                            want[30 + i] = text.clone();
+                        }
+                    }
+                }
                 if want != atlas_labels {
                     atlas_labels = want;
                     build_atlas(&mut glass, bytes, &atlas_labels, tw, th);
@@ -5124,6 +5144,55 @@ fn main() {
             lens.i[0] = 5.0; // the loupe shape
             lens.i[3] = 2.5; // the zoom
             frame_items.push(lens);
+        }
+
+        // the tray card: the icon texts ITrayNotify reported, one row each
+        tray_anim.set(if TRAY_OPEN.load(Ordering::SeqCst) {
+            1.0
+        } else {
+            0.0
+        });
+        let tray_anim_a = tray_anim.step(frame_dt);
+        if tray_anim_a > 0.01 {
+            let tray_anim_start = frame_items.len();
+            if TRAY_OPEN.load(Ordering::SeqCst) {
+                let n = TRAY_ICONS.lock().map(|v| v.len()).unwrap_or(0).min(8);
+                if n > 0 {
+                    let card_w = 300i32;
+                    let card_h = 16 + 40 * n as i32;
+                    let card_rect = [width as i32 - card_w - 20, 70, card_w, card_h];
+                    let mut card = GlassParams::from_config(
+                        &glass_config,
+                        [width as f32, height as f32],
+                        [
+                            card_rect[0] as f32 + card_w as f32 / 2.0,
+                            card_rect[1] as f32 + card_h as f32 / 2.0,
+                        ],
+                        [card_w as f32, card_h as f32],
+                    );
+                    card.k[2] = 2.0; // the kit layer: a menu
+                    frame_items.push(card);
+                    let tray_rows_start = frame_items.len();
+                    frame_items.extend(card_rows(
+                        card_rect,
+                        n,
+                        &glass_config,
+                        [width as f32, height as f32],
+                    ));
+                    flow_row_sets.push((tray_rows_start, n));
+                    for i in 0..n {
+                        let cy = card_rect[1] as f32 + 16.0 + 40.0 * (i as f32 + 0.5);
+                        frame_items.push(atlas_text_item(
+                            &glass_config,
+                            [width as f32, height as f32],
+                            [card_rect[0] as f32 + 12.0 + 60.0, cy],
+                            [120.0, 30.0],
+                            30 + i,
+                        ));
+                    }
+                }
+            }
+            fade_slide(&mut frame_items, tray_anim_start, tray_anim_a, tray_anim.eased(), 12.0);
         }
 
         // the lock screen: a full-screen card with the clock

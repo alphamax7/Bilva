@@ -483,9 +483,11 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   (slot 3) → `EnableAutoTray(false)` → `EnableAutoTray(true)` (slot 6) →
   `Release` (slot 2); the startup log prints `tray: N icon(s)` and the texts.
   **The menu bar 2027-01-01:** the first three icon names as status pills
-  (`fit()` drops what does not fit), or `tray 0`. **Left:** a tray surface
-  that draws the icons themselves, the pinned system-icon GUIDs, and
-  `ShellServiceObject` (only when running as the shell).
+  (`fit()` drops what does not fit), or `tray 0`. **And a tray card
+  (Ctrl+Alt+N):** the texts as rows (atlas rows 30..=37, `TEXT_ROWS` now 40),
+  on the menu kit layer, fading in on the shared clock and flowing into each
+  other. **Left:** the icons themselves (HICON → pixels), the pinned
+  system-icon GUIDs, and `ShellServiceObject` (only when running as the shell).
 - [x] **`SHAppBarMessage`** — `ABM_NEW`/`QUERYPOS`/`SETPOS`/`REMOVE` with the
   `APPBARDATA` struct (the v3 callback is not needed: no auto-hide).
   **Was:** the `APPBARMSGDATAV3` callback and

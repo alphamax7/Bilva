@@ -128,6 +128,7 @@ cd bilva-shell && cargo run --release             # the glass shell over the des
 #     Ctrl+Alt+G       app switcher: the open windows from the state store; click one to switch (Ctrl+Alt+Tab is reserved by Windows)
 #     Ctrl+Alt+L       lock screen: a full-screen card with the clock
 #     Ctrl+Alt+Z       magnifier: a lens at the pointer (shape 5, zoom 2.5)
+#     Ctrl+Alt+N       tray card: the tray icon names ITrayNotify reported
 #     Ctrl+Alt+M       start menu
 #     Ctrl+Alt+F       file panel (the current directory); Ctrl+Alt+B up, Ctrl+Alt+T new tab, Ctrl+Alt+Y next tab, Ctrl+Alt+K sort column
 #     Ctrl+Alt+S       screenshot -> screenshot.ppm  (falls back to Ctrl+Alt+Shift+S, Ctrl+Alt+P, Ctrl+Alt+PrintScreen)
