@@ -349,8 +349,10 @@ Open items it suggests:
 - [ ] **The pull gesture** (`PSPull`): shape 7 in `glass.wgsl` — `melt_sd`
   (cubic smooth-min) + `thread_sd` (capsule) melting a thread into the panel's
   bottom edge, drawn as the black shadow shape only (`u.j.x` thread x, `u.j.y`
-  pull distance, `u.i.w` melt radius). **Left:** the pointer drag that drives
-  it (nothing sets shape 7 yet).
+  pull distance, `u.i.w` melt radius). **Wired:** the notification bubble's
+  element window tracks the drag (`SetCapture`, `WM_MOUSEMOVE` with
+  `MK_LBUTTON`, `WM_LBUTTONUP`), the loop draws shape 7 at the card with the
+  pull distance, and a pull over 40 px opens the panel.
 - [ ] **Was:** `Melt` (cubic smooth-min) + `Thread`
   (capsule SDF) — the Notification Panel drawn out of the bubble.
 - [x] **The kit fill** — `kit_fill` / `panel_fill` / `dock_day` / `menu_day` /

@@ -14,7 +14,7 @@
 use std::ffi::c_void;
 use std::num::NonZeroIsize;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 use std::time::Duration;
 
 use ab_glyph::{point, Font, FontRef, ScaleFont};
@@ -2187,15 +2187,41 @@ unsafe extern "system" fn dock_wndproc(
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
+/// The notification bubble's pull: the pointer drags it down and the panel
+/// melts out of it (BubuOS's PSPull). 0 = not pulling.
+static NOTIFY_PULL: AtomicI32 = AtomicI32::new(0);
+static NOTIFY_PULL_START: AtomicI32 = AtomicI32::new(0);
+
 unsafe extern "system" fn notify_wndproc(
     hwnd: Hwnd,
     msg: u32,
     wparam: usize,
     lparam: isize,
 ) -> isize {
+    let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
     if msg == WM_LBUTTONDOWN {
-        NOTIFY_CLICKED.store(true, Ordering::SeqCst);
-        println!("[shell] notification clicked");
+        NOTIFY_PULL_START.store(y, Ordering::SeqCst);
+        NOTIFY_PULL.store(0, Ordering::SeqCst);
+        SetCapture(hwnd); // the drag keeps coming when the pointer leaves the bubble
+        return 0;
+    }
+    if msg == WM_MOUSEMOVE && (wparam & 0x0001) != 0 {
+        // MK_LBUTTON: the pull distance is how far down the pointer went
+        let start = NOTIFY_PULL_START.load(Ordering::SeqCst);
+        NOTIFY_PULL.store((y - start).clamp(0, 220), Ordering::SeqCst);
+        return 0;
+    }
+    if msg == WM_LBUTTONUP {
+        ReleaseCapture();
+        let pull = NOTIFY_PULL.load(Ordering::SeqCst);
+        NOTIFY_PULL.store(0, Ordering::SeqCst);
+        if pull > 40 {
+            NOTIFY_CLICKED.store(true, Ordering::SeqCst);
+            println!("[shell] notification pulled open ({pull} px)");
+        } else {
+            NOTIFY_CLICKED.store(true, Ordering::SeqCst);
+            println!("[shell] notification clicked");
+        }
         return 0;
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
@@ -4436,6 +4462,23 @@ fn main() {
             height as f32,
             &glass_config,
         ));
+        // the pull: the bubble's shadow melts down into the panel
+        let pull = NOTIFY_PULL.load(Ordering::SeqCst);
+        if pull > 0 {
+            let card_w = 340.0f32;
+            let card_h = 24.0 + 64.0 * notifications.items.len().max(1) as f32;
+            let mut pull_item = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [width as f32 - 180.0, 64.0 + card_h / 2.0],
+                [card_w, card_h],
+            );
+            pull_item.i[0] = 7.0; // the pull shape (PSPull)
+            pull_item.i[3] = 16.0; // the melt radius
+            pull_item.j[0] = 0.0; // the thread x
+            pull_item.j[1] = pull as f32; // the pull distance
+            frame_items.push(pull_item);
+        }
         let dock_wallpaper = WALLPAPER_COUNTER.load(Ordering::SeqCst) != 0 || wallpaper_ready;
         let pressed_slot = DOCK_PRESSED.load(Ordering::SeqCst);
         let dock_start = frame_items.len();
