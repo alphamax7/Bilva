@@ -574,6 +574,52 @@ fn foreground_menus() -> Vec<String> {
 }
 
 /// The font size that makes `text` fit the 512-wide SDF texture.
+/// The text atlas: `TEXT_ROWS` rows of 512x128 SDF, one row per label.
+/// Row 0 is the menu-bar text, 1..=6 the start menu, 7..=14 the settings,
+/// 15..=16 the notifications, 17..=18 the dock menu.
+const TEXT_ROWS: usize = 20;
+
+/// Build the atlas from `labels` and upload it; returns the row count used.
+fn build_atlas(
+    glass: &mut GlassRenderer,
+    font: &[u8],
+    labels: &[String],
+    tw: usize,
+    th: usize,
+) -> bool {
+    let mut all = vec![0.0f32; tw * th * TEXT_ROWS];
+    let mut any = false;
+    for (i, label) in labels.iter().enumerate() {
+        if i >= TEXT_ROWS || label.is_empty() {
+            continue;
+        }
+        let values = text_sdf(font, label, fit_px(label, tw, 96.0), tw, th);
+        if values.len() == tw * th {
+            all[i * tw * th..(i + 1) * tw * th].copy_from_slice(&values);
+            any = true;
+        }
+    }
+    if any {
+        glass.set_sdf(&all, tw as u32, (th * TEXT_ROWS) as u32);
+    }
+    any
+}
+
+/// A text item for one row of the atlas, centred at `centre`, `size` css px.
+fn atlas_text_item(
+    glass_config: &bilva::config::GlassParams,
+    window: [f32; 2],
+    centre: [f32; 2],
+    size: [f32; 2],
+    row: usize,
+) -> GlassParams {
+    let mut t = GlassParams::from_config(glass_config, window, centre, size);
+    t.i[0] = 2.0; // the text shape
+    t.j[0] = (size[0] / 512.0).max(0.05); // css px per SDF px
+    t.j[3] = row as f32; // the atlas row
+    t
+}
+
 fn fit_px(text: &str, width: usize, max_px: f32) -> f32 {
     let chars = text.chars().count().max(1) as f32;
     // DejaVuSansMono advance is about 0.6 em
@@ -2206,15 +2252,18 @@ fn main() {
     let (tw, th) = (512usize, 128usize);
     let mut clock_text = local_clock_text();
     let mut menu_text = String::new();
+    let mut atlas_labels: Vec<String> = vec![String::new(); TEXT_ROWS];
     match &font_bytes {
         Some(bytes) => {
             menu_text = menu_bar_text(&foreground_title(), &foreground_menus(), &clock_text);
-            let values = text_sdf(bytes, &menu_text, fit_px(&menu_text, tw, 96.0), tw, th);
-            if values.len() == tw * th {
-                glass.set_sdf(&values, tw as u32, th as u32);
+            atlas_labels[0] = menu_text.clone();
+            if build_atlas(&mut glass, bytes, &atlas_labels, tw, th) {
                 has_text = true;
                 items = make_items(&glass_config, window, centre, size, has_text, widget_pos);
-                println!("[shell] text SDF built ({tw}x{th}) for {menu_text}");
+                println!(
+                    "[shell] text atlas built ({tw}x{}) for {menu_text}",
+                    th * TEXT_ROWS
+                );
             }
         }
         None => println!("[shell] no font found — no text item"),
@@ -3076,8 +3125,8 @@ fn main() {
             }
         }
 
-        // the menu bar text: the active app's title and the clock; the SDF is
-        // rebuilt when the minute or the title changes
+        // the text atlas: row 0 the menu bar, then the labels of the open
+        // surfaces — rebuilt when any of them changes
         if poll_due {
             if let Some(bytes) = &font_bytes {
                 let clock = local_clock_text();
@@ -3087,11 +3136,30 @@ fn main() {
                 let text = menu_bar_text(&foreground_title(), &foreground_menus(), &clock_text);
                 if text != menu_text {
                     menu_text = text.clone();
-                    let values = text_sdf(bytes, &menu_text, fit_px(&menu_text, tw, 96.0), tw, th);
-                    if values.len() == tw * th {
-                        glass.set_sdf(&values, tw as u32, th as u32);
-                        println!("[shell] menu bar text: {menu_text}");
+                    println!("[shell] menu bar text: {menu_text}");
+                }
+                let mut want: Vec<String> = vec![String::new(); TEXT_ROWS];
+                want[0] = menu_text.clone();
+                if START_OPEN.load(Ordering::SeqCst) {
+                    for (i, (name, _)) in APPS.iter().enumerate().take(6) {
+                        want[1 + i] = name.to_string();
                     }
+                }
+                if SETTINGS_OPEN.load(Ordering::SeqCst) {
+                    for (i, label) in SETTINGS_ROWS.iter().enumerate() {
+                        want[7 + i] = label.to_string();
+                    }
+                }
+                for (i, note) in notifications.items.iter().enumerate().take(2) {
+                    want[15 + i] = note.title.clone();
+                }
+                if DOCK_MENU.load(Ordering::SeqCst) != usize::MAX {
+                    want[17] = DOCK_MENU_ROWS[0].to_string();
+                    want[18] = DOCK_MENU_ROWS[1].to_string();
+                }
+                if want != atlas_labels {
+                    atlas_labels = want;
+                    build_atlas(&mut glass, bytes, &atlas_labels, tw, th);
                 }
             }
         }
@@ -3419,6 +3487,17 @@ fn main() {
                 &glass_config,
                 [width as f32, height as f32],
             ));
+            // the app names, one atlas row each (rows 1..=6)
+            for i in 0..APPS.len().min(6) {
+                let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+                frame_items.push(atlas_text_item(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [card_rect[0] as f32 + 12.0 + 60.0, cy],
+                    [120.0, 30.0],
+                    1 + i,
+                ));
+            }
         }
         // PC Settings: the glass numbers as rows; a click steps the value and
         // writes bilva.toml
@@ -3440,6 +3519,16 @@ fn main() {
                 &glass_config,
                 [width as f32, height as f32],
             ));
+            for i in 0..SETTINGS_ROWS.len() {
+                let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+                frame_items.push(atlas_text_item(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [card_rect[0] as f32 + 12.0 + 70.0, cy],
+                    [140.0, 35.0],
+                    7 + i,
+                ));
+            }
             if let Ok(list) = SETTINGS_HWNDS.lock() {
                 for (i, h) in list.iter().enumerate() {
                     let h = *h as Hwnd;
@@ -3662,6 +3751,16 @@ fn main() {
                 &glass_config,
                 [width as f32, height as f32],
             ));
+            for i in 0..DOCK_MENU_ROWS.len() {
+                let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+                frame_items.push(atlas_text_item(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [card_rect[0] as f32 + 12.0 + 60.0, cy],
+                    [120.0, 30.0],
+                    17 + i,
+                ));
+            }
             if let Ok(list) = DOCK_MENU_HWNDS.lock() {
                 for (i, h) in list.iter().enumerate() {
                     let h = *h as Hwnd;

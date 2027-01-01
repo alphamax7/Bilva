@@ -30,6 +30,7 @@ struct Params {
                   // y capture scale (0.5..1)   z blur radius (css px)   w refraction (pill)
     j: vec4<f32>, // rounded rect: x press light (0..1)  yz its centre  w its radius
                   // bubble: x tail x  y tail height  z 1 down, -1 up, 2 right, -2 left
+                  // text: x css px per SDF px  w the atlas row (0..19)
     k: vec4<f32>, // x kit layer (unused here)  y glow size  z strength  w performance mode (>0.5: 8 taps)
 };
 
@@ -115,9 +116,13 @@ fn bubble_sd(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
 
 // TextSd in glass.hlsl: the SDF texture covers the item box; outside it the
 // distance is the plain distance to the box.
+// The SDF is an atlas of TEXT_ROWS rows of 128 px: u.j.w picks the row.
+const TEXT_ROWS: f32 = 20.0;
+
 fn text_sd(p: vec2<f32>, half_size: vec2<f32>) -> vec2<f32> {
     let q = clamp(p, -half_size, half_size);
-    let uv = q / (2.0 * half_size) + vec2<f32>(0.5);
+    var uv = q / (2.0 * half_size) + vec2<f32>(0.5);
+    uv.y = (uv.y + u.j.w) / TEXT_ROWS;
     let s = textureSampleLevel(gSdf, gLinear, uv, 0.0).xy;
     return s * SDF_RANGE * u.j.x + vec2<f32>(length(p - q));
 }
