@@ -71,6 +71,18 @@ struct TextureDesc {
     misc_flags: u32,
 }
 
+/// `DXGI_OUTDUPL_MOVE_RECT`: where a block came from and where it went.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct MoveRect {
+    src_x: i32,
+    src_y: i32,
+    dst_left: i32,
+    dst_top: i32,
+    dst_right: i32,
+    dst_bottom: i32,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 struct Rect {
@@ -464,6 +476,40 @@ fn subtract_rect(r: Rect, avoid: &[(i32, i32, i32, i32)]) -> Vec<Rect> {
 
             let (w, h) = (desc.width, desc.height);
             let full = (w * h * 4) as usize;
+
+            // move rects first (slot 10, DXGI_OUTDUPL_MOVE_RECT): a window that
+            // moved leaves a hole the dirty rects do not cover — copy the
+            // block inside the CPU frame before the dirty rects are applied
+            let get_move: extern "system" fn(*mut c_void, u32, *mut MoveRect, *mut u32) -> i32 =
+                std::mem::transmute(slot(self.duplication, 10));
+            let mut need_move: u32 = 0;
+            let _ = get_move(self.duplication, 0, null_mut(), &mut need_move);
+            let nm = (need_move as usize / std::mem::size_of::<MoveRect>()).max(1);
+            let mut moves: Vec<MoveRect> = vec![MoveRect::default(); nm];
+            let mut need_move2: u32 = 0;
+            let hm = get_move(
+                self.duplication,
+                (std::mem::size_of::<MoveRect>() * moves.len()) as u32,
+                moves.as_mut_ptr(),
+                &mut need_move2,
+            );
+            if hm == 0 && out.len() == full {
+                let mcount =
+                    (need_move2 as usize / std::mem::size_of::<MoveRect>()).min(moves.len());
+                for m in moves.iter().take(mcount) {
+                    let size = [m.dst_right - m.dst_left, m.dst_bottom - m.dst_top];
+                    if size[0] > 0 && size[1] > 0 {
+                        bilva::capture::apply_move(
+                            out,
+                            w,
+                            h,
+                            [m.src_x, m.src_y],
+                            [m.dst_left, m.dst_top],
+                            size,
+                        );
+                    }
+                }
+            }
 
             // changed rects only (PROBLEMS.md §4): DXGI reports what moved or
             // was redrawn since the last frame; the rest of the buffer is kept

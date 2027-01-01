@@ -85,6 +85,52 @@ pub fn merge_dirty(rects: &[DirtyRect]) -> Vec<DirtyRect> {
 /// Should Bilva's own windows be excluded from the capture? Always — the
 /// glass layer must never refract itself (`WDA_EXCLUDEFROMCAPTURE`, proved in
 /// `tests/windows.rs`: 1.000 → 0.000 of the sampled pixels).
+/// Copy a rectangle inside a frame (RGBA, 4 bytes per pixel) from `src` to
+/// `dst`, `size` pixels: the `DXGI_OUTDUPL_MOVE_RECT` of a window that moved.
+/// Handles overlap (copies through a temporary) and clamps to the frame.
+/// Returns false when nothing could be copied.
+pub fn apply_move(
+    frame: &mut [u8],
+    width: u32,
+    height: u32,
+    src: [i32; 2],
+    dst: [i32; 2],
+    size: [i32; 2],
+) -> bool {
+    let (w, h) = (width as i32, height as i32);
+    let x0 = src[0].max(0);
+    let y0 = src[1].max(0);
+    let x1 = (src[0] + size[0]).min(w);
+    let y1 = (src[1] + size[1]).min(h);
+    if x1 <= x0 || y1 <= y0 || size[0] <= 0 || size[1] <= 0 {
+        return false;
+    }
+    let (bw, bh) = (x1 - x0, y1 - y0);
+    let mut block = Vec::with_capacity((bw * bh * 4) as usize);
+    for y in y0..y1 {
+        let row = ((y * w + x0) * 4) as usize;
+        block.extend_from_slice(&frame[row..row + (bw * 4) as usize]);
+    }
+    let dx = dst[0] + (x0 - src[0]);
+    let dy = dst[1] + (y0 - src[1]);
+    for by in 0..bh {
+        let ty = dy + by;
+        if ty < 0 || ty >= h {
+            continue;
+        }
+        for bx in 0..bw {
+            let tx = dx + bx;
+            if tx < 0 || tx >= w {
+                continue;
+            }
+            let from = ((by * bw + bx) * 4) as usize;
+            let to = ((ty * w + tx) * 4) as usize;
+            frame[to..to + 4].copy_from_slice(&block[from..from + 4]);
+        }
+    }
+    true
+}
+
 pub fn exclude_own_window() -> bool {
     true
 }
@@ -144,5 +190,45 @@ mod tests {
     #[test]
     fn the_own_window_is_always_excluded() {
         assert!(exclude_own_window());
+    }
+}
+
+#[cfg(test)]
+mod move_tests {
+    use super::*;
+
+    fn frame() -> Vec<u8> {
+        // 4 x 2 frame, each pixel's red channel is its index
+        let mut f = vec![0u8; 4 * 2 * 4];
+        for i in 0..8 {
+            f[i * 4] = i as u8;
+            f[i * 4 + 3] = 255;
+        }
+        f
+    }
+
+    #[test]
+    fn a_moved_block_is_copied_to_the_destination() {
+        let mut f = frame();
+        assert!(apply_move(&mut f, 4, 2, [0, 0], [1, 0], [2, 1]));
+        // row 0 becomes: 0, 0, 1, 3 (the two source pixels land on x = 1 and 2)
+        assert_eq!([f[0], f[4], f[8], f[12]], [0, 0, 1, 3]);
+        // row 1 untouched
+        assert_eq!([f[16], f[20]], [4, 5]);
+    }
+
+    #[test]
+    fn an_overlapping_move_does_not_smear() {
+        let mut f = frame();
+        assert!(apply_move(&mut f, 4, 2, [0, 0], [1, 0], [3, 1]));
+        assert_eq!([f[0], f[4], f[8], f[12]], [0, 0, 1, 2]);
+    }
+
+    #[test]
+    fn a_move_off_the_frame_is_clamped_or_refused() {
+        let mut f = frame();
+        assert!(apply_move(&mut f, 4, 2, [3, 0], [3, 0], [5, 1]));
+        assert!(!apply_move(&mut f, 4, 2, [10, 10], [0, 0], [2, 2]));
+        assert!(!apply_move(&mut f, 4, 2, [0, 0], [0, 0], [0, 0]));
     }
 }

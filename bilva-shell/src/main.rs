@@ -396,12 +396,20 @@ fn round_foreground(own: &[Hwnd]) {
         };
         if bilva::corners::should_round(facts) {
             let pref: u32 = DWMWCP_ROUND;
-            let _ = DwmSetWindowAttribute(
+            let hr = DwmSetWindowAttribute(
                 fg,
                 DWMWA_WINDOW_CORNER_PREFERENCE,
                 &pref as *const u32 as *const c_void,
                 std::mem::size_of::<u32>() as u32,
             );
+            // a non-elevated shell cannot touch an elevated window: skip it
+            // and say so once (the policy for elevated windows)
+            if hr != 0 {
+                let last = ROUND_REFUSED.swap(fg as isize, Ordering::SeqCst);
+                if last != fg as isize {
+                    println!("[shell] rounded corners refused for {fg:p} (elevated window?) — skipped");
+                }
+            }
         }
     }
 }
@@ -1186,6 +1194,9 @@ fn read_wallpaper() -> Option<(Vec<u8>, u32, u32)> {
 }
 
 /// The directory the file panel shows (the process cwd is never changed).
+/// The window whose corner request was last refused (log once per window).
+static ROUND_REFUSED: AtomicIsize = AtomicIsize::new(0);
+
 /// Set by the pause rule (full-screen app, lock screen).
 static PAUSED: AtomicBool = AtomicBool::new(false);
 /// The windows were hidden by the pause rule.
