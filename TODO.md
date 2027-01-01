@@ -454,3 +454,27 @@ Ghidra 12.2, full analyzer set) — APIs BubuOS calls and Bilva never mentions:
 - [x] **`ShowWindowAsync`** for the overlay's show/hide (a hung app cannot block
   the shell) and `IsIconic` for the dock dot (a minimised window's dot is 6 px
   instead of 8); `IsZoomed` is wrapped in `window_flags`.
+
+## From Impossible OS (2027-01-01)
+
+[`FINDINGS/impossible-os.md`](FINDINGS/impossible-os.md) — a from-scratch OS whose
+desktop follows Windows 11; GPL-3.0, so numbers and recipes only.
+
+- [ ] **A design token file** (`tokens.json` style): radius, size, spacing, type
+  ramp, elevation table and motion durations in one place, with the code
+  reading it — Bilva's numbers are scattered in `bilva.toml` and code.
+- [ ] **Cached acrylic**: `gfx_cached_acrylic` keeps the backdrop and the result,
+  finds the changed box with `memcmp`, expands it by 3 × blur radius plus a 3r
+  halo, frosts only that patch and restores the halo — a static desktop costs
+  no blur work. The answer to the stale-backdrop item.
+- [ ] **Centre-sampled shadow mask**: pad `radius × 4`, blur twice, store only
+  the edge bands and one centre sample so a screen-sized window needs O(radius)
+  rows. Elevation table: control [1,2,20] … window active [16,32,94].
+- [ ] **Work area = screen − taskbar**, and window placement persisted per title
+  (with a checksum) and restored on start.
+- [ ] **State rules to copy**: status is never colour alone (glyph + text);
+  destructive actions are never red buttons (confirmation dialog with the safe
+  default); the focus ring is never shown for mouse focus; motion 83 ms for a
+  state change, 167 / 250 ms for panels.
+- [ ] **The two spec pages as the frontend checklist** — `controls.md` and
+  `shell.md` cover every control state and every surface.

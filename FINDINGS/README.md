@@ -45,6 +45,7 @@ Read on 2027-01-01, the maintained projects matched to Bilva's open problems
 | [retrobar-managed-shell.md](retrobar-managed-shell.md) | dremin/RetroBar + cairoshell/ManagedShell | **Apache-2.0** both | the tray (`ITrayNotify`, `ShellServiceObject`, pinned icon GUIDs), the task list (`ICollectionView` live filter on `HMonitor`), the `SHAppBarMessage` implementation, full-screen events |
 | [flow-launcher.md](flow-launcher.md) | Flow-Launcher/Flow.Launcher | MIT | three file-search backends: Everything SDK, Windows Index over OLE DB, directory walk; the plugin contract and `Result` scoring |
 | [windows-rs.md](windows-rs.md) | microsoft/windows-rs | MIT OR Apache-2.0 | what replaces Bilva's 53 `extern "system"` blocks and 17 hand-indexed vtable slots; `windows-bindgen` for a subset |
+| [impossible-os.md](impossible-os.md) | rizonesoft/impossible-os | **GPL-3.0-only** (ideas and numbers only) | a complete design-token file (radius, size, spacing, type, elevation, motion), the glass recipe per surface with numbers, `gfx_cached_acrylic` (dirty box → 3r + 3r halo → cached result), the centre-sampled shadow mask, work area = screen − taskbar, placement persisted per title |
 
 Two corrections to that list: the RetroBar link (`pmprog/RetroBar`) is a fork
 with 0 stars — the maintained repo is **dremin/RetroBar**; and Lively now lives
