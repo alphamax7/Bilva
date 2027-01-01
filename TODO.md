@@ -324,9 +324,13 @@ Open items it suggests:
   (BubuOS does it at four call sites: "topmost state was lost" / "on top
   again").
 - [x] **Step aside for fullscreen with `HWND_NOTOPMOST`**: the pause branch drops the overlay's topmost state first, then hides the windows; the resume restores `HWND_TOPMOST`.
-- [ ] **Draw the liquid merge per piece**: the `Flow` neighbour buffer
-  (vN, vA[12], vB[12]), `FlowOwn` ownership, `gMelt` and the `alone` fade, and
-  `KitFlow` highlights on the joint shape. `flow.wgsl` is ported but unused.
+- [ ] **Draw the liquid merge per piece**: `FlowParams` (n, a[12], b[12]) is a
+  uniform at binding 5 of the glass shader; `flow_sd` / `flow_own` are in
+  `glass.wgsl` (rounded rects and pills), a pixel owned by a neighbour returns
+  early, and `draw_items_flow_to` writes one flow per item. **The dock pills
+  use it** (k = 10 css px, every pill a neighbour of every other).
+  **Left:** `gMelt`/`alone` fade, `KitFlow` highlights, the other surfaces
+  (cards, panels) not yet flowing.
 - [ ] **An occlusion list of 16 windows** (`fOver[16]`) for the rounded-corner
   pass — BubuOS skips pixels covered by a window in front and mirror-samples
   outside the edge to fill the cut corner; Bilva only calls

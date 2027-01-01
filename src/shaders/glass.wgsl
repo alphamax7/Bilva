@@ -41,6 +41,15 @@ struct Params {
 @group(0) @binding(3) var gSdf: texture_2d<f32>;
 // the live wallpaper (Spike H): used instead of gDesktop when u.k.x > 0.5
 @group(0) @binding(4) var gWallpaper: texture_2d<f32>;
+// the liquid merge (FlowSd / FlowOwn): up to 12 neighbours that flow into this
+// item's shape — n.x = count (0 = alone), n.y = softness k (css px),
+// n.z = this piece's place in the order
+struct Flow {
+    n: vec4<f32>,
+    a: array<vec4<f32>, 12>,
+    b: array<vec4<f32>, 12>,
+};
+@group(0) @binding(5) var<uniform> flow: Flow;
 
 /// Distance in SDF px that a stored value of 1.0 stands for (glass.hlsl).
 const SDF_RANGE: f32 = 512.0;
@@ -127,7 +136,45 @@ fn text_sd(p: vec2<f32>, half_size: vec2<f32>) -> vec2<f32> {
     return s * SDF_RANGE * u.j.x + vec2<f32>(length(p - q));
 }
 
+// FlowSd: the exponential smooth-min over this shape and its neighbours.
+fn flow_sd(p: vec2<f32>, h: vec2<f32>, r: f32) -> f32 {
+    let d0 = sd_round_rect(p, h, r);
+    let n = min(i32(flow.n.x), 12);
+    if (n <= 0) {
+        return d0;
+    }
+    let k = max(flow.n.y, 0.05);
+    var d: array<f32, 12>;
+    var m = d0;
+    for (var i: i32 = 0; i < n; i = i + 1) {
+        d[i] = sd_round_rect(p - flow.a[i].xy, flow.a[i].zw, flow.b[i].x);
+        m = min(m, d[i]);
+    }
+    var s = exp((m - d0) / k);
+    for (var i: i32 = 0; i < n; i = i + 1) {
+        s += exp((m - d[i]) / k);
+    }
+    return m - k * log(s);
+}
+
+// FlowOwn: is this pixel's nearest piece this one (ties to the lower order)?
+fn flow_own(p: vec2<f32>, h: vec2<f32>, r: f32) -> bool {
+    let d0 = sd_round_rect(p, h, r);
+    let n = min(i32(flow.n.x), 12);
+    for (var i: i32 = 0; i < n; i = i + 1) {
+        let di = sd_round_rect(p - flow.a[i].xy, flow.a[i].zw, flow.b[i].x);
+        if (di < d0 || (di == d0 && flow.b[i].z < flow.n.z)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 fn shape_sd(p: vec2<f32>, half_size: vec2<f32>, corner_radius: f32) -> f32 {
+    // the merge applies to rounded rects and pills (u.i.x < 1.5)
+    if (u.i.x < 1.5 && flow.n.x > 0.5) {
+        return flow_sd(p, half_size, corner_radius);
+    }
     if (u.i.x > 2.5) {
         return bubble_sd(p, half_size, corner_radius);
     }
@@ -189,6 +236,11 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 
     // anti-aliased coverage: one device pixel of transition at the edge
     let cov = sat(0.5 - sd * dpr);
+
+    // the liquid merge: a pixel that belongs to a neighbour is left to it
+    if (u.i.x < 1.5 && flow.n.x > 0.5 && !flow_own(p, half_size, corner_radius)) {
+        return vec4<f32>(0.0);
+    }
 
     // shape 4: a plain colour item — BubuOS's uK.x = 10, "not glass at all:
     // one plain colour". No refraction, no shadow: just the tint over the

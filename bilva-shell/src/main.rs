@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use ab_glyph::{point, Font, FontRef, ScaleFont};
 use bilva::window::{ex_style, WindowRole};
-use bilva_glass::{GlassParams, GlassRenderer};
+use bilva_glass::{FlowParams, GlassParams, GlassRenderer};
 
 mod capture;
 use capture::Capture;
@@ -3863,6 +3863,7 @@ fn main() {
         ));
         let dock_wallpaper = WALLPAPER_COUNTER.load(Ordering::SeqCst) != 0 || wallpaper_ready;
         let pressed_slot = DOCK_PRESSED.load(Ordering::SeqCst);
+        let dock_start = frame_items.len();
         frame_items.extend(dock_laid.iter().enumerate().zip(dock.iter()).map(
             |((slot, &(cx, scale)), item)| {
                 let size = item.width * scale;
@@ -3886,6 +3887,29 @@ fn main() {
                 p
             },
         ));
+
+        // the liquid merge: every dock pill flows into its neighbours, so the
+        // seam between two touching icons disappears (FlowSd / FlowOwn)
+        let mut dock_flows: Vec<FlowParams> =
+            vec![FlowParams::default(); frame_items.len()];
+        for i in 0..dock_laid.len().min(12) {
+            let (cx, scale) = dock_laid[i];
+            let mut f = FlowParams::default();
+            f.n = [0.0, 10.0, i as f32, 0.0]; // k = 10 css px
+            let mut count = 0usize;
+            for j in 0..dock_laid.len() {
+                if j == i || count >= 12 {
+                    continue;
+                }
+                let (cxj, sj) = dock_laid[j];
+                let size_j = dock[j].width * sj;
+                f.a[count] = [cxj - cx, 0.0, size_j / 2.0, size_j / 2.0];
+                f.b[count] = [size_j / 2.0, 1.0, j as f32, 0.0];
+                count += 1;
+            }
+            f.n[0] = count as f32;
+            dock_flows[dock_start + i] = f;
+        }
 
         // running indicator: a small dot under each dock icon whose app has a
         // window right now (the state store, kept fresh by the window events)
@@ -4053,7 +4077,7 @@ fn main() {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         let draw_start = std::time::Instant::now();
-        glass.draw_items_to(&view, &frame_items, true);
+        glass.draw_items_flow_to(&view, &frame_items, Some(&dock_flows), true);
         queue.present(frame);
         // per-part frame time (like BubuOS's log lines): glass draw, then the
         // rest of the loop

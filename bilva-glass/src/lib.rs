@@ -17,6 +17,31 @@ use bytemuck::{Pod, Zeroable};
 
 /// The `Params` uniform of `glass.wgsl`: `uA`..`uK` of `glass.hlsl`, in the
 /// same order and with the same meaning (see the shader header).
+/// The liquid merge: up to 12 neighbours that flow into this item's shape
+/// (`FlowSd` / `FlowOwn` from BubuOS's shader — the seam disappears because
+/// every piece evaluates the same joint SDF).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub struct FlowParams {
+    /// x = neighbour count (0 = alone), y = softness k (css px), z = this
+    /// piece's place in the order, w = spare.
+    pub n: [f32; 4],
+    /// Neighbour: xy = centre from this piece's centre, zw = half size (css px).
+    pub a: [[f32; 4]; 12],
+    /// Neighbour: x = corner radius, y = opacity, z = order, w = spare.
+    pub b: [[f32; 4]; 12],
+}
+
+impl Default for FlowParams {
+    fn default() -> Self {
+        Self {
+            n: [0.0; 4],
+            a: [[0.0; 4]; 12],
+            b: [[0.0; 4]; 12],
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct GlassParams {
@@ -175,6 +200,7 @@ pub struct GlassRenderer {
     bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     params: wgpu::Buffer,
+    flow: wgpu::Buffer,
     backdrop: wgpu::Texture,
     backdrop_view: wgpu::TextureView,
     /// The text SDF texture (shape 2): x = distance, y = smoothed distance.
@@ -236,6 +262,13 @@ impl GlassRenderer {
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glass params"),
             size: std::mem::size_of::<GlassParams>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let flow = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("glass flow"),
+            size: std::mem::size_of::<FlowParams>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -354,6 +387,16 @@ impl GlassRenderer {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
 
@@ -380,6 +423,10 @@ impl GlassRenderer {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::TextureView(&wallpaper_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: flow.as_entire_binding(),
                 },
             ],
         });
@@ -427,6 +474,7 @@ impl GlassRenderer {
             bind_group_layout,
             sampler,
             params,
+            flow,
             backdrop,
             backdrop_view,
             sdf,
@@ -590,6 +638,10 @@ impl GlassRenderer {
                     binding: 4,
                     resource: wgpu::BindingResource::TextureView(&self.wallpaper_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: self.flow.as_entire_binding(),
+                },
             ],
         });
     }
@@ -598,6 +650,13 @@ impl GlassRenderer {
     /// values, signed distance in units of `SDF_RANGE` (512 px) — negative
     /// inside the glyph. Stored as `Rgba16Float`, x = distance, y = smoothed
     /// distance (the shader reads both from the same value here).
+    /// Upload the liquid-merge neighbours: up to 12 shapes that flow into this
+    /// item's shape (`FlowSd` / `FlowOwn`). `n[0] = 0` turns the merge off.
+    pub fn set_flow(&mut self, flow: &FlowParams) {
+        self.queue
+            .write_buffer(&self.flow, 0, bytemuck::bytes_of(flow));
+    }
+
     pub fn set_sdf(&mut self, values: &[f32], width: u32, height: u32) {
         assert_eq!(values.len(), (width * height) as usize);
         assert!(width > 0 && height > 0);
@@ -664,6 +723,10 @@ impl GlassRenderer {
                     binding: 4,
                     resource: wgpu::BindingResource::TextureView(&self.wallpaper_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: self.flow.as_entire_binding(),
+                },
             ],
         });
     }
@@ -710,10 +773,27 @@ impl GlassRenderer {
     /// swap-chain image — clearing first when `clear` is true. Each item is
     /// scissored to its box plus the shadow, like `render_items`.
     pub fn draw_items_to(&mut self, view: &wgpu::TextureView, items: &[GlassParams], clear: bool) {
+        self.draw_items_flow_to(view, items, None, clear);
+    }
+
+    /// The same, with one `FlowParams` per item (the liquid merge): the flow
+    /// is written just before that item's draw, so each piece sees its own
+    /// neighbours and every piece evaluates the same joint SDF.
+    pub fn draw_items_flow_to(
+        &mut self,
+        view: &wgpu::TextureView,
+        items: &[GlassParams],
+        flows: Option<&[FlowParams]>,
+        clear: bool,
+    ) {
         let screen = [self.width, self.height];
         let mut cleared = !clear;
+        if flows.is_none() {
+            // no merge: a zero flow (n.x = 0) once
+            self.set_flow(&FlowParams::default());
+        }
 
-        for params in items {
+        for (index, params) in items.iter().enumerate() {
             let rect = [
                 params.a[2] - params.b[0] * 0.5,
                 params.a[3] - params.b[1] * 0.5,
@@ -728,6 +808,12 @@ impl GlassRenderer {
             p.g = [x as f32, y as f32, (x + w) as f32, (y + h) as f32];
             self.queue
                 .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
+            if let Some(list) = flows {
+                if let Some(f) = list.get(index) {
+                    self.queue
+                        .write_buffer(&self.flow, 0, bytemuck::bytes_of(f));
+                }
+            }
 
             let mut encoder = self
                 .device
