@@ -372,12 +372,11 @@ Open items it suggests:
   darkening) — the glow size is 1 (no free field for BubuOS's uK.y).
   **And** `KitFlow` (the joint highlights when `flow.n.x > 0.5`, else
   `KitInner`).
-- [ ] **Shader items**: `uK.x = 10` plain-colour item — **done** as shape 4
-  (`u.i.x > 3.5`: the tint only, no glass, no shadow); bubble tails in four
-  directions — **done** (`u.j.z` 2 right / -2 left: the axes swap, the sign
-  normalises; `bilva::shapes::bubble_sd_dir` + `TailDir` with 4 tests).
-  **Left:** `PanelFill` (the light-mode tint for menus and panels) — it belongs
-  to the kit layer stack (`uK.x = 2`), which Bilva does not port.
+- [x] **Shader items**: `uK.x = 10` plain-colour item — shape 4 (`u.i.x >
+  3.5`: the tint only, no glass, no shadow); bubble tails in four directions
+  (`u.j.z` 2 right / -2 left, `bilva::shapes::bubble_sd_dir` + `TailDir`, 4
+  tests); `PanelFill` — the kit layer stack (`u.k.z`, `kit_fill`/`panel_fill`)
+  with the start menu and settings cards on the menu layer (2.0).
 - [x] **Ask for the integrated GPU with `GpuPreference=1`**: `bilva-shell --prefer-integrated` writes `HKCU\Software\Microsoft\DirectX\UserGpuPreferences\<exe> = "GpuPreference=1;"` and prints that a restart is needed.
 - [x] **Everything IPC / SDK** — `everything_search` in the shell loads
   `Everything64.dll` / `Everything32.dll` by name (Flow Launcher's path, no

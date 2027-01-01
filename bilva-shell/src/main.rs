@@ -4486,7 +4486,7 @@ fn main() {
 
             // the start menu: a card with a row per app
             let card_rect = [24, height as i32 - 560, 420, 520];
-            let card = GlassParams::from_config(
+            let mut card = GlassParams::from_config(
                 &glass_config,
                 [width as f32, height as f32],
                 [
@@ -4495,6 +4495,7 @@ fn main() {
                 ],
                 [card_rect[2] as f32, card_rect[3] as f32],
             );
+            card.k[2] = 2.0; // the kit layer: a menu
             frame_items.push(card);
             let start_rows_start = frame_items.len();
             frame_items.extend(card_rows(
@@ -4534,7 +4535,7 @@ fn main() {
             if SETTINGS_OPEN.load(Ordering::SeqCst) {
 
             let card_rect = [width as i32 - 500, 120, 440, 16 + 44 * SETTINGS_ROWS.len() as i32];
-            let card = GlassParams::from_config(
+            let mut card = GlassParams::from_config(
                 &glass_config,
                 [width as f32, height as f32],
                 [
@@ -4543,6 +4544,7 @@ fn main() {
                 ],
                 [card_rect[2] as f32, card_rect[3] as f32],
             );
+            card.k[2] = 2.0; // the kit layer: a menu
             frame_items.push(card);
             let settings_rows_start = frame_items.len();
             frame_items.extend(card_rows(
