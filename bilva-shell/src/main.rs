@@ -606,7 +606,7 @@ extern "system" {
 extern "system" {
     fn RegisterPowerSettingNotification(
         hwnd: Hwnd,
-        guid: *const [u32; 4],
+        guid: *const Guid,
         flags: u32,
     ) -> *mut c_void;
     fn UnregisterPowerSettingNotification(handle: *mut c_void) -> i32;
@@ -619,8 +619,24 @@ const WM_POWERBROADCAST: u32 = 0x0218;
 /// Set by the power broadcast: the loop turns it into a notification.
 static POWER_CHANGED: AtomicBool = AtomicBool::new(false);
 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
+/// A Windows GUID in its real memory layout (data1, data2, data3, data4) —
+/// the same shape the Windows tests use.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Guid {
+    data1: u32,
+    data2: u16,
+    data3: u16,
+    data4: [u8; 8],
+}
+
 /// GUID_ACDC_POWER_SOURCE {5d3e9a59-e9d5-4b00-a6bd-ff34ff516548}
-const GUID_ACDC_POWER_SOURCE: [u32; 4] = [0x5d3e_9a59, 0xe9d5_4b00, 0xa6bd_ff34, 0xff51_6548];
+const GUID_ACDC_POWER_SOURCE: Guid = Guid {
+    data1: 0x5d3e_9a59,
+    data2: 0xe9d5,
+    data3: 0x4b00,
+    data4: [0xa6, 0xbd, 0xff, 0x34, 0xff, 0x51, 0x65, 0x48],
+};
 
 #[link(name = "wininet")]
 extern "system" {
