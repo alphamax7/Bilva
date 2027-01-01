@@ -3088,6 +3088,8 @@ fn main() {
     // the dock element positions of the last frame (moved only on change)
     let mut last_dock_geom: Vec<(i32, i32, i32)> = Vec::new();
     let mut next_wallpaper = std::time::Instant::now();
+    // the cached backdrop for the dirty-rect upload (bilva::dirty)
+    let mut prev_backdrop: Vec<u8> = Vec::new();
     let mut dock_order_seen: Vec<usize> = (0..APPS.len()).collect();
     let mut overview_captured = false;
     // the one clock every tween steps on
@@ -3408,7 +3410,49 @@ fn main() {
                 };
                 if let Some((w, h)) = c.grab(&mut backdrop, &avoid) {
                     if (w, h) == (width, height) {
-                        glass.set_backdrop(&backdrop);
+                        // the cached acrylic: upload only the patch that
+                        // changed (3 × blur radius + 3 × margin), nothing at
+                        // all when the desktop is still
+                        let screen = [width, height];
+                        if prev_backdrop.is_empty() {
+                            // the first frame: the whole picture
+                            glass.set_backdrop(&backdrop);
+                            prev_backdrop.clone_from(&backdrop);
+                        } else {
+                            match bilva::dirty::changed_box(
+                                &prev_backdrop,
+                                &backdrop,
+                                width,
+                                height,
+                            ) {
+                                None => {}
+                                Some(box_) => {
+                                let patch = bilva::dirty::blur_patch(
+                                    box_,
+                                    glass_config.blur_radius.round().max(1.0) as u32,
+                                    screen,
+                                );
+                                if bilva::dirty::is_worth_patching(patch, screen) {
+                                    let [px, py, pw, ph] = patch;
+                                    let mut sub =
+                                        vec![0u8; (pw as usize * ph as usize * 4) as usize];
+                                    for row_i in 0..ph as usize {
+                                        let src = ((py as usize + row_i) * width as usize
+                                            + px as usize)
+                                            * 4;
+                                        let dst = row_i * pw as usize * 4;
+                                        sub[dst..dst + pw as usize * 4].copy_from_slice(
+                                            &backdrop[src..src + pw as usize * 4],
+                                        );
+                                    }
+                                    glass.update_backdrop_region(px, py, pw, ph, &sub);
+                                } else {
+                                    glass.set_backdrop(&backdrop);
+                                }
+                                prev_backdrop.clone_from(&backdrop);
+                            }
+                            }
+                        }
                     }
                 }
             }

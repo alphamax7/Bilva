@@ -512,10 +512,12 @@ desktop follows Windows 11; GPL-3.0, so numbers and recipes only.
   Elevation, TypeScale with Impossible OS's numbers; 4 tests), `Tokens::from_json`
   reads a flat `tokens.json`, `to_json` writes it; the shell loads `tokens.json`
   if present and takes the tween speed from `motion.normal_ms`.
-- [ ] **Cached acrylic**: `gfx_cached_acrylic` keeps the backdrop and the result,
-  finds the changed box with `memcmp`, expands it by 3 × blur radius plus a 3r
-  halo, frosts only that patch and restores the halo — a static desktop costs
-  no blur work. The answer to the stale-backdrop item.
+- [x] **Cached acrylic** — `bilva::dirty` (`changed_box` = the bounding box of
+  the differing pixels, `expand`, `blur_patch` = 6 × radius, `is_worth_patching`;
+  5 tests): the shell compares the new capture with the previous one and
+  uploads only that patch (`GlassRenderer::update_backdrop_region`), the whole
+  frame when the patch is over half the screen, and **nothing at all when the
+  desktop is still**.
 - [ ] **Centre-sampled shadow mask**: pad `radius × 4`, blur twice, store only
   the edge bands and one centre sample so a screen-sized window needs O(radius)
   rows. Elevation table: control [1,2,20] … window active [16,32,94].

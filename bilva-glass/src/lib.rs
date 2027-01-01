@@ -572,6 +572,44 @@ impl GlassRenderer {
 
     /// Upload the backdrop — the desktop behind the glass, RGBA8,
     /// `width` x `height`.
+    /// Upload only a sub-rectangle of the backdrop (the cached-acrylic dirty
+    /// patch): `rgba` is `w × h` RGBA pixels for the rect at (x, y).
+    pub fn update_backdrop_region(&mut self, x: u32, y: u32, w: u32, h: u32, rgba: &[u8]) {
+        if w == 0 || h == 0 || x + w > self.width || y + h > self.height {
+            return;
+        }
+        if rgba.len() < (w * h * 4) as usize {
+            return;
+        }
+        let row = w * 4;
+        let padded = row.div_ceil(256) * 256;
+        let mut buf = vec![0u8; (padded * h) as usize];
+        for row_i in 0..h as usize {
+            let src = row_i * row as usize;
+            let dst = row_i * padded as usize;
+            buf[dst..dst + row as usize].copy_from_slice(&rgba[src..src + row as usize]);
+        }
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.backdrop,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &buf,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
     pub fn set_backdrop(&mut self, rgba: &[u8]) {
         assert_eq!(rgba.len(), (self.width * self.height * 4) as usize);
         self.queue.write_texture(

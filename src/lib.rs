@@ -17,6 +17,7 @@ pub mod anim;
 pub mod capture;
 pub mod commands;
 pub mod config;
+pub mod dirty;
 pub mod corners;
 pub mod dock;
 pub mod filemanager;
