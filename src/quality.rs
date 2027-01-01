@@ -67,7 +67,10 @@ mod tests {
         assert_eq!(blur_taps(Quality::Performance), 8);
         assert_eq!(blur_taps(Quality::Full), 20);
         // the same numbers the glass maths uses
-        assert_eq!(blur_taps(Quality::Performance), crate::glass::blur_taps(true));
+        assert_eq!(
+            blur_taps(Quality::Performance),
+            crate::glass::blur_taps(true)
+        );
         assert_eq!(blur_taps(Quality::Full), crate::glass::blur_taps(false));
     }
 

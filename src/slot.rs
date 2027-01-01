@@ -89,10 +89,7 @@ mod tests {
 
     #[test]
     fn raised_desktop_sets_noredirectionbitmap() {
-        assert_eq!(
-            desktop_kind(WS_EX_NOREDIRECTIONBITMAP),
-            DesktopKind::Raised
-        );
+        assert_eq!(desktop_kind(WS_EX_NOREDIRECTIONBITMAP), DesktopKind::Raised);
         assert_eq!(wallpaper_host(DesktopKind::Raised), WallpaperHost::Progman);
     }
 

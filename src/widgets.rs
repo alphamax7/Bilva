@@ -104,8 +104,16 @@ mod tests {
     #[test]
     fn positions_survive_a_round_trip() {
         let widgets = vec![
-            Widget { kind: "clock".into(), x: 40, y: 60 },
-            Widget { kind: "weather".into(), x: 300, y: 500 },
+            Widget {
+                kind: "clock".into(),
+                x: 40,
+                y: 60,
+            },
+            Widget {
+                kind: "weather".into(),
+                x: 300,
+                y: 500,
+            },
         ];
         let text = to_toml(&widgets);
         assert_eq!(from_toml(&text), widgets);

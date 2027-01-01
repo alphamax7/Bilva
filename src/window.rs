@@ -47,10 +47,7 @@ pub fn ex_style(role: WindowRole) -> u32 {
                 | WS_EX_NOACTIVATE
         }
         WindowRole::GlassElement => {
-            WS_EX_NOREDIRECTIONBITMAP
-                | WS_EX_TOPMOST
-                | WS_EX_TOOLWINDOW
-                | WS_EX_NOACTIVATE
+            WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
         }
     }
 }
@@ -158,7 +155,10 @@ mod tests {
     #[test]
     fn the_element_is_never_transparent() {
         assert_eq!(ex_style(WindowRole::GlassElement) & WS_EX_TRANSPARENT, 0);
-        assert_eq!(ex_style(WindowRole::GlassElement) & WS_EX_TOPMOST, WS_EX_TOPMOST);
+        assert_eq!(
+            ex_style(WindowRole::GlassElement) & WS_EX_TOPMOST,
+            WS_EX_TOPMOST
+        );
         assert_eq!(
             ex_style(WindowRole::GlassElement) & WS_EX_NOACTIVATE,
             WS_EX_NOACTIVATE
@@ -202,10 +202,26 @@ mod tests {
     }
 
     const CLASSIC: [WindowNode; 4] = [
-        WindowNode { class: "Progman", parent: None, ex_style: 0 },
-        WindowNode { class: "WorkerW", parent: None, ex_style: 0 },
-        WindowNode { class: "SHELLDLL_DefView", parent: Some(1), ex_style: 0 },
-        WindowNode { class: "WorkerW", parent: None, ex_style: 0 },
+        WindowNode {
+            class: "Progman",
+            parent: None,
+            ex_style: 0,
+        },
+        WindowNode {
+            class: "WorkerW",
+            parent: None,
+            ex_style: 0,
+        },
+        WindowNode {
+            class: "SHELLDLL_DefView",
+            parent: Some(1),
+            ex_style: 0,
+        },
+        WindowNode {
+            class: "WorkerW",
+            parent: None,
+            ex_style: 0,
+        },
     ];
 
     const RAISED: [WindowNode; 3] = [
@@ -214,8 +230,16 @@ mod tests {
             parent: None,
             ex_style: WS_EX_NOREDIRECTIONBITMAP,
         },
-        WindowNode { class: "SHELLDLL_DefView", parent: Some(0), ex_style: 0 },
-        WindowNode { class: "WorkerW", parent: Some(0), ex_style: 0 },
+        WindowNode {
+            class: "SHELLDLL_DefView",
+            parent: Some(0),
+            ex_style: 0,
+        },
+        WindowNode {
+            class: "WorkerW",
+            parent: Some(0),
+            ex_style: 0,
+        },
     ];
 
     #[test]
@@ -230,7 +254,11 @@ mod tests {
 
     #[test]
     fn a_tree_without_progman_has_no_host() {
-        let tree = [WindowNode { class: "WorkerW", parent: None, ex_style: 0 }];
+        let tree = [WindowNode {
+            class: "WorkerW",
+            parent: None,
+            ex_style: 0,
+        }];
         assert_eq!(find_wallpaper_host(&tree), None);
     }
 
@@ -242,7 +270,11 @@ mod tests {
                 parent: None,
                 ex_style: WS_EX_NOREDIRECTIONBITMAP,
             },
-            WindowNode { class: "SHELLDLL_DefView", parent: Some(0), ex_style: 0 },
+            WindowNode {
+                class: "SHELLDLL_DefView",
+                parent: Some(0),
+                ex_style: 0,
+            },
         ];
         assert_eq!(find_wallpaper_host(&tree), None);
     }
@@ -250,8 +282,16 @@ mod tests {
     #[test]
     fn a_classic_tree_without_defview_has_no_host() {
         let tree = [
-            WindowNode { class: "Progman", parent: None, ex_style: 0 },
-            WindowNode { class: "WorkerW", parent: None, ex_style: 0 },
+            WindowNode {
+                class: "Progman",
+                parent: None,
+                ex_style: 0,
+            },
+            WindowNode {
+                class: "WorkerW",
+                parent: None,
+                ex_style: 0,
+            },
         ];
         assert_eq!(find_wallpaper_host(&tree), None);
     }

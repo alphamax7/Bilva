@@ -68,7 +68,10 @@ mod tests {
 
     #[test]
     fn the_topmost_interactive_window_wins() {
-        let windows = [w(100.0, 100.0, 50.0, 50.0, 0), w(120.0, 120.0, 50.0, 50.0, 5)];
+        let windows = [
+            w(100.0, 100.0, 50.0, 50.0, 0),
+            w(120.0, 120.0, 50.0, 50.0, 5),
+        ];
         assert_eq!(hit_test([130.0, 130.0], &windows), Some(1));
     }
 
@@ -90,7 +93,10 @@ mod tests {
 
     #[test]
     fn an_equal_z_goes_to_the_later_window() {
-        let windows = [w(100.0, 100.0, 50.0, 50.0, 3), w(100.0, 100.0, 50.0, 50.0, 3)];
+        let windows = [
+            w(100.0, 100.0, 50.0, 50.0, 3),
+            w(100.0, 100.0, 50.0, 50.0, 3),
+        ];
         assert_eq!(hit_test([120.0, 120.0], &windows), Some(1));
     }
 }

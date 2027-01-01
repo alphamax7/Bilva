@@ -44,12 +44,7 @@ pub fn grid_layout(previews: &[WindowPreview], area: [i32; 4], gap: i32) -> Vec<
         let th = (h * scale) as i32;
         tiles.push(Tile {
             window: i,
-            rect: [
-                cx + (cell_w - tw) / 2,
-                cy + (cell_h - th) / 2,
-                tw,
-                th,
-            ],
+            rect: [cx + (cell_w - tw) / 2, cy + (cell_h - th) / 2, tw, th],
         });
     }
     tiles
@@ -57,12 +52,15 @@ pub fn grid_layout(previews: &[WindowPreview], area: [i32; 4], gap: i32) -> Vec<
 
 /// Which preview is under a point (the app switcher's selection).
 pub fn tile_at(tiles: &[Tile], x: i32, y: i32) -> Option<usize> {
-    tiles.iter().find(|t| {
-        x >= t.rect[0]
-            && y >= t.rect[1]
-            && x < t.rect[0] + t.rect[2]
-            && y < t.rect[1] + t.rect[3]
-    }).map(|t| t.window)
+    tiles
+        .iter()
+        .find(|t| {
+            x >= t.rect[0]
+                && y >= t.rect[1]
+                && x < t.rect[0] + t.rect[2]
+                && y < t.rect[1] + t.rect[3]
+        })
+        .map(|t| t.window)
 }
 
 #[cfg(test)]
@@ -106,7 +104,10 @@ mod tests {
     #[test]
     fn the_aspect_ratio_is_kept() {
         // a very wide window in a square cell keeps its shape
-        let wide = vec![WindowPreview { title: "wide".into(), rect: [0, 0, 1600, 400] }];
+        let wide = vec![WindowPreview {
+            title: "wide".into(),
+            rect: [0, 0, 1600, 400],
+        }];
         let tiles = grid_layout(&wide, [0, 0, 800, 800], 0);
         let r = tiles[0].rect;
         assert!((r[2] as f32 / r[3] as f32 - 4.0).abs() < 0.05, "{r:?}");
@@ -123,7 +124,10 @@ mod tests {
 
     #[test]
     fn a_zero_sized_window_does_not_divide_by_zero() {
-        let odd = vec![WindowPreview { title: "zero".into(), rect: [0, 0, 0, 0] }];
+        let odd = vec![WindowPreview {
+            title: "zero".into(),
+            rect: [0, 0, 0, 0],
+        }];
         let tiles = grid_layout(&odd, [0, 0, 800, 600], 0);
         assert_eq!(tiles.len(), 1);
         assert!(tiles[0].rect[2] > 0 && tiles[0].rect[3] > 0);

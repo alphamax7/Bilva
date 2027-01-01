@@ -29,10 +29,7 @@ pub fn bubble_sd(p: [f32; 2], half: [f32; 2], radius: f32, tail: Tail) -> f32 {
     let body = sd_round_rect(p, half, radius);
 
     let z = if tail.down { 1.0 } else { -1.0 };
-    let q = [
-        (p[0] - tail.x).abs(),
-        p[1] * z - (half[1] + t - tip),
-    ];
+    let q = [(p[0] - tail.x).abs(), p[1] * z - (half[1] + t - tip)];
     let side = q[0] * (t / len) + q[1] * (b / len);
     let along = q[0] * (b / len) - q[1] * (t / len);
     let near = if along < 0.0 {
@@ -60,10 +57,7 @@ pub fn tail_sd(p: [f32; 2], half: [f32; 2], tail: Tail) -> f32 {
     let tip = t * 0.16;
     let len = (t * t + b * b).sqrt();
     let z = if tail.down { 1.0 } else { -1.0 };
-    let q = [
-        (p[0] - tail.x).abs(),
-        p[1] * z - (half[1] + t - tip),
-    ];
+    let q = [(p[0] - tail.x).abs(), p[1] * z - (half[1] + t - tip)];
     let side = q[0] * (t / len) + q[1] * (b / len);
     let along = q[0] * (b / len) - q[1] * (t / len);
     let near = if along < 0.0 {
@@ -135,7 +129,10 @@ mod tests {
             height: 8.0,
             down: true,
         };
-        let up = Tail { down: false, ..down };
+        let up = Tail {
+            down: false,
+            ..down
+        };
         let p = [0.0, 22.0];
         // below the body: inside the down tail, outside the up one
         assert!(bubble_sd(p, HALF, R, down) < 0.0);

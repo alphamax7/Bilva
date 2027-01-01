@@ -111,8 +111,14 @@ mod tests {
 
     #[test]
     fn raw_values_match_the_win32_enum() {
-        assert_eq!(NotificationState::from_raw(1), Some(NotificationState::NotPresent));
-        assert_eq!(NotificationState::from_raw(3), Some(NotificationState::D3dFullScreen));
+        assert_eq!(
+            NotificationState::from_raw(1),
+            Some(NotificationState::NotPresent)
+        );
+        assert_eq!(
+            NotificationState::from_raw(3),
+            Some(NotificationState::D3dFullScreen)
+        );
         assert_eq!(
             NotificationState::from_raw(5),
             Some(NotificationState::AcceptsNotifications)

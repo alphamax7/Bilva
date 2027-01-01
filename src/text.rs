@@ -40,14 +40,8 @@ pub fn sample(texels: &[Texel], width: usize, height: usize, u: f32, v: f32) -> 
     let c = at(ix0, iy1);
     let d = at(ix1, iy1);
 
-    let top = [
-        a[0] + (b[0] - a[0]) * fx,
-        a[1] + (b[1] - a[1]) * fx,
-    ];
-    let bottom = [
-        c[0] + (d[0] - c[0]) * fx,
-        c[1] + (d[1] - c[1]) * fx,
-    ];
+    let top = [a[0] + (b[0] - a[0]) * fx, a[1] + (b[1] - a[1]) * fx];
+    let bottom = [c[0] + (d[0] - c[0]) * fx, c[1] + (d[1] - c[1]) * fx];
     [
         top[0] + (bottom[0] - top[0]) * fy,
         top[1] + (bottom[1] - top[1]) * fy,
@@ -113,7 +107,10 @@ mod tests {
     #[test]
     fn a_short_texture_is_zero_instead_of_panicking() {
         // 2x2 declared, only two texels given
-        assert_eq!(sample(&[[1.0, 1.0], [2.0, 2.0]], 2, 2, 0.75, 0.75), [0.0, 0.0]);
+        assert_eq!(
+            sample(&[[1.0, 1.0], [2.0, 2.0]], 2, 2, 0.75, 0.75),
+            [0.0, 0.0]
+        );
     }
 
     #[test]

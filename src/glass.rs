@@ -27,9 +27,7 @@ pub fn sd_round_rect(p: [f32; 2], b: [f32; 2], r: f32) -> f32 {
     } else {
         let dx = p[0].abs() - b[0] + r;
         let dy = p[1].abs() - b[1] + r;
-        dx.max(dy).min(0.0)
-            + (dx.max(0.0).powi(2) + dy.max(0.0).powi(2)).sqrt()
-            - r
+        dx.max(dy).min(0.0) + (dx.max(0.0).powi(2) + dy.max(0.0).powi(2)).sqrt() - r
     }
 }
 
@@ -73,13 +71,7 @@ pub fn flow_sd(d0: f32, others: &[f32], k: f32) -> f32 {
 ///
 /// With every shape equally opaque the result is that opacity, wherever the
 /// pixel is.
-pub fn flow_opacity(
-    d0: f32,
-    own_opacity: f32,
-    others: &[f32],
-    opacities: &[f32],
-    k: f32,
-) -> f32 {
+pub fn flow_opacity(d0: f32, own_opacity: f32, others: &[f32], opacities: &[f32], k: f32) -> f32 {
     debug_assert_eq!(others.len(), opacities.len());
     let k = k.max(0.05);
     let m = others.iter().copied().fold(d0, f32::min);
@@ -108,11 +100,7 @@ pub fn coverage(sd: f32, dpr: f32) -> f32 {
 /// The three sample multipliers for the chromatic split: red looks further
 /// out, blue further in, green straight through (`uvR/uvG/uvB` in PSMain).
 pub fn chromatic_offsets(aberration: f32) -> [f32; 3] {
-    [
-        1.0 + aberration * 4.0,
-        1.0,
-        1.0 - aberration * 4.0,
-    ]
+    [1.0 + aberration * 4.0, 1.0, 1.0 - aberration * 4.0]
 }
 
 /// The Gaussian CDF approximation the drop shadow is built from — `Cdf` in
@@ -122,8 +110,7 @@ pub fn cdf(z: f32) -> f32 {
     let q = 0.3989423
         * (-0.5 * z * z).exp()
         * t
-        * (0.3193815
-            + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+        * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
     if z > 0.0 {
         1.0 - q
     } else {
@@ -140,12 +127,7 @@ pub fn shadow_alpha(sd: f32, shadow_opacity: f32, shadow_softness: f32) -> f32 {
 /// Premultiplied "over": the glass on top of its shadow, then faded by the
 /// overall opacity (`uF.w`). Returns premultiplied RGBA, ready to blend with
 /// `ONE, ONE_MINUS_SRC_ALPHA`.
-pub fn premultiplied_over(
-    glass_rgb: [f32; 3],
-    cov: f32,
-    shadow_a: f32,
-    opacity: f32,
-) -> [f32; 4] {
+pub fn premultiplied_over(glass_rgb: [f32; 3], cov: f32, shadow_a: f32, opacity: f32) -> [f32; 4] {
     let k = 1.0 - cov;
     [
         glass_rgb[0] * cov * opacity,

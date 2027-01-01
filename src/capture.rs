@@ -28,7 +28,10 @@ impl DirtyRect {
     }
     /// True when the two rectangles overlap or touch.
     pub fn touches(&self, other: &DirtyRect) -> bool {
-        self.x <= other.right() && other.x <= self.right() && self.y <= other.bottom() && other.y <= self.bottom()
+        self.x <= other.right()
+            && other.x <= self.right()
+            && self.y <= other.bottom()
+            && other.y <= self.bottom()
     }
     pub fn union(&self, other: &DirtyRect) -> DirtyRect {
         let x = self.x.min(other.x);

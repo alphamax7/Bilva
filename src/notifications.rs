@@ -45,7 +45,8 @@ impl Panel {
         for n in &mut self.items {
             n.age += dt;
         }
-        self.items.retain(|n| n.lifetime <= 0.0 || n.age < n.lifetime);
+        self.items
+            .retain(|n| n.lifetime <= 0.0 || n.age < n.lifetime);
     }
 
     /// Dismiss everything.

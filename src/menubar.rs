@@ -68,13 +68,21 @@ mod tests {
 
     #[test]
     fn everything_fits_in_a_wide_bar() {
-        let items = [item("wifi", 30.0), item("battery", 40.0), item("clock", 60.0)];
+        let items = [
+            item("wifi", 30.0),
+            item("battery", 40.0),
+            item("clock", 60.0),
+        ];
         assert_eq!(fit(&items, 500.0, 8.0), vec![0, 1, 2]);
     }
 
     #[test]
     fn the_clock_is_kept_when_the_bar_is_narrow() {
-        let items = [item("wifi", 30.0), item("battery", 40.0), item("clock", 60.0)];
+        let items = [
+            item("wifi", 30.0),
+            item("battery", 40.0),
+            item("clock", 60.0),
+        ];
         // 8 + 60 = 68 fits; adding battery (40) = 108 > 80
         assert_eq!(fit(&items, 80.0, 8.0), vec![2]);
     }

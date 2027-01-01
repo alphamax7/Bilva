@@ -40,7 +40,10 @@ pub fn filter(apps: &[AppEntry], query: &str) -> Vec<usize> {
         .enumerate()
         .filter_map(|(i, app)| crate::search::score(query, &app.name).map(|s| (s, i)))
         .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| apps[a.1].name.cmp(&apps[b.1].name)));
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| apps[a.1].name.cmp(&apps[b.1].name))
+    });
     scored.into_iter().map(|(_, i)| i).collect()
 }
 

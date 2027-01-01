@@ -6,8 +6,14 @@
 pub fn drag_rect(a: [i32; 2], b: [i32; 2], screen: [i32; 2]) -> Option<[i32; 4]> {
     let clamp_x = |v: i32| v.clamp(0, screen[0]);
     let clamp_y = |v: i32| v.clamp(0, screen[1]);
-    let (x0, x1) = (clamp_x(a[0]).min(clamp_x(b[0])), clamp_x(a[0]).max(clamp_x(b[0])));
-    let (y0, y1) = (clamp_y(a[1]).min(clamp_y(b[1])), clamp_y(a[1]).max(clamp_y(b[1])));
+    let (x0, x1) = (
+        clamp_x(a[0]).min(clamp_x(b[0])),
+        clamp_x(a[0]).max(clamp_x(b[0])),
+    );
+    let (y0, y1) = (
+        clamp_y(a[1]).min(clamp_y(b[1])),
+        clamp_y(a[1]).max(clamp_y(b[1])),
+    );
     if x1 <= x0 || y1 <= y0 {
         return None;
     }
@@ -37,9 +43,18 @@ mod tests {
     #[test]
     fn a_drag_in_any_direction_gives_a_normal_rect() {
         let screen = [1920, 1080];
-        assert_eq!(drag_rect([100, 100], [300, 250], screen), Some([100, 100, 200, 150]));
-        assert_eq!(drag_rect([300, 250], [100, 100], screen), Some([100, 100, 200, 150]));
-        assert_eq!(drag_rect([300, 100], [100, 250], screen), Some([100, 100, 200, 150]));
+        assert_eq!(
+            drag_rect([100, 100], [300, 250], screen),
+            Some([100, 100, 200, 150])
+        );
+        assert_eq!(
+            drag_rect([300, 250], [100, 100], screen),
+            Some([100, 100, 200, 150])
+        );
+        assert_eq!(
+            drag_rect([300, 100], [100, 250], screen),
+            Some([100, 100, 200, 150])
+        );
     }
 
     #[test]

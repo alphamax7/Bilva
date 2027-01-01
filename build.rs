@@ -52,7 +52,11 @@ fn main() {
             "u32" => out.push_str(&format!("const {}: u32 = {}u;\n", name, value as u64)),
             "f32" => {
                 let text = format!("{value}");
-                let text = if text.contains('.') { text } else { format!("{text}.0") };
+                let text = if text.contains('.') {
+                    text
+                } else {
+                    format!("{text}.0")
+                };
                 out.push_str(&format!("const {}: f32 = {};\n", name, text));
             }
             _ => panic!("{name}: unsupported type {ty}"),

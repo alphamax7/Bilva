@@ -81,7 +81,10 @@ mod tests {
     #[test]
     fn the_same_text_again_is_not_a_change() {
         let mut r = Reloader::new("same");
-        assert_eq!(r.on_change("same", |_| Err("must not be called".to_string())), Ok(1));
+        assert_eq!(
+            r.on_change("same", |_| Err("must not be called".to_string())),
+            Ok(1)
+        );
         assert_eq!(r.version(), 1);
     }
 

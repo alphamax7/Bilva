@@ -80,14 +80,24 @@ mod tests {
     fn size_sorting_goes_both_ways() {
         let mut entries = vec![e("a", false, 10), e("b", false, 300), e("c", false, 50)];
         sort(&mut entries, SortKey::Size, true);
-        assert_eq!(entries.iter().map(|e| e.size).collect::<Vec<_>>(), vec![10, 50, 300]);
+        assert_eq!(
+            entries.iter().map(|e| e.size).collect::<Vec<_>>(),
+            vec![10, 50, 300]
+        );
         sort(&mut entries, SortKey::Size, false);
-        assert_eq!(entries.iter().map(|e| e.size).collect::<Vec<_>>(), vec![300, 50, 10]);
+        assert_eq!(
+            entries.iter().map(|e| e.size).collect::<Vec<_>>(),
+            vec![300, 50, 10]
+        );
     }
 
     #[test]
     fn kind_sorting_groups_extensions() {
-        let mut entries = vec![e("a.png", false, 1), e("b.txt", false, 1), e("c.png", false, 1)];
+        let mut entries = vec![
+            e("a.png", false, 1),
+            e("b.txt", false, 1),
+            e("c.png", false, 1),
+        ];
         sort(&mut entries, SortKey::Kind, true);
         assert_eq!(entries[0].name, "a.png");
         assert_eq!(entries[2].name, "b.txt");

@@ -174,15 +174,7 @@ extern "system" {
     fn SetParent(hwnd: Hwnd, parent: Hwnd) -> Hwnd;
     fn SetLayeredWindowAttributes(hwnd: Hwnd, key: u32, alpha: u8, flags: u32) -> i32;
     fn ShowWindow(hwnd: Hwnd, cmd: i32) -> i32;
-    fn SetWindowPos(
-        hwnd: Hwnd,
-        after: Hwnd,
-        x: i32,
-        y: i32,
-        cx: i32,
-        cy: i32,
-        flags: u32,
-    ) -> i32;
+    fn SetWindowPos(hwnd: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
     fn DestroyWindow(hwnd: Hwnd) -> i32;
     fn GetDC(hwnd: Hwnd) -> Hdc;
     fn ReleaseDC(hwnd: Hwnd, dc: Hdc) -> i32;
@@ -254,7 +246,12 @@ fn top_level_windows() -> Vec<Hwnd> {
 /// The `SHELLDLL_DefView` of the desktop and the window that owns it.
 fn find_defview(progman: Hwnd) -> Option<(Hwnd, Hwnd)> {
     unsafe {
-        let def = FindWindowExW(progman, null_mut(), wide("SHELLDLL_DefView").as_ptr(), null());
+        let def = FindWindowExW(
+            progman,
+            null_mut(),
+            wide("SHELLDLL_DefView").as_ptr(),
+            null(),
+        );
         if !def.is_null() {
             return Some((def, progman));
         }
@@ -440,7 +437,11 @@ fn the_slot_recipe_puts_a_layered_window_behind_the_icons() {
 
         // step 6: create it first as a top-level layered popup
         let hwnd = create_test_window(WS_EX_LAYERED, WS_POPUP, width, height);
-        assert!(!hwnd.is_null(), "CreateWindowExW failed: {}", GetLastError());
+        assert!(
+            !hwnd.is_null(),
+            "CreateWindowExW failed: {}",
+            GetLastError()
+        );
 
         // step 7: flip to a child and parent it
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
@@ -450,7 +451,11 @@ fn the_slot_recipe_puts_a_layered_window_behind_the_icons() {
 
         // step 8: the alpha, after parenting
         let ok = SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-        assert!(ok != 0, "SetLayeredWindowAttributes failed: {}", GetLastError());
+        assert!(
+            ok != 0,
+            "SetLayeredWindowAttributes failed: {}",
+            GetLastError()
+        );
 
         // step 9: show, then slot directly below DefView
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -597,7 +602,9 @@ fn dwm_rounds_corners_on_windows_11() {
         "unexpected HRESULT {hr:#x}"
     );
     if hr_u == E_INVALIDARG {
-        println!("corner preference is a Windows 11 (build 22000+) attribute; this build refused it");
+        println!(
+            "corner preference is a Windows 11 (build 22000+) attribute; this build refused it"
+        );
     }
 }
 
@@ -877,8 +884,7 @@ unsafe fn acquire_frame(duplication: *mut c_void, timeout_ms: u32) -> Option<Fra
 
 /// `IDXGIOutputDuplication::ReleaseFrame` — slot 14.
 unsafe fn release_frame(duplication: *mut c_void) {
-    let f: extern "system" fn(*mut c_void) -> i32 =
-        std::mem::transmute(slot(duplication, 14));
+    let f: extern "system" fn(*mut c_void) -> i32 = std::mem::transmute(slot(duplication, 14));
     let _ = f(duplication);
 }
 
@@ -1371,9 +1377,13 @@ fn a_click_passes_through_the_glass_overlay_but_not_through_an_element() {
 
         println!("SetLayeredWindowAttributes(overlay) -> {set_alpha}");
         println!("SetLayeredWindowAttributes(dcomp)   -> {set_alpha_dcomp}");
-        println!("click over the layered+transparent overlay -> {hit_overlay:p} (target {target:p})");
+        println!(
+            "click over the layered+transparent overlay -> {hit_overlay:p} (target {target:p})"
+        );
         println!("click over the NOREDIRECTIONBITMAP overlay -> {hit_dcomp:p} (target {target:p}, overlay {dcomp:p})");
-        println!("click over the element                     -> {hit_element:p} (element {element:p})");
+        println!(
+            "click over the element                     -> {hit_element:p} (element {element:p})"
+        );
 
         assert_eq!(
             hit_overlay, target,
@@ -1389,7 +1399,6 @@ fn a_click_passes_through_the_glass_overlay_but_not_through_an_element() {
         );
     }
 }
-
 
 /// Read the window handle the helper process prints on its first line.
 fn read_child_hwnd(child: &mut Child) -> Hwnd {
@@ -1451,7 +1460,9 @@ fn a_click_passes_through_the_overlay_across_processes() {
         click_and_who(cx, cy);
         let status = child.wait().expect("wait for the helper");
         DestroyWindow(overlay);
-        println!("cross-process click through the overlay: {status:?} (helper hwnd {child_hwnd:p})");
+        println!(
+            "cross-process click through the overlay: {status:?} (helper hwnd {child_hwnd:p})"
+        );
         assert!(
             status.success(),
             "the other process did not receive the click through the overlay"
@@ -1478,7 +1489,9 @@ fn a_click_passes_through_the_overlay_across_processes() {
         click_and_who(cx, cy);
         let status = child.wait().expect("wait for the helper");
         DestroyWindow(element);
-        println!("cross-process click through the element: {status:?} (helper hwnd {child_hwnd2:p})");
+        println!(
+            "cross-process click through the element: {status:?} (helper hwnd {child_hwnd2:p})"
+        );
         assert!(
             !status.success(),
             "the click went through the element into the other process"

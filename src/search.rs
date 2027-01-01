@@ -17,7 +17,10 @@ pub fn score(query: &str, name: &str) -> Option<i32> {
     // a word start: after a space, a dash, a dot or an underscore
     for (i, _) in n.match_indices(&q) {
         let at_word = i == 0
-            || matches!(n.as_bytes()[i - 1], b' ' | b'-' | b'_' | b'.' | b'/' | b'\\');
+            || matches!(
+                n.as_bytes()[i - 1],
+                b' ' | b'-' | b'_' | b'.' | b'/' | b'\\'
+            );
         if at_word {
             return Some(800 - i as i32);
         }

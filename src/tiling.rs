@@ -61,8 +61,24 @@ mod tests {
         assert_eq!(zones.len(), 4);
         let area: i32 = zones.iter().map(|z| z.w * z.h).sum();
         assert_eq!(area, 1920 * 1080);
-        assert_eq!(zones[0], Zone { x: 0, y: 0, w: 960, h: 540 });
-        assert_eq!(zones[3], Zone { x: 960, y: 540, w: 960, h: 540 });
+        assert_eq!(
+            zones[0],
+            Zone {
+                x: 0,
+                y: 0,
+                w: 960,
+                h: 540
+            }
+        );
+        assert_eq!(
+            zones[3],
+            Zone {
+                x: 960,
+                y: 540,
+                w: 960,
+                h: 540
+            }
+        );
     }
 
     #[test]
@@ -92,7 +108,12 @@ mod tests {
 
     #[test]
     fn the_window_rect_leaves_the_gap_on_both_sides() {
-        let zone = Zone { x: 0, y: 0, w: 960, h: 540 };
+        let zone = Zone {
+            x: 0,
+            y: 0,
+            w: 960,
+            h: 540,
+        };
         assert_eq!(zone.window_rect(8), [8, 8, 944, 524]);
         assert_eq!(zone.window_rect(0), [0, 0, 960, 540]);
     }
@@ -100,7 +121,15 @@ mod tests {
     #[test]
     fn a_zone_can_be_placed_on_a_second_monitor() {
         let zones = grid([1920, 0, 2560, 1440], 1, 1);
-        assert_eq!(zones, vec![Zone { x: 1920, y: 0, w: 2560, h: 1440 }]);
+        assert_eq!(
+            zones,
+            vec![Zone {
+                x: 1920,
+                y: 0,
+                w: 2560,
+                h: 1440
+            }]
+        );
         assert_eq!(zone_at(&zones, 2000, 10), Some(0));
     }
 }

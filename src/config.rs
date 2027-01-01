@@ -206,9 +206,13 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
         let value = parse_value(value, line)?;
 
         match (section.as_str(), key) {
-            ("glass", "refraction_strength") => config.glass.refraction_strength = number(value, line)?,
+            ("glass", "refraction_strength") => {
+                config.glass.refraction_strength = number(value, line)?
+            }
             ("glass", "edge_thickness") => config.glass.edge_thickness = number(value, line)?,
-            ("glass", "chromatic_aberration") => config.glass.chromatic_aberration = number(value, line)?,
+            ("glass", "chromatic_aberration") => {
+                config.glass.chromatic_aberration = number(value, line)?
+            }
             ("glass", "frosted_opacity") => config.glass.frosted_opacity = number(value, line)?,
             ("glass", "grain_opacity") => config.glass.grain_opacity = number(value, line)?,
             ("glass", "corner_radius") => config.glass.corner_radius = number(value, line)?,
