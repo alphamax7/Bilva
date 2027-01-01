@@ -451,9 +451,10 @@ Ghidra 12.2, full analyzer set) — APIs BubuOS calls and Bilva never mentions:
   (digit runs compared as numbers, the rest case-insensitive; `file2` before
   `file10`, `file007 == file7`), 2 tests. Pure Rust, so it sorts the same on
   every machine as `StrCmpLogicalW` does.
-- [ ] **Wi-Fi SSID and signal** — `WlanQueryInterface(…, 7 = current_connection)`
-  after `WlanEnumInterfaces` (`FUN_140141370`); Bilva has only
-  `InternetGetConnectedState`.
+- [x] **Wi-Fi SSID and signal** — `wifi_status()` in the shell: `WlanOpenHandle` →
+  `WlanEnumInterfaces` → the connected interface → `WlanQueryInterface(…, 7)`,
+  SSID at offset 520 (length at 516), signal at 572; the menu-bar pill shows
+  the SSID (12 chars) or `wifi` / `offline`.
 - [x] **`SystemParametersInfoW`**: `SPI_GETDESKWALLPAPER` (0x73) prints the
   desktop wallpaper path at start-up; `SPI_GETCLIENTAREAANIMATION` (0x1042)
   makes every tween complete in one frame when animations are off.
@@ -480,9 +481,11 @@ desktop follows Windows 11; GPL-3.0, so numbers and recipes only.
 - [ ] **Centre-sampled shadow mask**: pad `radius × 4`, blur twice, store only
   the edge bands and one centre sample so a screen-sized window needs O(radius)
   rows. Elevation table: control [1,2,20] … window active [16,32,94].
-- [ ] **Work area = screen − taskbar** — `bilva::geometry::work_area` (1 test);
-  snap and maximise do not use it yet. **Left:** window placement persisted per
-  title (with a checksum) and restored on start.
+- [x] **Work area = screen − taskbar** — `bilva::geometry::work_area` (1 test).
+  **Window placement** — `bilva::placement` (`Placements`, `Placement::checksum`
+  FNV-1a, text round-trip, a corrupted line dropped, `clamp_to_screen`; 4
+  tests): the shell restores `placements.txt` on start (clamped) and writes it
+  on exit. Snap and maximise do not go through `work_area` yet.
 - [x] **State rules written down** in `DESIGN.md` (status never colour alone;
   destructive never a red button; the focus ring never for mouse focus; motion
   83 / 167 / 250 ms) with the token table and the two spec pages as the

@@ -33,6 +33,7 @@ pub mod monitors;
 pub mod notifications;
 pub mod overview;
 pub mod pause;
+pub mod placement;
 pub mod quality;
 pub mod screenshots;
 pub mod sdf;

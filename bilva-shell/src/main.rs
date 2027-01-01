@@ -304,6 +304,84 @@ extern "system" {
     fn GetTickCount() -> u32;
 }
 
+#[link(name = "wlanapi")]
+extern "system" {
+    fn WlanOpenHandle(
+        client_version: u32,
+        reserved: *mut c_void,
+        negotiated: *mut u32,
+        handle: *mut *mut c_void,
+    ) -> u32;
+    fn WlanEnumInterfaces(
+        handle: *mut c_void,
+        reserved: *mut c_void,
+        list: *mut *mut c_void,
+    ) -> u32;
+    fn WlanQueryInterface(
+        handle: *mut c_void,
+        guid: *const u8,
+        opcode: u32,
+        reserved: *mut c_void,
+        size: *mut u32,
+        data: *mut *mut c_void,
+        opcode_value_type: *mut u32,
+    ) -> u32;
+    fn WlanFreeMemory(ptr: *mut c_void);
+    fn WlanCloseHandle(handle: *mut c_void, reserved: *mut c_void) -> u32;
+}
+
+/// The connected Wi-Fi SSID and its signal quality (0..100), from
+/// `WlanQueryInterface(wlan_intf_opcode_current_connection = 7)`
+/// (BubuOS's `FUN_140141370`). None when no interface is connected.
+fn wifi_status() -> Option<(String, u32)> {
+    unsafe {
+        let mut handle: *mut c_void = null_mut();
+        let mut negotiated: u32 = 0;
+        if WlanOpenHandle(2, null_mut(), &mut negotiated, &mut handle) != 0 {
+            return None;
+        }
+        let mut list: *mut c_void = null_mut();
+        if WlanEnumInterfaces(handle, null_mut(), &mut list) != 0 || list.is_null() {
+            WlanCloseHandle(handle, null_mut());
+            return None;
+        }
+        // WLAN_INTERFACE_INFO_LIST: count (u32), index (u32), then 532-byte
+        // entries (16-byte GUID, 256 wchar description, state)
+        let count = *(list as *const u32) as usize;
+        let mut out = None;
+        for i in 0..count {
+            let entry = (list as *const u8).add(8 + i * 532);
+            let state = *(entry.add(16 + 512) as *const u32);
+            if state != 1 {
+                continue; // not wlan_interface_state_connected
+            }
+            let mut size: u32 = 0;
+            let mut data: *mut c_void = null_mut();
+            let mut optype: u32 = 0;
+            if WlanQueryInterface(handle, entry, 7, null_mut(), &mut size, &mut data, &mut optype)
+                != 0
+                || data.is_null()
+            {
+                continue;
+            }
+            // WLAN_CONNECTION_ATTRIBUTES: state(4), profile[256] wchar(512),
+            // then DOT11_SSID { uSSIDLength(4), ucSSID[32] } at 516/520, and
+            // wlanSignalQuality at 572 (after bssType 4, bssid 8, phy 4, index 4)
+            let p = data as *const u8;
+            let len = (*(p.add(516) as *const u32) as usize).min(32);
+            let ssid = String::from_utf8_lossy(std::slice::from_raw_parts(p.add(520), len))
+                .to_string();
+            let signal = *(p.add(572) as *const u32);
+            WlanFreeMemory(data);
+            out = Some((ssid, signal));
+            break;
+        }
+        WlanFreeMemory(list);
+        WlanCloseHandle(handle, null_mut());
+        out
+    }
+}
+
 #[link(name = "wininet")]
 extern "system" {
     /// Is the machine on a network (any adapter)?
@@ -2881,6 +2959,51 @@ fn main() {
             if p.is_empty() { "(none)".to_string() } else { p }
         }
     );
+    // window placements: restore the saved position/size per title (clamped
+    // to the screen), like Impossible OS's wm_reg_placement
+    {
+        let text = std::fs::read_to_string("placements.txt").unwrap_or_default();
+        let saved = bilva::placement::Placements::from_text(&text);
+        let mut restored = 0;
+        if !saved.is_empty() {
+            refresh_state();
+            let screen = [0, 0, width as i32, height as i32];
+            let windows: Vec<(isize, String)> = STATE
+                .lock()
+                .ok()
+                .and_then(|g| {
+                    g.as_ref().map(|st| {
+                        st.windows
+                            .iter()
+                            .map(|w| (w.hwnd, w.title.clone()))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .unwrap_or_default();
+            for (hwnd, title) in windows {
+                if let Some(p) = saved.get(&title) {
+                    let c = bilva::placement::clamp_to_screen(p, screen);
+                    unsafe {
+                        SetWindowPos(
+                            hwnd as Hwnd,
+                            null_mut(),
+                            c.x,
+                            c.y,
+                            c.w,
+                            c.h,
+                            SWP_NOZORDER | SWP_NOACTIVATE,
+                        )
+                    };
+                    restored += 1;
+                }
+            }
+        }
+        println!(
+            "[shell] placements: {} saved, {restored} restored",
+            saved.len()
+        );
+    }
+
     println!("[shell] drawing; Ctrl+C to stop");
 
     loop {
@@ -3511,8 +3634,12 @@ fn main() {
         {
             let items_status: Vec<bilva::menubar::StatusItem> = vec![
                 bilva::menubar::StatusItem {
-                    title: if online() { "wifi".into() } else { "offline".into() },
-                    width: 48.0,
+                    title: match wifi_status() {
+                        Some((ssid, _)) => ssid.chars().take(12).collect::<String>(),
+                        None if online() => "wifi".into(),
+                        None => "offline".into(),
+                    },
+                    width: 80.0,
                 },
                 bilva::menubar::StatusItem {
                     title: match battery_percent() {
@@ -4101,6 +4228,34 @@ fn main() {
         // the frame cap: 30 fps on the performance path, 60 otherwise
         let frame_ms = 1000 / bilva::quality::frame_cap(quality) as u64;
         std::thread::sleep(Duration::from_millis(frame_ms));
+    }
+
+    // save the window placements for the next start
+    {
+        let mut ps = bilva::placement::Placements::new();
+        if let Ok(g) = STATE.lock() {
+            if let Some(st) = g.as_ref() {
+                for w in st.windows.iter() {
+                    if w.title.is_empty() || w.hwnd as Hwnd == hwnd {
+                        continue;
+                    }
+                    ps.set(
+                        &w.title,
+                        bilva::placement::Placement {
+                            x: w.rect[0],
+                            y: w.rect[1],
+                            w: w.width(),
+                            h: w.height(),
+                            maximised: false,
+                        },
+                    );
+                }
+            }
+        }
+        match std::fs::write("placements.txt", ps.to_text()) {
+            Ok(()) => println!("[shell] placements saved ({} windows)", ps.len()),
+            Err(e) => println!("[shell] placements not saved: {e}"),
+        }
     }
 
     // save the dock order for the next start
