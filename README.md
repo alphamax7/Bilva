@@ -153,6 +153,10 @@ From the repository root, in PowerShell:
 .\scripts\run.ps1
 ```
 
+`.\scripts\check.ps1` runs the whole check the same way — `cargo fmt --check`,
+`cargo clippy --all-targets -- -D warnings` and `cargo test` for the root crate
+and the three app crates.
+
 It builds both binaries in release mode if they are missing, starts
 `bilva-wallpaper` (the shoreline behind the desktop icons) and then
 `bilva-shell` (the glass shell over the windows). Ctrl+C stops both.
