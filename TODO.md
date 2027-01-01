@@ -311,10 +311,9 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
 [FINDINGS/flow-launcher.md](FINDINGS/flow-launcher.md),
 [FINDINGS/windows-rs.md](FINDINGS/windows-rs.md).
 
-- [ ] **Process move rects before dirty rects** in `bilva-shell/src/capture.rs`
-  (`PROBLEMS.md` §4): call `GetFrameMoveRects` (vtable slot 10), copy each
-  source→destination in the CPU copy of the previous frame, then apply the
-  dirty rects. Today only slot 9 is read, so a moved window leaves stale pixels.
+- [x] **Process move rects before dirty rects**: `bilva-shell/src/capture.rs`
+  calls `GetFrameMoveRects` (slot 10) first and copies each block with
+  `bilva::capture::apply_move` (3 tests), then the dirty rects.
 - [ ] **Overview previews from Windows Graphics Capture, lazily** — a preview
   per tile from its own texture (texture array or per-tile bind group), taken
   only for tiles on screen (`FINDINGS/windows-capture.md`; Seelen UI's issue
@@ -335,6 +334,6 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
 - [ ] **Adopt `windows-rs` one module at a time** — start with
   `bilva-shell/src/capture.rs` (17 hand-indexed vtable slots), generate only
   the interfaces used with `windows-bindgen` (`FINDINGS/windows-rs.md`).
-- [ ] **Elevated windows**: a non-elevated shell cannot manage them — PowerToys
-  documents "run as administrator" for FancyZones, Seelen UI issue #2163 is the
-  dock version of the same failure. Decide the policy (skip + say so).
+- [x] **Elevated windows**: the policy is skip and say so — `round_foreground`
+  logs `rounded corners refused for <hwnd> (elevated window?) — skipped` once
+  per window when `DwmSetWindowAttribute` returns an error.
