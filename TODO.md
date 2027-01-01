@@ -382,7 +382,10 @@ ever reaches the shell. Started on the shortest path it names.
   `UserNotificationListener`, media via GSMTC; search: Everything, Windows
   Index, then a walk. **Done 2027-01-01:** volume via winmm `waveOutGetVolume`
   and brightness via dxva2 `GetMonitorBrightness` — the flyout's level bar is
-  the real master volume, and opening it logs both values.
+  the real master volume, and opening it logs both values; the menu-bar wifi
+  pill reads `InternetGetConnectedState` (wifi/offline) and the battery pill
+  adds `+` while charging (`GetSystemPowerStatus` flag 0x08); the search walk
+  is `bilva::filesearch`.
 - [x] **A right-click menu on the dock icon**: a glass card above the icon with
   two rows ("Close windows" — posts `WM_CLOSE` to every window of the app from
   the state store; "Hide from dock" — removes it from `DOCK_ORDER`, the dock

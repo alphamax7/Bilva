@@ -296,6 +296,28 @@ extern "system" {
     fn GetSystemPowerStatus(status: *mut SystemPowerStatus) -> i32;
 }
 
+#[link(name = "wininet")]
+extern "system" {
+    /// Is the machine on a network (any adapter)?
+    fn InternetGetConnectedState(flags: *mut u32, reserved: u32) -> i32;
+}
+
+/// Is the machine online (a connected adapter, Wi-Fi or wired)?
+fn online() -> bool {
+    unsafe { InternetGetConnectedState(&mut 0u32, 0) != 0 }
+}
+
+/// Is the battery charging (AC online or the charging flag)?
+fn battery_charging() -> bool {
+    let mut st = SystemPowerStatus::default();
+    unsafe {
+        if GetSystemPowerStatus(&mut st) == 0 {
+            return false;
+        }
+    }
+    st.battery_flag & 0x08 != 0 || st.battery_flag & 0x01 != 0
+}
+
 /// The battery percentage, or `None` when there is no battery.
 fn battery_percent() -> Option<u8> {
     let mut st = SystemPowerStatus::default();
@@ -3130,11 +3152,12 @@ fn main() {
         {
             let items_status: Vec<bilva::menubar::StatusItem> = vec![
                 bilva::menubar::StatusItem {
-                    title: "wifi".into(),
-                    width: 28.0,
+                    title: if online() { "wifi".into() } else { "offline".into() },
+                    width: 48.0,
                 },
                 bilva::menubar::StatusItem {
                     title: match battery_percent() {
+                        Some(p) if battery_charging() => format!("{p}%+"),
                         Some(p) => format!("{p}%"),
                         None => "ac".into(),
                     },
