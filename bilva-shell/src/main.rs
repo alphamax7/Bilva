@@ -4389,6 +4389,8 @@ fn main() {
         }
 
         let mut frame_items = items.clone();
+        // the row sets that flow into each other (the liquid merge): (start, count)
+        let mut flow_row_sets: Vec<(usize, usize)> = Vec::new();
         // the hover highlight: one tween for whichever row the pointer is over
         let any_hover = START_HOVER.load(Ordering::SeqCst) != usize::MAX
             || SETTINGS_HOVER.load(Ordering::SeqCst) != usize::MAX
@@ -4478,6 +4480,7 @@ fn main() {
                 &glass_config,
                 [width as f32, height as f32],
             ));
+            flow_row_sets.push((results_rows_start, ranked.len()));
             // the arrow-key selection lights its row (like a hover, but steady:
             // it is the keyboard's selection, not the pointer's)
             let sel = SEARCH_SEL.load(Ordering::SeqCst);
@@ -4670,6 +4673,7 @@ fn main() {
                         &glass_config,
                         [width as f32, height as f32],
                     ));
+                    flow_row_sets.push((switch_rows_start, n));
                     let hovered = SWITCH_HOVER.load(Ordering::SeqCst);
                     if hovered < n {
                         if let Some(row) = frame_items.get_mut(switch_rows_start + hovered) {
@@ -4813,6 +4817,7 @@ fn main() {
                     &glass_config,
                     [width as f32, height as f32],
                 ));
+                flow_row_sets.push((start_rows_start, 8));
                 // the hover highlight: the row under the pointer lights up
                 let hovered = START_HOVER.load(Ordering::SeqCst);
                 if hovered < APPS.len() {
@@ -4876,6 +4881,7 @@ fn main() {
                     &glass_config,
                     [width as f32, height as f32],
                 ));
+                flow_row_sets.push((settings_rows_start, SETTINGS_ROWS.len()));
                 let hovered = SETTINGS_HOVER.load(Ordering::SeqCst);
                 if hovered < SETTINGS_ROWS.len() {
                     if let Some(row) = frame_items.get_mut(settings_rows_start + hovered) {
@@ -5124,30 +5130,6 @@ fn main() {
             },
         ));
 
-        // the liquid merge: every dock pill flows into its neighbours, so the
-        // seam between two touching icons disappears (FlowSd / FlowOwn)
-        let mut dock_flows: Vec<FlowParams> = vec![FlowParams::default(); frame_items.len()];
-        for i in 0..dock_laid.len().min(12) {
-            let (cx, _) = dock_laid[i];
-            // k = 10 css px
-            let mut f = FlowParams {
-                n: [0.0, 10.0, i as f32, 0.0],
-                ..Default::default()
-            };
-            let mut count = 0usize;
-            for j in 0..dock_laid.len() {
-                if j == i || count >= 12 {
-                    continue;
-                }
-                let (cxj, sj) = dock_laid[j];
-                let size_j = dock[j].width * sj;
-                f.a[count] = [cxj - cx, 0.0, size_j / 2.0, size_j / 2.0];
-                f.b[count] = [size_j / 2.0, 1.0, j as f32, 0.0];
-                count += 1;
-            }
-            f.n[0] = count as f32;
-            dock_flows[dock_start + i] = f;
-        }
 
         // running indicator: a small dot under each dock icon whose app has a
         // window right now (the state store, kept fresh by the window events)
@@ -5236,6 +5218,7 @@ fn main() {
                 &glass_config,
                 [width as f32, height as f32],
             ));
+            flow_row_sets.push((dock_menu_rows_start, DOCK_MENU_ROWS.len()));
             let hovered = DOCK_MENU_HOVER.load(Ordering::SeqCst);
             if hovered < DOCK_MENU_ROWS.len() {
                 if let Some(row) = frame_items.get_mut(dock_menu_rows_start + hovered) {
@@ -5344,6 +5327,62 @@ fn main() {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         let draw_start = std::time::Instant::now();
+        // the liquid merge: every dock pill flows into its neighbours, so the
+        // seam between two touching icons disappears (FlowSd / FlowOwn)
+        // sized to every item now that all of them are pushed
+        let mut dock_flows: Vec<FlowParams> = vec![FlowParams::default(); frame_items.len()];
+        for i in 0..dock_laid.len().min(12) {
+            let (cx, _) = dock_laid[i];
+            // k = 10 css px
+            let mut f = FlowParams {
+                n: [0.0, 10.0, i as f32, 0.0],
+                ..Default::default()
+            };
+            let mut count = 0usize;
+            for j in 0..dock_laid.len() {
+                if j == i || count >= 12 {
+                    continue;
+                }
+                let (cxj, sj) = dock_laid[j];
+                let size_j = dock[j].width * sj;
+                f.a[count] = [cxj - cx, 0.0, size_j / 2.0, size_j / 2.0];
+                f.b[count] = [size_j / 2.0, 1.0, j as f32, 0.0];
+                count += 1;
+            }
+            f.n[0] = count as f32;
+            dock_flows[dock_start + i] = f;
+        }
+
+        // the card rows flow into each other the same way (k = 6 css px)
+        for &(rows_start, rows_count) in &flow_row_sets {
+            if rows_start + rows_count > frame_items.len() || rows_count == 0 {
+                continue;
+            }
+            let rows: Vec<GlassParams> = frame_items[rows_start..rows_start + rows_count].to_vec();
+            for (i, row) in rows.iter().enumerate() {
+                let mut f = FlowParams {
+                    n: [0.0, 6.0, i as f32, 0.0],
+                    ..Default::default()
+                };
+                let mut count = 0usize;
+                for (j, other) in rows.iter().enumerate() {
+                    if j == i || count >= 12 {
+                        continue;
+                    }
+                    f.a[count] = [
+                        other.a[2] - row.a[2],
+                        other.a[3] - row.a[3],
+                        other.b[0] / 2.0,
+                        other.b[1] / 2.0,
+                    ];
+                    f.b[count] = [other.b[1] / 2.0, 1.0, j as f32, 0.0];
+                    count += 1;
+                }
+                f.n[0] = count as f32;
+                dock_flows[rows_start + i] = f;
+            }
+        }
+
         glass.draw_items_flow_to(&view, &frame_items, Some(&dock_flows), true);
         queue.present(frame);
         // per-part frame time (like BubuOS's log lines): glass draw, then the

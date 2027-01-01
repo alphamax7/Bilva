@@ -365,9 +365,11 @@ Open items it suggests:
   uniform at binding 5 of the glass shader; `flow_sd` / `flow_own` are in
   `glass.wgsl` (rounded rects and pills), a pixel owned by a neighbour returns
   early, and `draw_items_flow_to` writes one flow per item. **The dock pills
-  use it** (k = 10 css px, every pill a neighbour of every other).
-  **Left:** `gMelt`/`alone` fade, `KitFlow` highlights, the other surfaces
-  (cards, panels) not yet flowing.
+  use it** (k = 10 css px, every pill a neighbour of every other). The card
+  rows (start menu, settings, app switcher, dock menu, search results) flow
+  into each other too (k = 6 css px, `flow_row_sets`), and the flows are built
+  just before the draw so the list covers every item (an item past the end
+  would otherwise inherit the previous item's flow).
 - [x] **An occlusion list of 16 windows** (`fOver[16]`) — `bilva::occlusion`
   (`Occlusion` with `MAX_OVER = 16`, `push` counting the dropped, `covers`,
   `overlaps`; 4 tests). Bilva rounds corners through DWM, so the list is only
