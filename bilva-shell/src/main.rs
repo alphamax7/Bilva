@@ -3488,6 +3488,8 @@ fn main() {
     let mut files_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut overview_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut dock_menu_anim = bilva::anim::Tween::new(tokens.normal_speed());
+    // the hover highlight fades in and out on the one clock
+    let mut hover_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut last_frame = std::time::Instant::now();
 
     // frame-time profile (printed every 5 s)
@@ -4387,6 +4389,13 @@ fn main() {
         }
 
         let mut frame_items = items.clone();
+        // the hover highlight: one tween for whichever row the pointer is over
+        let any_hover = START_HOVER.load(Ordering::SeqCst) != usize::MAX
+            || SETTINGS_HOVER.load(Ordering::SeqCst) != usize::MAX
+            || SWITCH_HOVER.load(Ordering::SeqCst) != usize::MAX
+            || DOCK_MENU_HOVER.load(Ordering::SeqCst) != usize::MAX;
+        hover_anim.set(if any_hover { 1.0 } else { 0.0 });
+        let hover_a = hover_anim.step(frame_dt);
         // the calendar widget: today's date on the widget card (atlas row 28)
         {
             let (wx, wy) = bilva::widgets::snap(
@@ -4469,7 +4478,8 @@ fn main() {
                 &glass_config,
                 [width as f32, height as f32],
             ));
-            // the arrow-key selection lights its row (like a hover)
+            // the arrow-key selection lights its row (like a hover, but steady:
+            // it is the keyboard's selection, not the pointer's)
             let sel = SEARCH_SEL.load(Ordering::SeqCst);
             if sel < ranked.len() {
                 if let Some(row) = frame_items.get_mut(results_rows_start + sel) {
@@ -4663,7 +4673,7 @@ fn main() {
                     let hovered = SWITCH_HOVER.load(Ordering::SeqCst);
                     if hovered < n {
                         if let Some(row) = frame_items.get_mut(switch_rows_start + hovered) {
-                            row.j[0] = 0.55;
+                            row.j[0] = 0.55 * hover_a;
                         }
                     }
                     for i in 0..n {
@@ -4807,7 +4817,7 @@ fn main() {
                 let hovered = START_HOVER.load(Ordering::SeqCst);
                 if hovered < APPS.len() {
                     if let Some(row) = frame_items.get_mut(start_rows_start + hovered) {
-                        row.j[0] = 0.55; // the press light, as on a dock press
+                        row.j[0] = 0.55 * hover_a; // the press light, fading in
                     }
                 }
                 // the app names, one atlas row each (rows 1..=6)
@@ -4869,7 +4879,7 @@ fn main() {
                 let hovered = SETTINGS_HOVER.load(Ordering::SeqCst);
                 if hovered < SETTINGS_ROWS.len() {
                     if let Some(row) = frame_items.get_mut(settings_rows_start + hovered) {
-                        row.j[0] = 0.55;
+                        row.j[0] = 0.55 * hover_a;
                     }
                 }
                 for i in 0..SETTINGS_ROWS.len() {
@@ -5229,7 +5239,7 @@ fn main() {
             let hovered = DOCK_MENU_HOVER.load(Ordering::SeqCst);
             if hovered < DOCK_MENU_ROWS.len() {
                 if let Some(row) = frame_items.get_mut(dock_menu_rows_start + hovered) {
-                    row.j[0] = 0.55;
+                    row.j[0] = 0.55 * hover_a;
                 }
             }
             for i in 0..DOCK_MENU_ROWS.len() {
