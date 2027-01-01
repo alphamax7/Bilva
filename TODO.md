@@ -8,6 +8,23 @@ pass on Windows 11 (see "Results so far").
 
 ---
 
+## Goal: the frontend complete (2027-01-01)
+
+**Priority: finish the frontend before anything else** — the shell a person
+sees and touches. "Complete" means every surface exists, every surface answers
+the pointer and the keyboard, and nothing is a hotkey-only demo or a
+placeholder value.
+
+- [ ] Every surface exists and is finished: dock, menu bar, Quick Search, widgets (clock, calendar, weather, battery, music), notification panel, overview, app switcher, start menu, file panel, volume/brightness flyouts, screenshots, lock screen, PC Settings.
+- [ ] Every surface answers: hover, press, right-click, keyboard (arrows, Enter, Esc) — a hotkey is an accelerator, never the only way in.
+- [ ] No placeholder data: what is shown comes from the state store or a real source (windows, apps, tray, media, power, network, wallpaper).
+- [ ] One look and one motion: one glass config, one tween clock, an open/close animation on every surface.
+- [ ] A PC Settings surface that edits `bilva.toml` from inside the app (no hand editing).
+- [ ] Every hotkey in the README works from a clean start; the README's "Known limits" has nothing frontend left.
+- [ ] A whole day without a crash: surfaces open, close and reopen; a monitor change and an Explorer restart are survived.
+
+---
+
 ## Phase 0 — Decide (no code)
 
 - [x] Write one paragraph defining Bilva: wallpaper engine, glass shell, or both. **Done when** the README says what the program is in one sentence. — **both**, 2026-12-31.
