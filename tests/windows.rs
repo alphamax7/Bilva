@@ -1192,6 +1192,82 @@ fn an_excluded_window_is_absent_from_the_capture() {
     }
 }
 
+/// The BubuOS recipe for its own overlay: a layered window with
+/// `SetLayeredWindowAttributes(0, 255, LWA_ALPHA)` and `WDA_EXCLUDEFROMCAPTURE`,
+/// in the exact ex-style BubuOS uses (0x082800A8) and in Bilva's own overlay
+/// style. The question: does the capture show the **desktop behind** the
+/// excluded window (so the backdrop can be live), or is the frame black?
+#[test]
+fn the_bubuos_exclusion_recipe_shows_the_desktop_behind_the_window() {
+    let _guard = desktop_lock();
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(-4isize);
+        let _ = SetThreadDpiAwarenessContext(-4isize);
+        let gpu = create_device().expect("D3D11CreateDevice failed");
+        let duplication = open_duplication(&gpu).expect("DuplicateOutput1 failed");
+        let width = GetSystemMetrics(0);
+        let height = GetSystemMetrics(1);
+
+        // (name, ex-style): BubuOS's own, then Bilva's overlay style
+        let recipes: [(&str, u32); 2] = [
+            ("bubuos 0x082800A8", 0x0828_00A8),
+            (
+                "bilva overlay",
+                ex_style(WindowRole::GlassOverlay) | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            ),
+        ];
+        for (name, ex) in recipes {
+            let hwnd = create_test_window(ex, WS_POPUP | WS_VISIBLE, width, height);
+            assert!(!hwnd.is_null(), "CreateWindowExW failed: {}", GetLastError());
+            assert!(
+                SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) != 0,
+                "SetLayeredWindowAttributes failed: {}",
+                GetLastError()
+            );
+            paint_magenta(hwnd, width, height);
+            std::thread::sleep(Duration::from_millis(300));
+            SetWindowPos(hwnd, HWND_TOPMOST, 1, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+            let before = capture_fraction_retry(&gpu, duplication)
+                .expect("no frame arrived before the exclusion");
+            assert!(
+                before.magenta > 0.5,
+                "{name}: the window was not in the capture: {:.3}",
+                before.magenta
+            );
+
+            assert!(
+                SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) != 0,
+                "SetWindowDisplayAffinity failed: {}",
+                GetLastError()
+            );
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+            std::thread::sleep(Duration::from_millis(300));
+            let after = capture_fraction_retry(&gpu, duplication)
+                .expect("no frame arrived after the exclusion");
+            println!(
+                "{name}: magenta {:.3} -> {:.3}, nonblack {:.3} (1.0 = the desktop behind)",
+                before.magenta, after.magenta, after.nonblack
+            );
+
+            DestroyWindow(hwnd);
+            assert!(
+                after.magenta < 0.05,
+                "{name}: the excluded window is still in the capture: {:.3}",
+                after.magenta
+            );
+            assert!(
+                after.nonblack > 0.5,
+                "{name}: the frame is black behind the excluded window ({:.3}) — the capture does not show the desktop",
+                after.nonblack
+            );
+        }
+
+        release(duplication);
+        release(gpu.context);
+        release(gpu.device);
+    }
+}
+
 // ---- Click-through input (PROBLEMS.md §3) ---------------------------------
 
 use std::sync::atomic::{AtomicUsize, Ordering};

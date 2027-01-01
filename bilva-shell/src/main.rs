@@ -326,6 +326,54 @@ extern "system" {
     fn GlobalUnlock(handle: *mut c_void) -> i32;
 }
 
+#[link(name = "winmm")]
+extern "system" {
+    /// The master output volume, 0..0xFFFF per channel (low = left, high = right).
+    fn waveOutGetVolume(device: *mut c_void, volume: *mut u32) -> u32;
+}
+
+#[link(name = "dxva2")]
+extern "system" {
+    /// Monitor brightness, 0..=100 — the same value the OSD shows.
+    fn GetMonitorBrightness(
+        monitor: *mut c_void,
+        minimum: *mut u32,
+        current: *mut u32,
+        maximum: *mut u32,
+    ) -> i32;
+}
+
+/// The master volume as a percentage, read from winmm (`waveOutGetVolume`).
+fn master_volume() -> Option<u8> {
+    unsafe {
+        let mut v: u32 = 0;
+        if waveOutGetVolume(null_mut(), &mut v) != 0 {
+            return None;
+        }
+        let left = (v & 0xFFFF) as f32 / 65535.0;
+        let right = (v >> 16) as f32 / 65535.0;
+        Some((((left + right) * 0.5) * 100.0).round() as u8)
+    }
+}
+
+/// The monitor brightness as a percentage (dxva2), if the panel supports it.
+fn monitor_brightness() -> Option<u8> {
+    unsafe {
+        let monitor = MonitorFromWindow(GetForegroundWindow(), 2); // MONITOR_DEFAULTTONEAREST
+        if monitor.is_null() {
+            return None;
+        }
+        let (mut min, mut cur, mut max) = (0u32, 0u32, 0u32);
+        if GetMonitorBrightness(monitor, &mut min, &mut cur, &mut max) != 0 {
+            return None;
+        }
+        if max <= min {
+            return None;
+        }
+        Some((((cur - min) as f32 / (max - min) as f32) * 100.0).round() as u8)
+    }
+}
+
 #[link(name = "dwmapi")]
 extern "system" {
     fn DwmSetWindowAttribute(hwnd: Hwnd, attr: u32, value: *const c_void, size: u32) -> i32;
@@ -524,6 +572,7 @@ struct WndClassW {
 
 #[link(name = "user32")]
 extern "system" {
+    fn MonitorFromWindow(hwnd: Hwnd, flags: u32) -> *mut c_void;
     fn RegisterClassW(wc: *const WndClassW) -> u16;
     fn CreateWindowExW(
         ex_style: u32,
@@ -1010,8 +1059,10 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         let open = !FLYOUT_OPEN.load(Ordering::SeqCst);
         FLYOUT_OPEN.store(open, Ordering::SeqCst);
         println!(
-            "[shell] volume flyout {}",
-            if open { "open" } else { "closed" }
+            "[shell] volume flyout {} (volume {}, brightness {})",
+            if open { "open" } else { "closed" },
+            master_volume().map(|v| format!("{v}%")).unwrap_or_else(|| "n/a".into()),
+            monitor_brightness().map(|b| format!("{b}%")).unwrap_or_else(|| "n/a".into()),
         );
         return 0;
     }
@@ -2980,11 +3031,14 @@ fn main() {
                 [r[2] as f32, r[3] as f32],
             );
             frame_items.push(card);
+            // the level bar: the real master volume (winmm), not a fixed pill
+            let volume = master_volume().unwrap_or(50) as f32 / 100.0;
+            let bar_w = ((r[2] as f32 - 48.0) * volume).max(14.0);
             let mut level = GlassParams::from_config(
                 &glass_config,
                 [width as f32, height as f32],
-                [cx, cy + 12.0],
-                [r[2] as f32 - 48.0, 14.0],
+                [r[0] as f32 + 24.0 + bar_w / 2.0, cy + 12.0],
+                [bar_w, 14.0],
             );
             level.i[0] = 1.0; // the level bar, a pill
             frame_items.push(level);

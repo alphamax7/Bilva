@@ -270,7 +270,10 @@ Open items it suggests:
 
 - [ ] **Re-test `WDA_EXCLUDEFROMCAPTURE` with the BubuOS recipe** — ex-style
   `0x082800A8` + `SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)` +
-  `SetWindowDisplayAffinity(hwnd, 0x11)`. BubuOS relies on the capture showing
+  `SetWindowDisplayAffinity(hwnd, 0x11)`. **The test is written 2027-01-01:**
+  `tests/windows.rs::the_bubuos_exclusion_recipe_shows_the_desktop_behind_the_window`
+  runs both styles (BubuOS's `0x082800A8` and Bilva's overlay) and asserts the
+  capture shows the desktop behind; needs a run on the desktop. BubuOS relies on the capture showing
   the desktop behind; Bilva measured the area as **black**. If the recipe gives
   a clean backdrop, the whole "skip the glass rects" workaround can go and the
   backdrop is live behind the glass.
@@ -356,8 +359,10 @@ ever reaches the shell. Started on the shortest path it names.
   launches (only when the press did not move), right-click reports the app.
 - [x] **Hover and press animation**: the pressed dock pill uses the shader's press light (`uJ.x = 1`, radius 0.6·size); the search panel fades and slides in on a tween. The other panels still appear at once.
 - [ ] **The real sources**: tray via `ITrayNotify`, notifications via
-  `UserNotificationListener`, media via GSMTC, volume via Core Audio,
-  brightness via dxva2; search: Everything, Windows Index, then a walk.
+  `UserNotificationListener`, media via GSMTC; search: Everything, Windows
+  Index, then a walk. **Done 2027-01-01:** volume via winmm `waveOutGetVolume`
+  and brightness via dxva2 `GetMonitorBrightness` — the flyout's level bar is
+  the real master volume, and opening it logs both values.
 - [ ] **A right-click menu** on the dock icon (close, pin, quit) — today it
   only prints.
 - [x] **A tween on one clock**: `bilva::anim::Tween` (value chases a target at a speed, `eased()` smoothstep; 5 tests), stepped once per frame with `frame_dt` — the search panel is the first user.
