@@ -350,7 +350,10 @@ Open items it suggests:
   use it** (k = 10 css px, every pill a neighbour of every other).
   **Left:** `gMelt`/`alone` fade, `KitFlow` highlights, the other surfaces
   (cards, panels) not yet flowing.
-- [ ] **An occlusion list of 16 windows** (`fOver[16]`) for the rounded-corner
+- [x] **An occlusion list of 16 windows** (`fOver[16]`) — `bilva::occlusion`
+  (`Occlusion` with `MAX_OVER = 16`, `push` counting the dropped, `covers`,
+  `overlaps`; 4 tests). Bilva rounds corners through DWM, so the list is only
+  for the day Bilva draws its own frames. **Was:** for the rounded-corner
   pass — BubuOS skips pixels covered by a window in front and mirror-samples
   outside the edge to fill the cut corner; Bilva only calls
   `DwmSetWindowAttribute` on the foreground window.

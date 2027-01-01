@@ -35,6 +35,7 @@ pub mod monitors;
 pub mod notifications;
 pub mod overview;
 pub mod pause;
+pub mod occlusion;
 pub mod placement;
 pub mod shadow;
 pub mod weather;
