@@ -297,6 +297,31 @@ struct SystemPowerStatus {
     battery_full_life_time: u32,
 }
 
+#[link(name = "advapi32")]
+extern "system" {
+    /// The registry (GpuPreference=1 in `--prefer-integrated`).
+    fn RegCreateKeyExW(
+        key: isize,
+        subkey: *const u16,
+        reserved: u32,
+        class: *const u16,
+        options: u32,
+        sam: u32,
+        security: *mut c_void,
+        out: *mut isize,
+        disposition: *mut u32,
+    ) -> i32;
+    fn RegSetValueExW(
+        key: isize,
+        name: *const u16,
+        reserved: u32,
+        kind: u32,
+        data: *const u8,
+        len: u32,
+    ) -> i32;
+    fn RegCloseKey(key: isize) -> i32;
+}
+
 #[link(name = "kernel32")]
 extern "system" {
     fn GetLocalTime(time: *mut SystemTime);
@@ -824,26 +849,6 @@ extern "system" {
         size: *mut u32,
     ) -> i32;
     fn CloseHandle(handle: *mut c_void) -> i32;
-    fn RegCreateKeyExW(
-        key: isize,
-        subkey: *const u16,
-        reserved: u32,
-        class: *const u16,
-        options: u32,
-        sam: u32,
-        security: *mut c_void,
-        out: *mut isize,
-        disposition: *mut u32,
-    ) -> i32;
-    fn RegSetValueExW(
-        key: isize,
-        name: *const u16,
-        reserved: u32,
-        kind: u32,
-        data: *const u8,
-        len: u32,
-    ) -> i32;
-    fn RegCloseKey(key: isize) -> i32;
     fn AddFontMemResourceEx(
         data: *const c_void,
         size: u32,
@@ -1629,8 +1634,7 @@ unsafe extern "system" fn search_wndproc(
             let ranked = bilva::search::rank(&query, &names);
             let app_score = ranked
                 .first()
-                .and_then(|n| bilva::search::score(&query, n).map(|s| (n.clone(), s)))
-                .map(|(_, s)| s)
+                .and_then(|n| bilva::search::score(&query, n))
                 .unwrap_or(0);
             if let Some(&name) = ranked.first() {
                 if app_score >= 60 {
