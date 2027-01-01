@@ -81,6 +81,50 @@ AGPL-3.0. **Ideas only — no code, no copy.** The value is the protocol design
 (taskbar guard attach/detach, the WorkerW loop and the `SPI_SETDESKWALLPAPER`
 warning), which is written up here in Bilva's own words.
 
+
+## The taskbar guard protocol (`libs/slu-ipc/src/taskbar_guard.rs`, 17 lines)
+
+Read 2027-01-01. Seelen hides `Shell_TrayWnd` / `Shell_SecondaryTrayWnd`, and
+Explorer can still bring the bar back on bottom-edge hover or a window
+attention event. The guard is a `WH_CALLWNDPROC` hook on the taskbar threads
+plus an in-process subclass that drops `SWP_SHOWWINDOW` in
+`WM_WINDOWPOSCHANGING` while the shell is alive:
+
+* `HOOK_PROC` = `"TaskbarGuardCallWndProc"` — the procedure exported by
+  `sluhk.dll`.
+* `ATTACH_MESSAGE` = `"SeelenUI.TaskbarGuard.Attach"` (a
+  `RegisterWindowMessageW` message; `wParam` is the shell's process id so the
+  guard **fails open** when the shell exits).
+* `DETACH_MESSAGE` = `"SeelenUI.TaskbarGuard.Detach"`.
+
+Bilva does not hide the taskbar in v1, so this is only the protocol to copy
+if a taskbar replacement ever ships (TODO "Taskbar guard").
+
+## The wallpaper manager (`src/background/widgets/wallpaper_manager/windows.rs`, 147 lines)
+
+Read 2027-01-01. How Seelen puts its widget under the desktop icons:
+
+* `detect_worker_w` — two layouts. **Standard**: a `WorkerW` sibling of the one
+  holding `SHELLDLL_DefView`. **Raised desktop (Win11)**: `Progman` holds
+  `SHELLDLL_DefView` and `WorkerW` as direct children; wait up to 10 × 100 ms
+  for the child.
+* `setup_desktop_layer` sends `Progman` the undocumented `0x052C` with
+  `wParam 0xD, lParam 0x1` to spawn the WorkerW — **only when none exists**:
+  sending it while a raised WorkerW is already there makes Explorer tear it
+  down and recreate it, destroying the child window, which retriggers the
+  attach — an infinite create/destroy loop.
+* Style fix before `SetParent`: add `WS_CHILDWINDOW`, drop `WS_CLIPSIBLINGS`
+  from the style and `WS_EX_ACCEPTFILES` / `WS_EX_APPWINDOW` /
+  `WS_EX_WINDOWEDGE` from the ex-style.
+* `refresh_desktop` invalidates only `SHELLDLL_DefView` under `Progman` — the
+  comment is explicit: **never `SPI_SETDESKWALLPAPER` here**, Explorer
+  re-applies the native wallpaper and on some systems tears down and recreates
+  the WorkerW we are parented to (issues #1704, #1883).
+
+Bilva's wallpaper host uses the raised-desktop branch only (COMPATIBILITY.md);
+the "only spawn when missing" and "never SPI_SETDESKWALLPAPER" rules are the
+two worth keeping in mind if the host is ever parented into the desktop tree.
+
 ---
 
 See also: [`PROBLEMS.md`](../PROBLEMS.md) — §1 (raised desktop), §7 (Explorer
