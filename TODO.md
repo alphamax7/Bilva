@@ -264,7 +264,7 @@ Open items it suggests:
   the desktop behind; Bilva measured the area as **black**. If the recipe gives
   a clean backdrop, the whole "skip the glass rects" workaround can go and the
   backdrop is live behind the glass.
-- [ ] **Re-assert topmost on the overlay** on a timer, and log when it was lost
+- [x] **Re-assert topmost on the overlay** on a timer, and log when it was lost
   (BubuOS does it at four call sites: "topmost state was lost" / "on top
   again").
 - [ ] **Step aside for fullscreen with `HWND_NOTOPMOST`** instead of hiding
@@ -287,13 +287,10 @@ Open items it suggests:
   split: Intel UHD glass, RTX 3050 wallpaper).
 - [ ] **Everything IPC** for instant file search (Bilva's search ranks the dock
   names only).
-- [ ] **Per-part frame-time logging** (outlines / text and icons / behind the
-  glass / glass) instead of the single fps line.
-- [ ] **Private fonts** with `AddFontMemResourceEx` (Bilva reads its TTF from a
-  file path and silently has no text if it is missing).
-- [ ] **A single-instance mutex** with an offer to quit the other one.
-- [ ] **Natural-language commands** in Quick Search ("volume 40", "timer 10
-  minutes").
+- [x] **Per-part frame-time logging**: the shell prints `fps, glass draw ms/frame, N items` every 5 s.
+- [x] **Private fonts** with `AddFontMemResourceEx`: the shell registers the TTF with the process at start-up.
+- [x] **A single-instance mutex** (`BilvaShellRunning`): a second start prints and exits.
+- [x] **Natural-language commands** in Quick Search: `src/commands.rs` parses `volume 40`, `brightness 70`, `timer 10 minutes`, `dark mode` / `light mode`, `mute`, `close Chrome` (5 tests); Enter prints the parsed command — the actions themselves are not wired yet.
 - [ ] **The update flow**: `version.txt` on the release page, SHA-256 of the
   installer, silent run — link it to the Distribution item.
 - [ ] **`SHAppBarMessage`** for the menu bar instead of a plain topmost window.

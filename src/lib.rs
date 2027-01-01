@@ -14,6 +14,7 @@
 //!   lookup (`PROBLEMS.md` §1, §3).
 
 pub mod capture;
+pub mod commands;
 pub mod config;
 pub mod corners;
 pub mod dock;

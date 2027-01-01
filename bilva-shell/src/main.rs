@@ -539,6 +539,14 @@ extern "system" {
     fn RegisterHotKey(hwnd: Hwnd, id: i32, modifiers: u32, vk: u32) -> i32;
     fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> i32;
     fn PostQuitMessage(exit_code: i32);
+    fn CreateMutexW(attrs: *mut c_void, owner: i32, name: *const u16) -> *mut c_void;
+    fn GetLastError() -> u32;
+    fn AddFontMemResourceEx(
+        data: *const c_void,
+        size: u32,
+        reserved: *mut c_void,
+        count: *mut u32,
+    ) -> *mut c_void;
     fn OpenFileMappingW(access: u32, inherit: i32, name: *const u16) -> isize;
     fn MapViewOfFile(
         mapping: isize,
@@ -1197,8 +1205,13 @@ unsafe extern "system" fn search_wndproc(
             return 0;
         }
         if wparam == VK_RETURN {
-            // launch the best match for what was typed
+            // a natural-language command first ("volume 40", "timer 10 minutes")
             let query = SEARCH_QUERY.lock().map(|q| q.clone()).unwrap_or_default();
+            if let Some(cmd) = bilva::commands::parse(&query) {
+                println!("[shell] command: {cmd:?}");
+                return 0;
+            }
+            // launch the best match for what was typed
             let names: Vec<&str> = APPS.iter().map(|(n, _)| *n).collect();
             let best = bilva::search::rank(&query, &names).into_iter().next();
             if let Some(name) = best {
@@ -1373,6 +1386,18 @@ fn main() {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(-4isize);
         let _ = SetThreadDpiAwarenessContext(-4isize);
+    }
+
+    // one shell at a time: a named mutex (BubuOS does the same with
+    // BubuOSRunning); a second start exits with a message
+    unsafe {
+        let name = wide("BilvaShellRunning");
+        let _mutex = CreateMutexW(null_mut(), 0, name.as_ptr());
+        if GetLastError() == 183 {
+            // ERROR_ALREADY_EXISTS
+            eprintln!("[shell] another bilva-shell is already running — exiting");
+            return;
+        }
     }
     let width = unsafe { GetSystemMetrics(0) }.max(1) as u32;
     let height = unsafe { GetSystemMetrics(1) }.max(1) as u32;
@@ -1586,6 +1611,23 @@ fn main() {
     let font_bytes = std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
         .or_else(|_| std::fs::read("../bilva-wallpaper/assets/DejaVuSansMono.ttf"))
         .ok();
+    // register the font privately with the process too (AddFontMemResourceEx,
+    // like BubuOS): text drawn through DirectWrite or GDI sees the same face
+    if let Some(bytes) = &font_bytes {
+        unsafe {
+            let mut count: u32 = 0;
+            let ok = AddFontMemResourceEx(
+                bytes.as_ptr() as *const c_void,
+                bytes.len() as u32,
+                null_mut(),
+                &mut count,
+            );
+            if !ok.is_null() {
+                println!("[shell] font registered privately ({count} face)");
+            }
+        }
+    }
+
     let (tw, th) = (512usize, 128usize);
     let mut clock_text = local_clock_text();
     let mut menu_text = String::new();
@@ -1818,6 +1860,10 @@ fn main() {
     // the dock element positions of the last frame (moved only on change)
     let mut last_dock_geom: Vec<(i32, i32, i32)> = Vec::new();
     let mut next_wallpaper = std::time::Instant::now();
+    // frame-time profile (printed every 5 s)
+    let mut frame_profile = std::time::Instant::now();
+    let mut frame_count: u32 = 0;
+    let mut frame_draw_ms: f64 = 0.0;
     let mut wallpaper_size_seen = (0u32, 0u32);
     // the file panel's cached listing: (dir, sort key, when read, entries)
     type DirCache = Option<(
@@ -1982,6 +2028,25 @@ fn main() {
         // No per-frame capture: the overlay is visible now, and an excluded
         // window blacks out its area in the capture. The backdrop stays the
         // one taken before the glass appeared.
+
+        // re-assert topmost: another topmost window can win the band
+        if poll_due {
+            let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+            if ex & (WS_EX_TOPMOST as isize) == 0 {
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        HWND_TOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    )
+                };
+                println!("[shell] topmost state was lost — back on top");
+            }
+        }
 
         // rounded corners on the foreground window
         if poll_due {
@@ -2563,8 +2628,25 @@ fn main() {
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
+        let draw_start = std::time::Instant::now();
         glass.draw_items_to(&view, &frame_items, true);
         queue.present(frame);
+        // per-part frame time (like BubuOS's log lines): glass draw, then the
+        // rest of the loop
+        frame_draw_ms += draw_start.elapsed().as_secs_f64() * 1000.0;
+        frame_count += 1;
+        if frame_profile.elapsed().as_secs_f64() >= 5.0 {
+            let secs = frame_profile.elapsed().as_secs_f64();
+            println!(
+                "[shell] {:.1} fps, glass draw {:.2} ms/frame, {} items",
+                frame_count as f64 / secs,
+                frame_draw_ms / frame_count as f64,
+                frame_items.len()
+            );
+            frame_profile = std::time::Instant::now();
+            frame_count = 0;
+            frame_draw_ms = 0.0;
+        }
         last_items = frame_items.clone();
 
         // the frame cap: 30 fps on the performance path, 60 otherwise
