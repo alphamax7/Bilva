@@ -1792,6 +1792,7 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         let open = !START_OPEN.load(Ordering::SeqCst);
         START_OPEN.store(open, Ordering::SeqCst);
         START_HOVER.store(usize::MAX, Ordering::SeqCst); // no stale hover on reopen
+        START_SEL.store(0, Ordering::SeqCst); // the keyboard starts at the top
         println!(
             "[shell] start menu {}",
             if open { "open" } else { "closed" }
@@ -2373,6 +2374,9 @@ static START_CLICK: std::sync::atomic::AtomicUsize =
 /// The start menu row the pointer is over (a hover highlight), or MAX.
 static START_HOVER: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(usize::MAX);
+/// The start menu row the arrow keys have selected (a focused window is not
+/// needed: the loop polls `GetAsyncKeyState` while the menu is open).
+static START_SEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// `TRACKMOUSEEVENT` (winuser.h).
 #[repr(C)]
@@ -2389,6 +2393,9 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 #[link(name = "user32")]
 extern "system" {
     fn TrackMouseEvent(tme: *mut TrackMouseEvent) -> i32;
+    // the low bit is "pressed since the last call": the keyboard for the
+    // surfaces that have no focused window of their own
+    fn GetAsyncKeyState(vk: i32) -> i16;
 }
 
 unsafe extern "system" fn start_row_wndproc(
@@ -4102,6 +4109,40 @@ fn main() {
             }
         }
 
+        // the start menu's keyboard: up/down move the selection, Enter opens
+        // it, Esc closes — polled because the overlay has no focused window
+        if START_OPEN.load(Ordering::SeqCst) {
+            unsafe {
+                let pressed = |vk: usize| -> bool {
+                    GetAsyncKeyState(vk as i32) & 0x0001 != 0
+                };
+                let n = APPS.len();
+                if pressed(VK_DOWN_KEY) {
+                    let sel = (START_SEL.load(Ordering::SeqCst) + 1).min(n - 1);
+                    START_SEL.store(sel, Ordering::SeqCst);
+                    println!("[shell] start menu: selection {}/{}", sel + 1, n);
+                }
+                if pressed(VK_UP_KEY) {
+                    let sel = START_SEL.load(Ordering::SeqCst).saturating_sub(1);
+                    START_SEL.store(sel, Ordering::SeqCst);
+                    println!("[shell] start menu: selection {}/{}", sel + 1, n);
+                }
+                if pressed(VK_RETURN) {
+                    let sel = START_SEL.load(Ordering::SeqCst).min(n - 1);
+                    let (name, exe) = APPS[sel];
+                    let ok = launch(exe);
+                    println!(
+                        "[shell] start menu: {name} -> {exe} ({})",
+                        if ok { "launched" } else { "failed" }
+                    );
+                    START_OPEN.store(false, Ordering::SeqCst);
+                }
+                if pressed(VK_ESCAPE) {
+                    START_OPEN.store(false, Ordering::SeqCst);
+                }
+            }
+        }
+
         // soak mode: one surface per tick, all of them, forever
         if soak_ms > 0 && std::time::Instant::now() >= soak_next {
             soak_next = std::time::Instant::now() + Duration::from_millis(soak_ms);
@@ -4838,6 +4879,13 @@ fn main() {
                 if hovered < APPS.len() {
                     if let Some(row) = frame_items.get_mut(start_rows_start + hovered) {
                         row.j[0] = 0.55 * hover_a; // the press light, fading in
+                    }
+                }
+                // the arrow-key selection is steady, like the search selection
+                let sel = START_SEL.load(Ordering::SeqCst);
+                if sel < APPS.len() {
+                    if let Some(row) = frame_items.get_mut(start_rows_start + sel) {
+                        row.j[0] = row.j[0].max(0.55);
                     }
                 }
                 // the app names, one atlas row each (rows 1..=6)

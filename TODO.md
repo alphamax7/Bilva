@@ -36,8 +36,11 @@ placeholder value.
   **And 2027-01-01:** the dock menu rows hover too; **arrow keys move the
   search selection** (`SEARCH_SEL`, `VK_UP`/`VK_DOWN`, the selected row lit,
   Enter opens it) with Esc closing; **right-click on the notification bubble
-  dismisses all of them**. **Left:** keyboard on the non-search surfaces
-  (start menu, settings, switcher need a focused window).
+  dismisses all of them**. **And the start menu's keyboard 2027-01-01:** the
+  overlay has no focused window, so the loop polls `GetAsyncKeyState` while
+  the menu is open — up/down move `START_SEL` (the row lights up steadily),
+  Enter launches it and closes the menu, Esc closes. **Left:** the settings
+  and app switcher rows are pointer-only.
 - [x] No placeholder data: what is shown comes from the state store or a real source (windows, apps, tray, media, power, network, wallpaper).
   **Audit 2027-01-01:** the two hard-coded "Bilva" notes are gone — the
   notification panel now carries the start note with the **build stamp**
