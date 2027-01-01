@@ -3654,6 +3654,7 @@ fn main() {
     }
     let mut dock_order_seen: Vec<usize> = (0..APPS.len()).collect();
     let mut overview_captured = false;
+    let mut switch_captured = false;
     // the one clock every tween steps on
     let mut search_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut start_anim = bilva::anim::Tween::new(tokens.normal_speed());
@@ -4972,6 +4973,18 @@ fn main() {
                         [width as f32, height as f32],
                     ));
                     flow_row_sets.push((switch_rows_start, n));
+                    // each row's picture, captured once when the switcher opens
+                    if !switch_captured {
+                        switch_captured = true;
+                        let mut shots = 0;
+                        for (i, (hwnd, _)) in wins.iter().take(8).enumerate() {
+                            if let Some(rgba) = capture_window_thumbnail(*hwnd as Hwnd) {
+                                glass.set_thumbnail(i as u32, 512, 288, &rgba);
+                                shots += 1;
+                            }
+                        }
+                        println!("[shell] app switcher: {shots} thumbnail(s) captured");
+                    }
                     let hovered = SWITCH_HOVER.load(Ordering::SeqCst);
                     if hovered < n {
                         if let Some(row) = frame_items.get_mut(switch_rows_start + hovered) {
@@ -4986,6 +4999,15 @@ fn main() {
                     }
                     for i in 0..n {
                         let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+                        // a 28 px preview chip from the thumbnail array
+                        let mut chip = GlassParams::from_config(
+                            &glass_config,
+                            [width as f32, height as f32],
+                            [card_rect[0] as f32 + 26.0, cy],
+                            [28.0, 28.0],
+                        );
+                        chip.k[1] = (i + 1) as f32; // the thumbnail layer
+                        frame_items.push(chip);
                         frame_items.push(atlas_text_item(
                             &glass_config,
                             [width as f32, height as f32],
@@ -5318,6 +5340,9 @@ fn main() {
 
         if !OVERVIEW_OPEN.load(Ordering::SeqCst) {
             overview_captured = false;
+        }
+        if !SWITCH_OPEN.load(Ordering::SeqCst) {
+            switch_captured = false;
         }
         overview_anim.set(if OVERVIEW_OPEN.load(Ordering::SeqCst) {
             1.0
