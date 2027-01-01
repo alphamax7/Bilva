@@ -192,10 +192,10 @@ with the SHA-256 printed.
   app switcher (Ctrl+Alt+G), start menu, file panel, volume flyout, screenshots,
   the lock screen (Ctrl+Alt+L, follows the session lock), PC Settings
   (Ctrl+Alt+P, writes `bilva.toml`), the magnifier (Ctrl+Alt+Z), tiling.
-  Not implemented: the music widget, the tray (`ITrayNotify`), the actions of
-  the natural-language commands (they are parsed and printed), keyboard on the
-  non-search surfaces (start menu, settings, switcher are pointer-only), and a
-  hover/press animation beyond the pressed pill.
+  The tray is read through `ITrayNotify` (the icon texts are logged at start-up
+  and the menu bar shows a `tray N` pill) but the icons are not drawn yet.
+  Not implemented: the music widget, the actions of the natural-language
+  commands (they are parsed and printed).
 - The glass is primary-monitor only (the wallpaper now has one window per
   monitor); the two layers pick different adapters (Intel UHD for the glass,
   RTX 3050 for the wallpaper).

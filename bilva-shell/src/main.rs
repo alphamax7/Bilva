@@ -4829,6 +4829,14 @@ fn main() {
         {
             let items_status: Vec<bilva::menubar::StatusItem> = vec![
                 bilva::menubar::StatusItem {
+                    // the tray icons Explorer reported (ITrayNotify)
+                    title: format!(
+                        "tray {}",
+                        TRAY_ICONS.lock().map(|v| v.len()).unwrap_or(0)
+                    ),
+                    width: 64.0,
+                },
+                bilva::menubar::StatusItem {
                     title: match WIFI_CACHE.lock().ok().and_then(|c| c.clone()) {
                         Some((ssid, _)) => ssid.chars().take(12).collect::<String>(),
                         None if online() => "wifi".into(),
