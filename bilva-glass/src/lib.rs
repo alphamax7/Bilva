@@ -1041,3 +1041,22 @@ impl GlassRenderer {
         }
     }
 }
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn the_flow_params_match_the_shader_uniform() {
+        // n (vec4) + 12 * vec4 + 12 * vec4 = 16 + 192 + 192 = 400 bytes, 16-byte aligned
+        assert_eq!(std::mem::size_of::<FlowParams>(), 400);
+        assert_eq!(std::mem::align_of::<FlowParams>(), 16);
+        assert_eq!(std::mem::size_of::<GlassParams>(), 12 * 16);
+    }
+
+    #[test]
+    fn a_default_flow_has_no_neighbours() {
+        let f = FlowParams::default();
+        assert_eq!(f.n[0], 0.0);
+    }
+}

@@ -394,10 +394,20 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 
         var g = mix(refracted, tint, frosted_opacity);
 
+        // gMelt: how much of the shape at this pixel comes from the neighbours
+        // — where two pieces have flowed together there is no rectangle to
+        // look at (BubuOS drops the press light and the hairline there)
+        var mine = 1.0;
+        if (u.i.x < 1.5 && flow.n.x > 0.5) {
+            let own_sd = sd_round_rect(p, half_size, corner_radius);
+            let melt = max(own_sd - sd, 0.0);
+            mine = 1.0 - smoothstep(0.02, 0.6, melt);
+        }
+
         // press light: a white radial gradient, "overlay" blended
         if (u.i.x < 0.5 && u.j.x > 0.001) {
             let q = sat(length(p - u.j.yz) / max(u.j.w, 1.0));
-            let a = u.j.x * (1.0 - smoothstep(0.0, 1.0, q));
+            let a = u.j.x * mine * (1.0 - smoothstep(0.0, 1.0, q));
             let ov = sat3(2.0 * g);
             g = mix(g, ov, 0.55 * a) + vec3<f32>(0.08 * a);
         }
@@ -405,7 +415,7 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         let grain = (noise(px + vec2<f32>(time * 12.0, 0.0)) - 0.5) * grain_opacity;
         g += vec3<f32>(grain);
 
-        let hairline = 1.0 - smoothstep(0.0, 1.5, abs(sd));
+        let hairline = (1.0 - smoothstep(0.0, 1.5, abs(sd))) * mine;
         g += vec3<f32>(0.25 * hairline);
 
         glass_rgb = sat3(g);
