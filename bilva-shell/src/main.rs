@@ -1632,7 +1632,7 @@ unsafe extern "system" fn search_wndproc(
                 .and_then(|n| bilva::search::score(&query, n).map(|s| (n.clone(), s)))
                 .map(|(_, s)| s)
                 .unwrap_or(0);
-            if let Some(name) = ranked.first() {
+            if let Some(&name) = ranked.first() {
                 if app_score >= 60 {
                     if let Some((_, exe)) = APPS.iter().find(|(n, _)| *n == name) {
                         let ok = launch(exe);
@@ -4041,7 +4041,7 @@ fn main() {
         let mut dock_flows: Vec<FlowParams> =
             vec![FlowParams::default(); frame_items.len()];
         for i in 0..dock_laid.len().min(12) {
-            let (cx, scale) = dock_laid[i];
+            let (cx, _) = dock_laid[i];
             let mut f = FlowParams::default();
             f.n = [0.0, 10.0, i as f32, 0.0]; // k = 10 css px
             let mut count = 0usize;
