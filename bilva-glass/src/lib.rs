@@ -1051,7 +1051,7 @@ mod layout_tests {
         // n (vec4) + 12 * vec4 + 12 * vec4 = 16 + 192 + 192 = 400 bytes, 16-byte aligned
         assert_eq!(std::mem::size_of::<FlowParams>(), 400);
         assert_eq!(std::mem::align_of::<FlowParams>(), 16);
-        assert_eq!(std::mem::size_of::<GlassParams>(), 12 * 16);
+        assert_eq!(std::mem::size_of::<GlassParams>(), 11 * 16); // a..k
     }
 
     #[test]
