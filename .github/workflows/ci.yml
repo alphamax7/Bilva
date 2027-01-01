@@ -20,3 +20,17 @@ jobs:
       - run: cargo test --lib --test spec --test geometry_wgsl
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo fmt --all -- --check
+      # the three app crates: their own workspaces (check only — no GPU, no
+      # desktop on the runner, so no tests here)
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: bilva-glass
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: bilva-shell
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: bilva-wallpaper
+      - run: cargo fmt --all -- --check
+        working-directory: bilva-glass
+      - run: cargo fmt --all -- --check
+        working-directory: bilva-shell
+      - run: cargo fmt --all -- --check
+        working-directory: bilva-wallpaper

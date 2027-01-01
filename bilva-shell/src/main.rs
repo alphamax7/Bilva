@@ -90,6 +90,7 @@ const EVENT_OBJECT_SHOW: u32 = 0x8002;
 const WINEVENT_OUTOFCONTEXT: u32 = 0x0000;
 static OSD_HOOK: AtomicIsize = AtomicIsize::new(0);
 
+#[allow(clippy::too_many_arguments)] // the WinEventProc signature
 unsafe extern "system" fn osd_hook(
     _hook: isize,
     _event: u32,

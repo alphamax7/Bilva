@@ -662,6 +662,7 @@ fn reslot(hwnd: HWND) {
 /// A shell window was destroyed — Explorer is restarting. Post the re-slot to
 /// the window thread; the WinEvent callback runs on this thread's message
 /// loop, so it must not do the work itself.
+#[allow(clippy::too_many_arguments)] // the WinEventProc signature
 unsafe extern "system" fn on_object_destroy(
     _hook: isize,
     event: u32,
