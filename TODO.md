@@ -486,8 +486,11 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   (`fit()` drops what does not fit), or `tray 0`. **And a tray card
   (Ctrl+Alt+N):** the texts as rows (atlas rows 30..=37, `TEXT_ROWS` now 40),
   on the menu kit layer, fading in on the shared clock and flowing into each
-  other. **Left:** the icons themselves (HICON → pixels), the pinned
-  system-icon GUIDs, and `ShellServiceObject` (only when running as the shell).
+  other. **And the icons 2027-01-01:** the callback keeps each `HICON`
+  (`TRAY_HICONS`), and opening the card draws it into a 32×32 DIB with
+  `DrawIconEx(DI_NORMAL)` → RGBA → the thumbnail array, so each row has a 24 px
+  icon chip (`tray card: N icon(s) drawn`). **Left:** the pinned system-icon
+  GUIDs and `ShellServiceObject` (only when running as the shell).
 - [x] **`SHAppBarMessage`** — `ABM_NEW`/`QUERYPOS`/`SETPOS`/`REMOVE` with the
   `APPBARDATA` struct (the v3 callback is not needed: no auto-hide).
   **Was:** the `APPBARMSGDATAV3` callback and

@@ -193,9 +193,9 @@ with the SHA-256 printed.
   app switcher (Ctrl+Alt+G), start menu, file panel, volume flyout, screenshots,
   the lock screen (Ctrl+Alt+L, follows the session lock), PC Settings
   (Ctrl+Alt+P, writes `bilva.toml`), the magnifier (Ctrl+Alt+Z), tiling.
-  The tray is read through `ITrayNotify`: the icon texts are logged at start-up
-  and the menu bar shows the first three by name (or `tray 0`); the icons
-  themselves are not drawn yet.
+  The tray is read through `ITrayNotify`: the texts are logged at start-up, the
+  menu bar shows the first three by name (or `tray 0`), and Ctrl+Alt+N opens a
+  tray card with each icon (`DrawIconEx` → a 24 px chip) and its name.
   Not implemented: the music widget, the actions of the natural-language
   commands (they are parsed and printed).
 - The glass is primary-monitor only (the wallpaper now has one window per

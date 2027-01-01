@@ -1050,6 +1050,8 @@ static NOTIFY_CB: NotifyCb = NotifyCb {
 
 /// The tray icon texts collected from the callback.
 static TRAY_ICONS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// The tray icons' HICONs, in the same order as `TRAY_ICONS`.
+static TRAY_HICONS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
 
 unsafe extern "system" fn cb_query_interface(
     this: *mut NotifyCb,
@@ -1088,7 +1090,88 @@ unsafe extern "system" fn cb_notify(_this: *mut NotifyCb, _event: u32, item: *co
     if let Ok(mut v) = TRAY_ICONS.lock() {
         if !v.contains(&text) {
             v.push(text);
+            if let Ok(mut h) = TRAY_HICONS.lock() {
+                h.push((*item).h_icon as isize);
+            }
         }
+    }
+}
+
+/// Draw an HICON into a 32x32 DIB and scale it to the 512x288 thumbnail a
+/// tray chip samples (`DrawIconEx` with `DI_NORMAL`).
+fn icon_rgba(hicon: isize) -> Option<Vec<u8>> {
+    #[link(name = "user32")]
+    extern "system" {
+        fn DrawIconEx(
+            hdc: *mut c_void,
+            x: i32,
+            y: i32,
+            hicon: isize,
+            cx: i32,
+            cy: i32,
+            istep: u32,
+            hbr: *mut c_void,
+            flags: u32,
+        ) -> i32;
+    }
+    if hicon == 0 {
+        return None;
+    }
+    unsafe {
+        let screen = GetDC(null_mut());
+        if screen.is_null() {
+            return None;
+        }
+        let mem = CreateCompatibleDC(screen);
+        if mem.is_null() {
+            ReleaseDC(null_mut(), screen);
+            return None;
+        }
+        let (w, h) = (32i32, 32i32);
+        let bmi = BitmapInfoHeader {
+            bi_size: std::mem::size_of::<BitmapInfoHeader>() as u32,
+            bi_width: w,
+            bi_height: -h,
+            bi_planes: 1,
+            bi_bit_count: 32,
+            bi_compression: 0,
+            ..Default::default()
+        };
+        let mut bits: *mut c_void = null_mut();
+        let dib = CreateDIBSection(mem, &bmi, 0, &mut bits, null_mut(), 0);
+        if dib.is_null() || bits.is_null() {
+            DeleteDC(mem);
+            ReleaseDC(null_mut(), screen);
+            return None;
+        }
+        let old = SelectObject(mem, dib);
+        // DI_NORMAL = 3: the mask and the colour together
+        let ok = DrawIconEx(mem, 0, 0, hicon, w, h, 0, null_mut(), 3);
+        GdiFlush();
+        SelectObject(mem, old);
+        let mut out = None;
+        if ok != 0 {
+            let src = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize);
+            let (tw, th) = (512usize, 288usize);
+            let mut rgba = vec![0u8; tw * th * 4];
+            for ty in 0..th {
+                let sy = (ty * h as usize / th).min(h as usize - 1);
+                for tx in 0..tw {
+                    let sx = (tx * w as usize / tw).min(w as usize - 1);
+                    let si = (sy * w as usize + sx) * 4;
+                    let di = (ty * tw + tx) * 4;
+                    rgba[di] = src[si + 2];
+                    rgba[di + 1] = src[si + 1];
+                    rgba[di + 2] = src[si];
+                    rgba[di + 3] = 255;
+                }
+            }
+            out = Some(rgba);
+        }
+        DeleteObject(dib);
+        DeleteDC(mem);
+        ReleaseDC(null_mut(), screen);
+        out
     }
 }
 
@@ -3705,6 +3788,7 @@ fn main() {
     let mut dock_order_seen: Vec<usize> = (0..APPS.len()).collect();
     let mut overview_captured = false;
     let mut switch_captured = false;
+    let mut tray_captured = false;
     // the one clock every tween steps on
     let mut search_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut start_anim = bilva::anim::Tween::new(tokens.normal_speed());
@@ -5157,6 +5241,19 @@ fn main() {
             let tray_anim_start = frame_items.len();
             if TRAY_OPEN.load(Ordering::SeqCst) {
                 let n = TRAY_ICONS.lock().map(|v| v.len()).unwrap_or(0).min(8);
+                if n > 0 && !tray_captured {
+                    tray_captured = true;
+                    let mut shots = 0;
+                    if let Ok(hicons) = TRAY_HICONS.lock() {
+                        for (i, hicon) in hicons.iter().take(8).enumerate() {
+                            if let Some(rgba) = icon_rgba(*hicon) {
+                                glass.set_thumbnail(i as u32, 512, 288, &rgba);
+                                shots += 1;
+                            }
+                        }
+                    }
+                    println!("[shell] tray card: {shots} icon(s) drawn");
+                }
                 if n > 0 {
                     let card_w = 300i32;
                     let card_h = 16 + 40 * n as i32;
@@ -5182,10 +5279,19 @@ fn main() {
                     flow_row_sets.push((tray_rows_start, n));
                     for i in 0..n {
                         let cy = card_rect[1] as f32 + 16.0 + 40.0 * (i as f32 + 0.5);
+                        // the icon itself, a 24 px chip from the thumbnail array
+                        let mut chip = GlassParams::from_config(
+                            &glass_config,
+                            [width as f32, height as f32],
+                            [card_rect[0] as f32 + 26.0, cy],
+                            [24.0, 24.0],
+                        );
+                        chip.k[1] = (i + 1) as f32; // the thumbnail layer
+                        frame_items.push(chip);
                         frame_items.push(atlas_text_item(
                             &glass_config,
                             [width as f32, height as f32],
-                            [card_rect[0] as f32 + 12.0 + 60.0, cy],
+                            [card_rect[0] as f32 + 12.0 + 76.0, cy],
                             [120.0, 30.0],
                             30 + i,
                         ));
@@ -5465,6 +5571,9 @@ fn main() {
         }
         if !SWITCH_OPEN.load(Ordering::SeqCst) {
             switch_captured = false;
+        }
+        if !TRAY_OPEN.load(Ordering::SeqCst) {
+            tray_captured = false;
         }
         overview_anim.set(if OVERVIEW_OPEN.load(Ordering::SeqCst) {
             1.0
