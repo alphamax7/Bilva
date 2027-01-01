@@ -33,3 +33,10 @@ bilva-wallpaper/assets/DejaVuSansMono.ttf)
 No code was taken from Rainmeter, Lively Wallpaper, TranslucentTB or
 ModernFlyouts (GPL), from Themia, Nimi Places or 8GadgetPack (proprietary),
 from FancyWM (PolyForm Perimeter), or from Open-Shell's StartMenu.cpp.
+
+No code was taken from Impossible OS (GPL-3.0: design token values and the
+cached-acrylic recipe only), Seelen UI (AGPL-3.0: the taskbar guard protocol
+and WorkerW notes only), ManagedShell / RetroBar (Apache-2.0), windows-capture
+(MIT), Flow Launcher (MIT) or windows-rs (MIT OR Apache-2.0) — those were read
+for their ideas and their numbers; every line in this repository is Bilva's
+own, except the two entries above.

@@ -199,9 +199,9 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [x] `assets/DejaVu-LICENSE.txt` shipped with the font.
 - [x] No code copied from GPL tools (Rainmeter, Lively Wallpaper, TranslucentTB, ModernFlyouts), proprietary ones (Themia, Nimi Places, 8GadgetPack), FancyWM (PolyForm Perimeter), or Open-Shell's `StartMenu.cpp` (confidential header).
 - [x] MIT code (PowerToys, TaskbarX, Files, ModernFlyouts) is usable only with attribution — if any is borrowed.
-- [ ] If ManagedShell / RetroBar code is borrowed: `NOTICE` entry (Apache-2.0, same licence as Bilva) and the Apache-2.0 text kept (FINDINGS/retrobar-managed-shell.md).
-- [ ] If windows-capture, Flow Launcher or windows-rs code is borrowed: `NOTICE` entry (MIT; windows-rs is MIT OR Apache-2.0 — take the Apache-2.0 branch).
-- [ ] Seelen UI is **AGPL-3.0** — ideas only, no code (FINDINGS/seelen-ui.md).
+- [x] ManagedShell / RetroBar — **no code borrowed** (the tray and app-bar findings are notes only); `NOTICE` says so explicitly.
+- [x] windows-capture, Flow Launcher, windows-rs — **no code borrowed**; `NOTICE` says so.
+- [x] Seelen UI is **AGPL-3.0** — ideas only, no code; `NOTICE` says so. Impossible OS (GPL-3.0, token values only) is listed there too.
 
 ## Review fixes (2026-12-31)
 
