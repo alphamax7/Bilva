@@ -8,14 +8,15 @@ Bilva is two Rust binaries — `bilva-wallpaper` (the wallpaper host) and
 One GPU stack (wgpu), one look.
 
 Decided (Phase 0, 2026-12-31): **both** the wallpaper and the shell in one
-process, **Windows 11 24H2+ only**, **Rust + wgpu only** (no D3D11 island),
+process (built as two binaries — see *Known limits*), **Windows 11 24H2+ only**,
+**Rust + wgpu only** (no D3D11 island),
 and the wallpaper is a **theme system** with the ASCII shoreline as its first
 theme.
 
 **The engine is native — Rust and wgpu on Win32. No web technology inside it:**
 no WebView2, no HTML, no JavaScript, no browser process. (Lively's WebView2
 host is also where its biggest leaks came from — `FINDINGS/lively.md`.) The
-whole UI is drawn by the one GPU process.
+whole UI is drawn by wgpu.
 
 > **Status (2026-12-31): the core runs.** The wallpaper host puts the 7-pass
 > ASCII shoreline behind the desktop icons at ~35 fps; the glass shell draws
@@ -111,9 +112,9 @@ cd bilva-wallpaper && cargo test                  # one 1920x1080 frame of the s
 cd bilva-wallpaper && cargo run --bin frame -- out.ppm 3.0
 cd bilva-wallpaper && cargo run --release --bin bilva-wallpaper   # the wallpaper on the desktop
 
-cd bilva-glass && cargo test                      # 8 render tests: glass items, shapes, text, hot reload, config, flow.wgsl compile
+cd bilva-glass && cargo test                      # 9 render tests: glass items, shapes, text, hot reload, config, flow.wgsl compile, the wallpaper selector
 
-cd bilva-shell && cargo test                    # 12 unit tests: mean_of, crop_rgba, write_ppm, glass_rects, card_rows, clock, text_sdf, subtract_rect
+cd bilva-shell && cargo test                    # 14 unit tests: mean_of, crop_rgba, write_ppm, glass_rects, card_rows, clock, text_sdf, subtract_rect
 cd bilva-shell && cargo run --release             # the glass shell over the desktop
 #   $env:BILVA_REFRESH_MS = "1000"  (PowerShell) refreshes the backdrop every second
 #   bilva.toml (see bilva.toml.example) sets the glass numbers; edit it while running
@@ -166,8 +167,9 @@ with the SHA-256 printed.
   until the item moves.
 - The shell features are glass surfaces with their maths wired (dock, search,
   widgets, menu bar, notifications, overview, flyouts, tiling, file panel,
-  start menu); launching apps, typing in the search field and live window
-  thumbnails are not implemented.
+  start menu); the dock and the start menu launch apps and the search field
+  takes typing. Not implemented: live window thumbnails in the overview, real
+  volume/brightness values, and the actions of the natural-language commands.
 - One monitor only for the glass (the wallpaper covers the virtual screen);
   the two layers pick different adapters (Intel UHD for the glass, RTX 3050
   for the wallpaper).
