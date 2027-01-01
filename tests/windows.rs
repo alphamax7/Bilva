@@ -1220,7 +1220,11 @@ fn the_bubuos_exclusion_recipe_shows_the_desktop_behind_the_window() {
         let recipes: [(&str, u32); 1] = [("bubuos helper 0x08080088", 0x0808_0088)];
         for (name, ex) in recipes {
             let hwnd = create_test_window(ex, WS_POPUP | WS_VISIBLE, width, height);
-            assert!(!hwnd.is_null(), "CreateWindowExW failed: {}", GetLastError());
+            assert!(
+                !hwnd.is_null(),
+                "CreateWindowExW failed: {}",
+                GetLastError()
+            );
             assert!(
                 SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) != 0,
                 "SetLayeredWindowAttributes failed: {}",
@@ -1339,7 +1343,11 @@ fn an_excluded_dcomp_window_shows_the_desktop_in_the_capture() {
             width,
             height,
         );
-        assert!(!hwnd.is_null(), "CreateWindowExW failed: {}", GetLastError());
+        assert!(
+            !hwnd.is_null(),
+            "CreateWindowExW failed: {}",
+            GetLastError()
+        );
         assert!(
             SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) != 0,
             "SetLayeredWindowAttributes failed: {}",
@@ -1389,15 +1397,15 @@ fn an_excluded_dcomp_window_shows_the_desktop_in_the_capture() {
         let desc = SwapChainDesc1 {
             width: width as u32,
             height: height as u32,
-            format: 87,          // DXGI_FORMAT_B8G8R8A8_UNORM
+            format: 87, // DXGI_FORMAT_B8G8R8A8_UNORM
             stereo: 0,
             sample_count: 1,
             sample_quality: 0,
-            buffer_usage: 0x20,  // DXGI_USAGE_RENDER_TARGET_OUTPUT
+            buffer_usage: 0x20, // DXGI_USAGE_RENDER_TARGET_OUTPUT
             buffer_count: 2,
-            scaling: 0,          // DXGI_SCALING_STRETCH
-            swap_effect: 4,      // DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL
-            alpha_mode: 1,       // DXGI_ALPHA_MODE_PREMULTIPLIED
+            scaling: 0,     // DXGI_SCALING_STRETCH
+            swap_effect: 4, // DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL
+            alpha_mode: 1,  // DXGI_ALPHA_MODE_PREMULTIPLIED
             flags: 0,
         };
         let mut swapchain: *mut c_void = null_mut();
@@ -1435,8 +1443,7 @@ fn an_excluded_dcomp_window_shows_the_desktop_in_the_capture() {
             std::mem::transmute(slot(visual, 15));
         let set_root: extern "system" fn(*mut c_void, *mut c_void) -> i32 =
             std::mem::transmute(slot(target, 3));
-        let commit: extern "system" fn(*mut c_void) -> i32 =
-            std::mem::transmute(slot(dcomp, 3));
+        let commit: extern "system" fn(*mut c_void) -> i32 = std::mem::transmute(slot(dcomp, 3));
         assert_eq!(set_content(visual, swapchain), 0, "SetContent failed");
         assert_eq!(set_root(target, visual), 0, "SetRoot failed");
         assert_eq!(commit(dcomp), 0, "Commit failed");

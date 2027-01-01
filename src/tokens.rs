@@ -183,7 +183,10 @@ impl Tokens {
                 Some((k, v)) => (k.trim().trim_matches('"'), v.trim()),
                 None => continue,
             };
-            let v: f32 = match value.trim_matches(|c| c == '"' || c == '[' || c == ']').parse() {
+            let v: f32 = match value
+                .trim_matches(|c| c == '"' || c == '[' || c == ']')
+                .parse()
+            {
                 Ok(v) => v,
                 Err(_) => continue,
             };

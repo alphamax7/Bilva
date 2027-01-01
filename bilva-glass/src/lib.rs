@@ -329,16 +329,11 @@ impl GlassRenderer {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
+        // a 2D array view: every other field is the default (swizzle included)
         let thumbs_view = thumbs.create_view(&wgpu::TextureViewDescriptor {
             label: Some("thumbs view"),
-            format: None,
             dimension: Some(wgpu::TextureViewDimension::D2Array),
-            usage: None,
-            aspect: wgpu::TextureAspect::All,
-            base_mip_level: 0,
-            mip_level_count: None,
-            base_array_layer: 0,
-            array_layer_count: None,
+            ..Default::default()
         });
 
         // the wallpaper texture, 1x1 until set_wallpaper is called (Spike H)

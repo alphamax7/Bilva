@@ -93,7 +93,10 @@ impl Placements {
             if nums.len() != 6 {
                 continue;
             }
-            let n: Vec<i32> = nums[..5].iter().filter_map(|s| s.parse::<i32>().ok()).collect();
+            let n: Vec<i32> = nums[..5]
+                .iter()
+                .filter_map(|s| s.parse::<i32>().ok())
+                .collect();
             let sum: u32 = match nums[5].parse::<u32>() {
                 Ok(v) => v,
                 Err(_) => continue,
@@ -151,7 +154,16 @@ mod tests {
     fn a_placement_round_trips_through_the_text() {
         let mut ps = Placements::new();
         ps.set("Notepad", p());
-        ps.set("Calculator", Placement { x: 1, y: 2, w: 300, h: 400, maximised: true });
+        ps.set(
+            "Calculator",
+            Placement {
+                x: 1,
+                y: 2,
+                w: 300,
+                h: 400,
+                maximised: true,
+            },
+        );
         let text = ps.to_text();
         let back = Placements::from_text(&text);
         assert_eq!(back, ps);

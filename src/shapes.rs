@@ -264,7 +264,10 @@ mod tests {
         let out = [HALF[0] + 4.0, 0.0];
         let tail = bubble_sd_dir(out, HALF, R, TailDir::Right, 0.0, 12.0);
         let plain = sd_round_rect(out, HALF, R);
-        assert!(tail < plain, "the right tail should reach out: {tail} vs {plain}");
+        assert!(
+            tail < plain,
+            "the right tail should reach out: {tail} vs {plain}"
+        );
     }
 
     #[test]
@@ -272,6 +275,9 @@ mod tests {
         let out = [-HALF[0] - 4.0, 0.0];
         let tail = bubble_sd_dir(out, HALF, R, TailDir::Left, 0.0, 12.0);
         let plain = sd_round_rect(out, HALF, R);
-        assert!(tail < plain, "the left tail should reach out: {tail} vs {plain}");
+        assert!(
+            tail < plain,
+            "the left tail should reach out: {tail} vs {plain}"
+        );
     }
 }

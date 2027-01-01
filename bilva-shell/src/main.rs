@@ -386,8 +386,15 @@ fn wifi_status() -> Option<(String, u32)> {
             let mut size: u32 = 0;
             let mut data: *mut c_void = null_mut();
             let mut optype: u32 = 0;
-            if WlanQueryInterface(handle, entry, 7, null_mut(), &mut size, &mut data, &mut optype)
-                != 0
+            if WlanQueryInterface(
+                handle,
+                entry,
+                7,
+                null_mut(),
+                &mut size,
+                &mut data,
+                &mut optype,
+            ) != 0
                 || data.is_null()
             {
                 continue;
@@ -397,8 +404,8 @@ fn wifi_status() -> Option<(String, u32)> {
             // wlanSignalQuality at 572 (after bssType 4, bssid 8, phy 4, index 4)
             let p = data as *const u8;
             let len = (*(p.add(516) as *const u32) as usize).min(32);
-            let ssid = String::from_utf8_lossy(std::slice::from_raw_parts(p.add(520), len))
-                .to_string();
+            let ssid =
+                String::from_utf8_lossy(std::slice::from_raw_parts(p.add(520), len)).to_string();
             let signal = *(p.add(572) as *const u32);
             WlanFreeMemory(data);
             out = Some((ssid, signal));
@@ -1284,7 +1291,10 @@ fn notification_items(
         out.push(atlas_text_item(
             glass_config,
             [width, height],
-            [cx - card_w / 2.0 + 24.0 + 60.0, cy - card_h / 2.0 + 24.0 + row * (i as f32 + 0.5)],
+            [
+                cx - card_w / 2.0 + 24.0 + 60.0,
+                cy - card_h / 2.0 + 24.0 + row * (i as f32 + 0.5),
+            ],
             [120.0, 30.0],
             15 + i,
         ));
@@ -1730,15 +1740,22 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
         println!(
             "[shell] volume flyout {} (volume {}, brightness {})",
             if open { "open" } else { "closed" },
-            master_volume().map(|v| format!("{v}%")).unwrap_or_else(|| "n/a".into()),
-            monitor_brightness().map(|b| format!("{b}%")).unwrap_or_else(|| "n/a".into()),
+            master_volume()
+                .map(|v| format!("{v}%"))
+                .unwrap_or_else(|| "n/a".into()),
+            monitor_brightness()
+                .map(|b| format!("{b}%"))
+                .unwrap_or_else(|| "n/a".into()),
         );
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_SWITCH as usize {
         let open = !SWITCH_OPEN.load(Ordering::SeqCst);
         SWITCH_OPEN.store(open, Ordering::SeqCst);
-        println!("[shell] app switcher {}", if open { "open" } else { "closed" });
+        println!(
+            "[shell] app switcher {}",
+            if open { "open" } else { "closed" }
+        );
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_LOUPE as usize {
@@ -1750,7 +1767,10 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
     if msg == WM_HOTKEY && wparam == HOTKEY_LOCK as usize {
         let open = !LOCK_OPEN.load(Ordering::SeqCst);
         LOCK_OPEN.store(open, Ordering::SeqCst);
-        println!("[shell] lock screen {}", if open { "open" } else { "closed" });
+        println!(
+            "[shell] lock screen {}",
+            if open { "open" } else { "closed" }
+        );
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_SETTINGS as usize {
@@ -2052,8 +2072,7 @@ const VK_ESCAPE: usize = 0x1B;
 const VK_DOWN_KEY: usize = 0x28;
 const VK_UP_KEY: usize = 0x26;
 /// The selected row of the search results (arrow keys move it, Enter opens it).
-static SEARCH_SEL: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
+static SEARCH_SEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// The ranked app matches for the current query.
 fn ranked_apps(query: &str) -> Vec<&'static str> {
@@ -2115,7 +2134,9 @@ unsafe extern "system" fn search_wndproc(
                 .first()
                 .and_then(|n| bilva::search::score(&query, n))
                 .unwrap_or(0);
-            let sel = SEARCH_SEL.load(Ordering::SeqCst).min(ranked.len().saturating_sub(1));
+            let sel = SEARCH_SEL
+                .load(Ordering::SeqCst)
+                .min(ranked.len().saturating_sub(1));
             let chosen = ranked.get(sel).copied().or(ranked.first().copied());
             if let Some(name) = chosen {
                 if app_score >= 60 || sel > 0 {
@@ -2131,7 +2152,10 @@ unsafe extern "system" fn search_wndproc(
             }
             // no app matches well: Everything first (instant), then the walk
             if let Some(hits) = everything_search(&query, 5) {
-                println!("[shell] search \"{query}\" -> Everything: {} hit(s)", hits.len());
+                println!(
+                    "[shell] search \"{query}\" -> Everything: {} hit(s)",
+                    hits.len()
+                );
                 for hit in hits.iter().take(5) {
                     println!("[shell]   {hit}");
                 }
@@ -2417,8 +2441,7 @@ static DOCK_MENU_CLICK: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(usize::MAX);
 static DOCK_MENU_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
 /// When the menu closes by itself (a few seconds without a click).
-static DOCK_MENU_UNTIL: std::sync::Mutex<Option<std::time::Instant>> =
-    std::sync::Mutex::new(None);
+static DOCK_MENU_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 const DOCK_MENU_ROWS: [&str; 2] = ["Close windows", "Hide from dock"];
 
 /// The dock menu row under the pointer, or MAX.
@@ -2885,7 +2908,11 @@ fn main() {
         .unwrap_or_default();
     println!(
         "[shell] tokens from {} (normal motion {} ms)",
-        if tokens_path.exists() { "tokens.json" } else { "defaults" },
+        if tokens_path.exists() {
+            "tokens.json"
+        } else {
+            "defaults"
+        },
         tokens.motion.normal_ms
     );
     let config_path = std::path::Path::new("bilva.toml");
@@ -3756,8 +3783,7 @@ fn main() {
                 // excluded from the capture → nothing to skip, the backdrop is
                 // live behind the glass; if the exclusion was refused, fall
                 // back to skipping the glass rects
-                let avoid: Vec<(i32, i32, i32, i32)> = if OVERLAY_EXCLUDED.load(Ordering::SeqCst)
-                {
+                let avoid: Vec<(i32, i32, i32, i32)> = if OVERLAY_EXCLUDED.load(Ordering::SeqCst) {
                     Vec::new()
                 } else {
                     glass_rects(&last_items, 70)
@@ -3781,30 +3807,30 @@ fn main() {
                             ) {
                                 None => {}
                                 Some(box_) => {
-                                let patch = bilva::dirty::blur_patch(
-                                    box_,
-                                    glass_config.blur_radius.round().max(1.0) as u32,
-                                    screen,
-                                );
-                                if bilva::dirty::is_worth_patching(patch, screen) {
-                                    let [px, py, pw, ph] = patch;
-                                    let mut sub =
-                                        vec![0u8; (pw as usize * ph as usize * 4) as usize];
-                                    for row_i in 0..ph as usize {
-                                        let src = ((py as usize + row_i) * width as usize
-                                            + px as usize)
-                                            * 4;
-                                        let dst = row_i * pw as usize * 4;
-                                        sub[dst..dst + pw as usize * 4].copy_from_slice(
-                                            &backdrop[src..src + pw as usize * 4],
-                                        );
+                                    let patch = bilva::dirty::blur_patch(
+                                        box_,
+                                        glass_config.blur_radius.round().max(1.0) as u32,
+                                        screen,
+                                    );
+                                    if bilva::dirty::is_worth_patching(patch, screen) {
+                                        let [px, py, pw, ph] = patch;
+                                        let mut sub =
+                                            vec![0u8; (pw as usize * ph as usize * 4) as usize];
+                                        for row_i in 0..ph as usize {
+                                            let src = ((py as usize + row_i) * width as usize
+                                                + px as usize)
+                                                * 4;
+                                            let dst = row_i * pw as usize * 4;
+                                            sub[dst..dst + pw as usize * 4].copy_from_slice(
+                                                &backdrop[src..src + pw as usize * 4],
+                                            );
+                                        }
+                                        glass.update_backdrop_region(px, py, pw, ph, &sub);
+                                    } else {
+                                        glass.set_backdrop(&backdrop);
                                     }
-                                    glass.update_backdrop_region(px, py, pw, ph, &sub);
-                                } else {
-                                    glass.set_backdrop(&backdrop);
+                                    prev_backdrop.clone_from(&backdrop);
                                 }
-                                prev_backdrop.clone_from(&backdrop);
-                            }
                             }
                         }
                     }
@@ -3876,8 +3902,7 @@ fn main() {
                 // excluded from the capture → nothing to skip, the backdrop is
                 // live behind the glass; if the exclusion was refused, fall
                 // back to skipping the glass rects
-                let avoid: Vec<(i32, i32, i32, i32)> = if OVERLAY_EXCLUDED.load(Ordering::SeqCst)
-                {
+                let avoid: Vec<(i32, i32, i32, i32)> = if OVERLAY_EXCLUDED.load(Ordering::SeqCst) {
                     Vec::new()
                 } else {
                     glass_rects(&last_items, 70)
@@ -3907,8 +3932,7 @@ fn main() {
                 // excluded from the capture → nothing to skip, the backdrop is
                 // live behind the glass; if the exclusion was refused, fall
                 // back to skipping the glass rects
-                let avoid: Vec<(i32, i32, i32, i32)> = if OVERLAY_EXCLUDED.load(Ordering::SeqCst)
-                {
+                let avoid: Vec<(i32, i32, i32, i32)> = if OVERLAY_EXCLUDED.load(Ordering::SeqCst) {
                     Vec::new()
                 } else {
                     glass_rects(&last_items, 70)
@@ -3948,8 +3972,7 @@ fn main() {
                 // excluded from the capture → nothing to skip, the backdrop is
                 // live behind the glass; if the exclusion was refused, fall
                 // back to skipping the glass rects
-                let avoid: Vec<(i32, i32, i32, i32)> = if OVERLAY_EXCLUDED.load(Ordering::SeqCst)
-                {
+                let avoid: Vec<(i32, i32, i32, i32)> = if OVERLAY_EXCLUDED.load(Ordering::SeqCst) {
                     Vec::new()
                 } else {
                     glass_rects(&last_items, 70)
@@ -4536,132 +4559,150 @@ fn main() {
                 frame_items.push(pill);
             }
         }
-        flyout_anim.set(if FLYOUT_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        flyout_anim.set(if FLYOUT_OPEN.load(Ordering::SeqCst) {
+            1.0
+        } else {
+            0.0
+        });
         let flyout_anim_a = flyout_anim.step(frame_dt);
         if flyout_anim_a > 0.01 {
             let flyout_anim_start = frame_items.len();
             if FLYOUT_OPEN.load(Ordering::SeqCst) {
-
-            // the volume flyout: placed above the tray icon (bottom right)
-            let tray = [width as i32 - 60, height as i32 - 40, 24, 24];
-            let r = bilva::flyouts::place_above(tray, [320, 90], [width as i32, height as i32], 8);
-            let cx = r[0] as f32 + r[2] as f32 / 2.0;
-            let cy = r[1] as f32 + r[3] as f32 / 2.0;
-            let card = GlassParams::from_config(
-                &glass_config,
-                [width as f32, height as f32],
-                [cx, cy],
-                [r[2] as f32, r[3] as f32],
+                // the volume flyout: placed above the tray icon (bottom right)
+                let tray = [width as i32 - 60, height as i32 - 40, 24, 24];
+                let r =
+                    bilva::flyouts::place_above(tray, [320, 90], [width as i32, height as i32], 8);
+                let cx = r[0] as f32 + r[2] as f32 / 2.0;
+                let cy = r[1] as f32 + r[3] as f32 / 2.0;
+                let card = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [cx, cy],
+                    [r[2] as f32, r[3] as f32],
+                );
+                frame_items.push(card);
+                // the level bar: the real master volume (winmm), not a fixed pill
+                let volume = master_volume().unwrap_or(50) as f32 / 100.0;
+                let bar_w = ((r[2] as f32 - 48.0) * volume).max(14.0);
+                let mut level = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [r[0] as f32 + 24.0 + bar_w / 2.0, cy + 12.0],
+                    [bar_w, 14.0],
+                );
+                level.i[0] = 1.0; // the level bar, a pill
+                frame_items.push(level);
+            }
+            fade_slide(
+                &mut frame_items,
+                flyout_anim_start,
+                flyout_anim_a,
+                flyout_anim.eased(),
+                -24.0,
             );
-            frame_items.push(card);
-            // the level bar: the real master volume (winmm), not a fixed pill
-            let volume = master_volume().unwrap_or(50) as f32 / 100.0;
-            let bar_w = ((r[2] as f32 - 48.0) * volume).max(14.0);
-            let mut level = GlassParams::from_config(
-                &glass_config,
-                [width as f32, height as f32],
-                [r[0] as f32 + 24.0 + bar_w / 2.0, cy + 12.0],
-                [bar_w, 14.0],
-            );
-            level.i[0] = 1.0; // the level bar, a pill
-            frame_items.push(level);
-                    }
-            fade_slide(&mut frame_items, flyout_anim_start, flyout_anim_a, flyout_anim.eased(), -24.0);
         }
 
         // the app switcher: the state store's windows, a click brings one to
         // the front
-        switch_anim.set(if SWITCH_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        switch_anim.set(if SWITCH_OPEN.load(Ordering::SeqCst) {
+            1.0
+        } else {
+            0.0
+        });
         let switch_anim_a = switch_anim.step(frame_dt);
         if switch_anim_a > 0.01 {
             let switch_anim_start = frame_items.len();
             if SWITCH_OPEN.load(Ordering::SeqCst) {
-
-            let wins: Vec<(isize, String)> = STATE
-                .lock()
-                .ok()
-                .and_then(|g| {
-                    g.as_ref().map(|st| {
-                        st.windows
-                            .iter()
-                            .take(8)
-                            .map(|w| (w.hwnd, w.title.clone()))
-                            .collect::<Vec<_>>()
+                let wins: Vec<(isize, String)> = STATE
+                    .lock()
+                    .ok()
+                    .and_then(|g| {
+                        g.as_ref().map(|st| {
+                            st.windows
+                                .iter()
+                                .take(8)
+                                .map(|w| (w.hwnd, w.title.clone()))
+                                .collect::<Vec<_>>()
+                        })
                     })
-                })
-                .unwrap_or_default();
-            if let Ok(mut list) = SWITCH_LIST.lock() {
-                *list = wins.iter().map(|(h, _)| *h).collect();
-            }
-            if !wins.is_empty() {
-                let n = wins.len();
-                let card_w = 420i32;
-                let card_h = 16 + 44 * n as i32;
-                let card_rect = [
-                    (width as i32 - card_w) / 2,
-                    (height as i32 - card_h) / 2,
-                    card_w,
-                    card_h,
-                ];
-                let card = GlassParams::from_config(
-                    &glass_config,
-                    [width as f32, height as f32],
-                    [
-                        card_rect[0] as f32 + card_w as f32 / 2.0,
-                        card_rect[1] as f32 + card_h as f32 / 2.0,
-                    ],
-                    [card_w as f32, card_h as f32],
-                );
-                frame_items.push(card);
-                let switch_rows_start = frame_items.len();
-                frame_items.extend(card_rows(
-                    card_rect,
-                    n,
-                    &glass_config,
-                    [width as f32, height as f32],
-                ));
-                let hovered = SWITCH_HOVER.load(Ordering::SeqCst);
-                if hovered < n {
-                    if let Some(row) = frame_items.get_mut(switch_rows_start + hovered) {
-                        row.j[0] = 0.55;
-                    }
+                    .unwrap_or_default();
+                if let Ok(mut list) = SWITCH_LIST.lock() {
+                    *list = wins.iter().map(|(h, _)| *h).collect();
                 }
-                for i in 0..n {
-                    let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
-                    frame_items.push(atlas_text_item(
+                if !wins.is_empty() {
+                    let n = wins.len();
+                    let card_w = 420i32;
+                    let card_h = 16 + 44 * n as i32;
+                    let card_rect = [
+                        (width as i32 - card_w) / 2,
+                        (height as i32 - card_h) / 2,
+                        card_w,
+                        card_h,
+                    ];
+                    let card = GlassParams::from_config(
                         &glass_config,
                         [width as f32, height as f32],
-                        [card_rect[0] as f32 + 12.0 + 80.0, cy],
-                        [160.0, 40.0],
-                        19 + i,
+                        [
+                            card_rect[0] as f32 + card_w as f32 / 2.0,
+                            card_rect[1] as f32 + card_h as f32 / 2.0,
+                        ],
+                        [card_w as f32, card_h as f32],
+                    );
+                    frame_items.push(card);
+                    let switch_rows_start = frame_items.len();
+                    frame_items.extend(card_rows(
+                        card_rect,
+                        n,
+                        &glass_config,
+                        [width as f32, height as f32],
                     ));
-                }
-                if let Ok(list) = SWITCH_HWNDS.lock() {
-                    for (i, h) in list.iter().enumerate().take(n) {
-                        let h = *h as Hwnd;
-                        if h.is_null() {
-                            continue;
+                    let hovered = SWITCH_HOVER.load(Ordering::SeqCst);
+                    if hovered < n {
+                        if let Some(row) = frame_items.get_mut(switch_rows_start + hovered) {
+                            row.j[0] = 0.55;
                         }
-                        let y = card_rect[1] + 16 + 44 * i as i32;
-                        unsafe {
-                            SetWindowPos(
-                                h,
-                                HWND_TOPMOST,
-                                card_rect[0] + 8,
-                                y,
-                                card_w - 16,
-                                36,
-                                SWP_NOACTIVATE,
-                            );
-                            ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+                    }
+                    for i in 0..n {
+                        let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+                        frame_items.push(atlas_text_item(
+                            &glass_config,
+                            [width as f32, height as f32],
+                            [card_rect[0] as f32 + 12.0 + 80.0, cy],
+                            [160.0, 40.0],
+                            19 + i,
+                        ));
+                    }
+                    if let Ok(list) = SWITCH_HWNDS.lock() {
+                        for (i, h) in list.iter().enumerate().take(n) {
+                            let h = *h as Hwnd;
+                            if h.is_null() {
+                                continue;
+                            }
+                            let y = card_rect[1] + 16 + 44 * i as i32;
+                            unsafe {
+                                SetWindowPos(
+                                    h,
+                                    HWND_TOPMOST,
+                                    card_rect[0] + 8,
+                                    y,
+                                    card_w - 16,
+                                    36,
+                                    SWP_NOACTIVATE,
+                                );
+                                ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+                            }
                         }
                     }
                 }
             }
-                    }
-            fade_slide(&mut frame_items, switch_anim_start, switch_anim_a, switch_anim.eased(), -24.0);
-        }
- else if let Ok(list) = SWITCH_HWNDS.lock() {
+            fade_slide(
+                &mut frame_items,
+                switch_anim_start,
+                switch_anim_a,
+                switch_anim.eased(),
+                -24.0,
+            );
+        } else if let Ok(list) = SWITCH_HWNDS.lock() {
             for h in list.iter() {
                 unsafe { ShowWindowAsync(*h as Hwnd, SW_HIDE) };
             }
@@ -4700,24 +4741,29 @@ fn main() {
         if lock_anim_a > 0.01 {
             let lock_anim_start = frame_items.len();
             if LOCK_OPEN.load(Ordering::SeqCst) {
-
-            let mut card = GlassParams::from_config(
-                &glass_config,
-                [width as f32, height as f32],
-                [width as f32 / 2.0, height as f32 / 2.0],
-                [width as f32, height as f32],
+                let mut card = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [width as f32 / 2.0, height as f32 / 2.0],
+                    [width as f32, height as f32],
+                );
+                card.e[1] = 0.0; // square: it covers the screen
+                frame_items.push(card);
+                frame_items.push(atlas_text_item(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [width as f32 / 2.0, height as f32 / 2.0],
+                    [320.0, 80.0],
+                    27,
+                ));
+            }
+            fade_slide(
+                &mut frame_items,
+                lock_anim_start,
+                lock_anim_a,
+                lock_anim.eased(),
+                -24.0,
             );
-            card.e[1] = 0.0; // square: it covers the screen
-            frame_items.push(card);
-            frame_items.push(atlas_text_item(
-                &glass_config,
-                [width as f32, height as f32],
-                [width as f32 / 2.0, height as f32 / 2.0],
-                [320.0, 80.0],
-                27,
-            ));
-                    }
-            fade_slide(&mut frame_items, lock_anim_start, lock_anim_a, lock_anim.eased(), -24.0);
         }
 
 
@@ -4726,117 +4772,135 @@ fn main() {
         if start_anim_a > 0.01 {
             let start_anim_start = frame_items.len();
             if START_OPEN.load(Ordering::SeqCst) {
-
-            // the start menu: a card with a row per app
-            let card_rect = [24, height as i32 - 560, 420, 520];
-            let mut card = GlassParams::from_config(
-                &glass_config,
-                [width as f32, height as f32],
-                [
-                    card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
-                    card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
-                ],
-                [card_rect[2] as f32, card_rect[3] as f32],
-            );
-            card.k[2] = 2.0; // the kit layer: a menu
-            frame_items.push(card);
-            let start_rows_start = frame_items.len();
-            frame_items.extend(card_rows(
-                card_rect,
-                8,
-                &glass_config,
-                [width as f32, height as f32],
-            ));
-            // the hover highlight: the row under the pointer lights up
-            let hovered = START_HOVER.load(Ordering::SeqCst);
-            if hovered < APPS.len() {
-                if let Some(row) = frame_items.get_mut(start_rows_start + hovered) {
-                    row.j[0] = 0.55; // the press light, as on a dock press
-                }
-            }
-            // the app names, one atlas row each (rows 1..=6)
-            for i in 0..APPS.len().min(6) {
-                let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
-                frame_items.push(atlas_text_item(
+                // the start menu: a card with a row per app
+                let card_rect = [24, height as i32 - 560, 420, 520];
+                let mut card = GlassParams::from_config(
                     &glass_config,
                     [width as f32, height as f32],
-                    [card_rect[0] as f32 + 12.0 + 60.0, cy],
-                    [120.0, 30.0],
-                    1 + i,
+                    [
+                        card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
+                        card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
+                    ],
+                    [card_rect[2] as f32, card_rect[3] as f32],
+                );
+                card.k[2] = 2.0; // the kit layer: a menu
+                frame_items.push(card);
+                let start_rows_start = frame_items.len();
+                frame_items.extend(card_rows(
+                    card_rect,
+                    8,
+                    &glass_config,
+                    [width as f32, height as f32],
                 ));
-            }
+                // the hover highlight: the row under the pointer lights up
+                let hovered = START_HOVER.load(Ordering::SeqCst);
+                if hovered < APPS.len() {
+                    if let Some(row) = frame_items.get_mut(start_rows_start + hovered) {
+                        row.j[0] = 0.55; // the press light, as on a dock press
                     }
-            fade_slide(&mut frame_items, start_anim_start, start_anim_a, start_anim.eased(), -24.0);
+                }
+                // the app names, one atlas row each (rows 1..=6)
+                for i in 0..APPS.len().min(6) {
+                    let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+                    frame_items.push(atlas_text_item(
+                        &glass_config,
+                        [width as f32, height as f32],
+                        [card_rect[0] as f32 + 12.0 + 60.0, cy],
+                        [120.0, 30.0],
+                        1 + i,
+                    ));
+                }
+            }
+            fade_slide(
+                &mut frame_items,
+                start_anim_start,
+                start_anim_a,
+                start_anim.eased(),
+                -24.0,
+            );
         }
 
         // PC Settings: the glass numbers as rows; a click steps the value and
         // writes bilva.toml
-        settings_anim.set(if SETTINGS_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        settings_anim.set(if SETTINGS_OPEN.load(Ordering::SeqCst) {
+            1.0
+        } else {
+            0.0
+        });
         let settings_anim_a = settings_anim.step(frame_dt);
         if settings_anim_a > 0.01 {
             let settings_anim_start = frame_items.len();
             if SETTINGS_OPEN.load(Ordering::SeqCst) {
-
-            let card_rect = [width as i32 - 500, 120, 440, 16 + 44 * SETTINGS_ROWS.len() as i32];
-            let mut card = GlassParams::from_config(
-                &glass_config,
-                [width as f32, height as f32],
-                [
-                    card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
-                    card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
-                ],
-                [card_rect[2] as f32, card_rect[3] as f32],
-            );
-            card.k[2] = 2.0; // the kit layer: a menu
-            frame_items.push(card);
-            let settings_rows_start = frame_items.len();
-            frame_items.extend(card_rows(
-                card_rect,
-                SETTINGS_ROWS.len(),
-                &glass_config,
-                [width as f32, height as f32],
-            ));
-            let hovered = SETTINGS_HOVER.load(Ordering::SeqCst);
-            if hovered < SETTINGS_ROWS.len() {
-                if let Some(row) = frame_items.get_mut(settings_rows_start + hovered) {
-                    row.j[0] = 0.55;
-                }
-            }
-            for i in 0..SETTINGS_ROWS.len() {
-                let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
-                frame_items.push(atlas_text_item(
+                let card_rect = [
+                    width as i32 - 500,
+                    120,
+                    440,
+                    16 + 44 * SETTINGS_ROWS.len() as i32,
+                ];
+                let mut card = GlassParams::from_config(
                     &glass_config,
                     [width as f32, height as f32],
-                    [card_rect[0] as f32 + 12.0 + 70.0, cy],
-                    [140.0, 35.0],
-                    7 + i,
+                    [
+                        card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
+                        card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
+                    ],
+                    [card_rect[2] as f32, card_rect[3] as f32],
+                );
+                card.k[2] = 2.0; // the kit layer: a menu
+                frame_items.push(card);
+                let settings_rows_start = frame_items.len();
+                frame_items.extend(card_rows(
+                    card_rect,
+                    SETTINGS_ROWS.len(),
+                    &glass_config,
+                    [width as f32, height as f32],
                 ));
-            }
-            if let Ok(list) = SETTINGS_HWNDS.lock() {
-                for (i, h) in list.iter().enumerate() {
-                    let h = *h as Hwnd;
-                    if h.is_null() {
-                        continue;
+                let hovered = SETTINGS_HOVER.load(Ordering::SeqCst);
+                if hovered < SETTINGS_ROWS.len() {
+                    if let Some(row) = frame_items.get_mut(settings_rows_start + hovered) {
+                        row.j[0] = 0.55;
                     }
-                    let y = card_rect[1] + 16 + 44 * i as i32;
-                    unsafe {
-                        SetWindowPos(
-                            h,
-                            HWND_TOPMOST,
-                            card_rect[0] + 8,
-                            y,
-                            card_rect[2] - 16,
-                            36,
-                            SWP_NOACTIVATE,
-                        );
-                        ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+                }
+                for i in 0..SETTINGS_ROWS.len() {
+                    let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+                    frame_items.push(atlas_text_item(
+                        &glass_config,
+                        [width as f32, height as f32],
+                        [card_rect[0] as f32 + 12.0 + 70.0, cy],
+                        [140.0, 35.0],
+                        7 + i,
+                    ));
+                }
+                if let Ok(list) = SETTINGS_HWNDS.lock() {
+                    for (i, h) in list.iter().enumerate() {
+                        let h = *h as Hwnd;
+                        if h.is_null() {
+                            continue;
+                        }
+                        let y = card_rect[1] + 16 + 44 * i as i32;
+                        unsafe {
+                            SetWindowPos(
+                                h,
+                                HWND_TOPMOST,
+                                card_rect[0] + 8,
+                                y,
+                                card_rect[2] - 16,
+                                36,
+                                SWP_NOACTIVATE,
+                            );
+                            ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+                        }
                     }
                 }
             }
-                    }
-            fade_slide(&mut frame_items, settings_anim_start, settings_anim_a, settings_anim.eased(), -24.0);
-        }
- else if let Ok(list) = SETTINGS_HWNDS.lock() {
+            fade_slide(
+                &mut frame_items,
+                settings_anim_start,
+                settings_anim_a,
+                settings_anim.eased(),
+                -24.0,
+            );
+        } else if let Ok(list) = SETTINGS_HWNDS.lock() {
             for h in list.iter() {
                 unsafe { ShowWindowAsync(*h as Hwnd, SW_HIDE) };
             }
@@ -4847,127 +4911,145 @@ fn main() {
             println!("[shell] settings: {line}");
             save_config(&glass_config);
         }
-        files_anim.set(if FILES_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        files_anim.set(if FILES_OPEN.load(Ordering::SeqCst) {
+            1.0
+        } else {
+            0.0
+        });
         let files_anim_a = files_anim.step(frame_dt);
         if files_anim_a > 0.01 {
             let files_anim_start = frame_items.len();
             if FILES_OPEN.load(Ordering::SeqCst) {
-
-            // the file panel: the current directory, one row per entry
-            let cur_dir = FILE_DIR.lock().map(|d| d.clone()).unwrap_or_default();
-            // the listing is cached: re-read when the folder or the sort
-            // column changes, or every 2 s (review 2 optimisation)
-            let sort_key = FILE_SORT.load(Ordering::SeqCst);
-            let stale = match &dir_cache {
-                Some((d, k, t, _)) => {
-                    *d != cur_dir || *k != sort_key || t.elapsed() >= Duration::from_secs(2)
+                // the file panel: the current directory, one row per entry
+                let cur_dir = FILE_DIR.lock().map(|d| d.clone()).unwrap_or_default();
+                // the listing is cached: re-read when the folder or the sort
+                // column changes, or every 2 s (review 2 optimisation)
+                let sort_key = FILE_SORT.load(Ordering::SeqCst);
+                let stale = match &dir_cache {
+                    Some((d, k, t, _)) => {
+                        *d != cur_dir || *k != sort_key || t.elapsed() >= Duration::from_secs(2)
+                    }
+                    None => true,
+                };
+                if stale {
+                    dir_cache = Some((
+                        cur_dir.clone(),
+                        sort_key,
+                        std::time::Instant::now(),
+                        dir_entries(&cur_dir),
+                    ));
                 }
-                None => true,
-            };
-            if stale {
-                dir_cache = Some((
-                    cur_dir.clone(),
-                    sort_key,
-                    std::time::Instant::now(),
-                    dir_entries(&cur_dir),
+                let entries = &dir_cache
+                    .as_ref()
+                    .map(|c| &c.3)
+                    .cloned()
+                    .unwrap_or_default();
+                let n = entries.len().min(10);
+                let card_rect = [width as i32 - 444, 120, 420, 40 + 44 * n as i32];
+                let card = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [
+                        card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
+                        card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
+                    ],
+                    [card_rect[2] as f32, card_rect[3] as f32],
+                );
+                frame_items.push(card);
+                frame_items.extend(card_rows(
+                    card_rect,
+                    n,
+                    &glass_config,
+                    [width as f32, height as f32],
                 ));
             }
-            let entries = &dir_cache
-                .as_ref()
-                .map(|c| &c.3)
-                .cloned()
-                .unwrap_or_default();
-            let n = entries.len().min(10);
-            let card_rect = [width as i32 - 444, 120, 420, 40 + 44 * n as i32];
-            let card = GlassParams::from_config(
-                &glass_config,
-                [width as f32, height as f32],
-                [
-                    card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
-                    card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
-                ],
-                [card_rect[2] as f32, card_rect[3] as f32],
+            fade_slide(
+                &mut frame_items,
+                files_anim_start,
+                files_anim_a,
+                files_anim.eased(),
+                -24.0,
             );
-            frame_items.push(card);
-            frame_items.extend(card_rows(
-                card_rect,
-                n,
-                &glass_config,
-                [width as f32, height as f32],
-            ));
-                    }
-            fade_slide(&mut frame_items, files_anim_start, files_anim_a, files_anim.eased(), -24.0);
         }
 
         if !OVERVIEW_OPEN.load(Ordering::SeqCst) {
             overview_captured = false;
         }
-        overview_anim.set(if OVERVIEW_OPEN.load(Ordering::SeqCst) { 1.0 } else { 0.0 });
+        overview_anim.set(if OVERVIEW_OPEN.load(Ordering::SeqCst) {
+            1.0
+        } else {
+            0.0
+        });
         let overview_anim_a = overview_anim.step(frame_dt);
         if overview_anim_a > 0.01 {
             let overview_anim_start = frame_items.len();
             if OVERVIEW_OPEN.load(Ordering::SeqCst) {
-
-            let mut own: Vec<Hwnd> = vec![hwnd, element, notify_el, search_input, selector];
-            own.extend(dock_elements.iter().copied());
-            own.extend(start_elements.iter().copied());
-            let win_list: Vec<(isize, bilva::overview::WindowPreview)> = STATE
-                .lock()
-                .ok()
-                .and_then(|g| {
-                    g.as_ref().map(|st| {
-                        st.windows
-                            .iter()
-                            .filter(|w| !own.iter().any(|o| *o as isize == w.hwnd))
-                            .map(|w| {
-                                (
-                                    w.hwnd,
-                                    bilva::overview::WindowPreview {
-                                        title: w.title.clone(),
-                                        rect: [w.rect[0], w.rect[1], w.width(), w.height()],
-                                    },
-                                )
-                            })
-                            .collect()
+                let mut own: Vec<Hwnd> = vec![hwnd, element, notify_el, search_input, selector];
+                own.extend(dock_elements.iter().copied());
+                own.extend(start_elements.iter().copied());
+                let win_list: Vec<(isize, bilva::overview::WindowPreview)> = STATE
+                    .lock()
+                    .ok()
+                    .and_then(|g| {
+                        g.as_ref().map(|st| {
+                            st.windows
+                                .iter()
+                                .filter(|w| !own.iter().any(|o| *o as isize == w.hwnd))
+                                .map(|w| {
+                                    (
+                                        w.hwnd,
+                                        bilva::overview::WindowPreview {
+                                            title: w.title.clone(),
+                                            rect: [w.rect[0], w.rect[1], w.width(), w.height()],
+                                        },
+                                    )
+                                })
+                                .collect()
+                        })
                     })
-                })
-                .unwrap_or_default();
-            // capture each window's picture once, when the overview opens
-            if !overview_captured {
-                overview_captured = true;
-                let mut shots = 0;
-                for (i, (hwnd, _)) in win_list.iter().take(8).enumerate() {
-                    if let Some(rgba) = capture_window_thumbnail(*hwnd as Hwnd) {
-                        glass.set_thumbnail(i as u32, 512, 288, &rgba);
-                        shots += 1;
+                    .unwrap_or_default();
+                // capture each window's picture once, when the overview opens
+                if !overview_captured {
+                    overview_captured = true;
+                    let mut shots = 0;
+                    for (i, (hwnd, _)) in win_list.iter().take(8).enumerate() {
+                        if let Some(rgba) = capture_window_thumbnail(*hwnd as Hwnd) {
+                            glass.set_thumbnail(i as u32, 512, 288, &rgba);
+                            shots += 1;
+                        }
                     }
+                    println!("[shell] overview: {shots} thumbnail(s) captured");
                 }
-                println!("[shell] overview: {shots} thumbnail(s) captured");
-            }
-            let previews: Vec<bilva::overview::WindowPreview> =
-                win_list.iter().map(|(_, p)| p.clone()).collect();
-            let area = [80, 120, width as i32 - 160, height as i32 - 240];
-            for (i, tile) in bilva::overview::grid_layout(&previews, area, 24)
-                .into_iter()
-                .enumerate()
-            {
-                let mut t = GlassParams::from_config(
-                    &glass_config,
-                    [width as f32, height as f32],
-                    [
-                        tile.rect[0] as f32 + tile.rect[2] as f32 / 2.0,
-                        tile.rect[1] as f32 + tile.rect[3] as f32 / 2.0,
-                    ],
-                    [tile.rect[2] as f32, tile.rect[3] as f32],
-                );
-                t.e[1] = 16.0;
-                if i < 8 {
-                    t.k[1] = (i + 1) as f32; // the thumbnail layer
-                }
-                frame_items.push(t);
-            }
+                let previews: Vec<bilva::overview::WindowPreview> =
+                    win_list.iter().map(|(_, p)| p.clone()).collect();
+                let area = [80, 120, width as i32 - 160, height as i32 - 240];
+                for (i, tile) in bilva::overview::grid_layout(&previews, area, 24)
+                    .into_iter()
+                    .enumerate()
+                {
+                    let mut t = GlassParams::from_config(
+                        &glass_config,
+                        [width as f32, height as f32],
+                        [
+                            tile.rect[0] as f32 + tile.rect[2] as f32 / 2.0,
+                            tile.rect[1] as f32 + tile.rect[3] as f32 / 2.0,
+                        ],
+                        [tile.rect[2] as f32, tile.rect[3] as f32],
+                    );
+                    t.e[1] = 16.0;
+                    if i < 8 {
+                        t.k[1] = (i + 1) as f32; // the thumbnail layer
                     }
-            fade_slide(&mut frame_items, overview_anim_start, overview_anim_a, overview_anim.eased(), -24.0);
+                    frame_items.push(t);
+                }
+            }
+            fade_slide(
+                &mut frame_items,
+                overview_anim_start,
+                overview_anim_a,
+                overview_anim.eased(),
+                -24.0,
+            );
         }
 
         frame_items.extend(notification_items(
@@ -5069,9 +5151,9 @@ fn main() {
                 .ok()
                 .and_then(|g| {
                     g.as_ref().map(|st| {
-                        st.windows.iter().any(|w| {
-                            w.app.to_lowercase() == app && window_flags(w.hwnd as Hwnd).0
-                        })
+                        st.windows
+                            .iter()
+                            .any(|w| w.app.to_lowercase() == app && window_flags(w.hwnd as Hwnd).0)
                     })
                 })
                 .unwrap_or(false);
@@ -5155,12 +5237,26 @@ fn main() {
                     }
                     let y = card_y + 16 + 44 * i as i32;
                     unsafe {
-                        SetWindowPos(h, HWND_TOPMOST, card_x + 8, y, card_w - 16, 40, SWP_NOACTIVATE);
+                        SetWindowPos(
+                            h,
+                            HWND_TOPMOST,
+                            card_x + 8,
+                            y,
+                            card_w - 16,
+                            40,
+                            SWP_NOACTIVATE,
+                        );
                         ShowWindow(h, SW_SHOWNOACTIVATE);
                     }
                 }
             }
-            fade_slide(&mut frame_items, dock_menu_start, dock_menu_a, dock_menu_anim.eased(), 12.0);
+            fade_slide(
+                &mut frame_items,
+                dock_menu_start,
+                dock_menu_a,
+                dock_menu_anim.eased(),
+                12.0,
+            );
         } else if let Ok(list) = DOCK_MENU_HWNDS.lock() {
             for h in list.iter() {
                 unsafe { ShowWindow(*h as Hwnd, SW_HIDE) };

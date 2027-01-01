@@ -173,11 +173,7 @@ fn parse_value(raw: &str, line: usize) -> Result<Value, ConfigError> {
 pub fn to_toml(config: &Config) -> String {
     let g = &config.glass;
     let w = &config.wallpaper;
-    let widgets: Vec<String> = config
-        .widgets
-        .iter()
-        .map(|s| format!("\"{s}\""))
-        .collect();
+    let widgets: Vec<String> = config.widgets.iter().map(|s| format!("\"{s}\"")).collect();
     format!(
         "[glass]\n\
 refraction_strength = {}\n\
