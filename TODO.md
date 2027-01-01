@@ -482,7 +482,9 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   Notify) whose `Notify` reads `NOTIFYITEM.icon_text`, `RegisterCallback`
   (slot 3) → `EnableAutoTray(false)` → `EnableAutoTray(true)` (slot 6) →
   `Release` (slot 2); the startup log prints `tray: N icon(s)` and the texts.
-  **Left:** a tray surface that draws them, the pinned system-icon GUIDs, and
+  **The menu bar 2027-01-01:** the first three icon names as status pills
+  (`fit()` drops what does not fit), or `tray 0`. **Left:** a tray surface
+  that draws the icons themselves, the pinned system-icon GUIDs, and
   `ShellServiceObject` (only when running as the shell).
 - [x] **`SHAppBarMessage`** — `ABM_NEW`/`QUERYPOS`/`SETPOS`/`REMOVE` with the
   `APPBARDATA` struct (the v3 callback is not needed: no auto-hide).

@@ -4866,15 +4866,24 @@ fn main() {
 
         // the menu bar status items: wifi, battery, clock (bilva::menubar)
         {
-            let items_status: Vec<bilva::menubar::StatusItem> = vec![
-                bilva::menubar::StatusItem {
-                    // the tray icons Explorer reported (ITrayNotify)
-                    title: format!(
-                        "tray {}",
-                        TRAY_ICONS.lock().map(|v| v.len()).unwrap_or(0)
-                    ),
+            let mut items_status: Vec<bilva::menubar::StatusItem> = Vec::new();
+            // the tray icons Explorer reported (ITrayNotify): the first three
+            // by name, or the count when there are none
+            if let Ok(icons) = TRAY_ICONS.lock() {
+                for text in icons.iter().take(3) {
+                    items_status.push(bilva::menubar::StatusItem {
+                        title: text.chars().take(8).collect(),
+                        width: 64.0,
+                    });
+                }
+            }
+            if items_status.is_empty() {
+                items_status.push(bilva::menubar::StatusItem {
+                    title: "tray 0".into(),
                     width: 64.0,
-                },
+                });
+            }
+            items_status.extend([
                 bilva::menubar::StatusItem {
                     title: match WIFI_CACHE.lock().ok().and_then(|c| c.clone()) {
                         Some((ssid, _)) => ssid.chars().take(12).collect::<String>(),
@@ -4895,7 +4904,7 @@ fn main() {
                     title: clock_text.clone(),
                     width: 84.0,
                 },
-            ];
+            ]);
             let bar_left = width as f32 - 340.0;
             let bar_w = 320.0;
             let shown = bilva::menubar::fit(&items_status, bar_w, 12.0);
