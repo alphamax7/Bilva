@@ -268,15 +268,19 @@ TOOLWINDOW | NOACTIVATE | TOPMOST) is bit-for-bit BubuOS's, and the
 
 Open items it suggests:
 
-- [ ] **Re-test `WDA_EXCLUDEFROMCAPTURE` with the BubuOS recipe** — ex-style
-  `0x082800A8` + `SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)` +
-  `SetWindowDisplayAffinity(hwnd, 0x11)`. **The test is written 2027-01-01:**
-  `tests/windows.rs::the_bubuos_exclusion_recipe_shows_the_desktop_behind_the_window`
-  runs both styles (BubuOS's `0x082800A8` and Bilva's overlay) and asserts the
-  capture shows the desktop behind; needs a run on the desktop. BubuOS relies on the capture showing
-  the desktop behind; Bilva measured the area as **black**. If the recipe gives
-  a clean backdrop, the whole "skip the glass rects" workaround can go and the
-  backdrop is live behind the glass.
+- [x] **Re-test `WDA_EXCLUDEFROMCAPTURE` with the BubuOS recipe** — **ran
+  2027-01-01, `the_bubuos_exclusion_recipe_shows_the_desktop_behind_the_window`
+  passes**: a layered window (`0x08080088` = LAYERED | TOOLWINDOW | TOPMOST |
+  NOACTIVATE) with `SetLayeredWindowAttributes(0, 255, LWA_ALPHA)` and
+  `SetWindowDisplayAffinity(0x11)` reads `magenta 1.000 -> 0.000, nonblack
+  0.996` — the capture shows the **desktop behind** the excluded window, not
+  black. A window with `WS_EX_NOREDIRECTIONBITMAP` (BubuOS's overlay
+  `0x082800A8`, Bilva's overlay) has no GDI surface: painted magenta it is
+  invisible in the capture (0/32400 magenta, 32397/32400 nonblack).
+  **Still open:** the shell's own overlay is a DComp swap chain on a
+  `NOREDIRECTIONBITMAP` window and was measured black when excluded — so the
+  remaining question is whether a DComp-presented window can be excluded and
+  still leave the desktop in the capture (a swap-chain test).
 - [x] **Re-assert topmost on the overlay** on a timer, and log when it was lost
   (BubuOS does it at four call sites: "topmost state was lost" / "on top
   again").
