@@ -71,7 +71,7 @@ const HOTKEY_TAB_NEW: i32 = 16;
 const HOTKEY_TAB_NEXT: i32 = 17;
 const HOTKEY_SORT: i32 = 18;
 /// Ctrl+Alt+P: PC Settings (edits bilva.toml in the app).
-const VK_TAB: u32 = 0x09;
+const VK_G: u32 = 0x47; // Ctrl+Alt+Tab is reserved by Windows (it failed to register)
 const VK_L: u32 = 0x4C;
 const HOTKEY_SETTINGS: i32 = 21;
 /// Ctrl+Alt+Tab: the app switcher; Ctrl+Alt+L: the lock screen.
@@ -1673,6 +1673,11 @@ unsafe extern "system" fn search_wndproc(
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
+/// The Wi-Fi status, cached: the WlanQueryInterface call takes ~200 ms, so it
+/// runs on the poll (every 5 s), never per frame.
+static WIFI_CACHE: std::sync::Mutex<Option<(String, u32)>> = std::sync::Mutex::new(None);
+static WIFI_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
 /// The app switcher (Ctrl+Alt+Tab): a card listing the open windows from the
 /// state store; a click brings the window to the front.
 static SWITCH_OPEN: AtomicBool = AtomicBool::new(false);
@@ -2524,7 +2529,7 @@ fn main() {
         (HOTKEY_TAB_NEXT, VK_Y, "Ctrl+Alt+Y (next file tab)"),
         (HOTKEY_SORT, VK_K, "Ctrl+Alt+K (file sort column)"),
         (HOTKEY_SETTINGS, VK_P, "Ctrl+Alt+P (PC Settings)"),
-        (HOTKEY_SWITCH, VK_TAB, "Ctrl+Alt+Tab (app switcher)"),
+        (HOTKEY_SWITCH, VK_G, "Ctrl+Alt+G (app switcher)"),
         (HOTKEY_LOCK, VK_L, "Ctrl+Alt+L (lock screen)"),
     ] {
         let ok = unsafe { RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk) };
@@ -3339,6 +3344,23 @@ fn main() {
             }
         }
 
+        // the Wi-Fi status: a cached 5 s refresh (WlanQueryInterface is slow)
+        if poll_due {
+            let due = WIFI_UNTIL
+                .lock()
+                .map(|u| u.is_none_or(|t| std::time::Instant::now() >= t))
+                .unwrap_or(true);
+            if due {
+                let w = wifi_status();
+                if let Ok(mut c) = WIFI_CACHE.lock() {
+                    *c = w;
+                }
+                if let Ok(mut u) = WIFI_UNTIL.lock() {
+                    *u = Some(std::time::Instant::now() + Duration::from_secs(5));
+                }
+            }
+        }
+
         // the OSD-triggered flyout closes after a few seconds
         if poll_due {
             if let Ok(mut until) = FLYOUT_UNTIL.lock() {
@@ -3659,7 +3681,7 @@ fn main() {
         {
             let items_status: Vec<bilva::menubar::StatusItem> = vec![
                 bilva::menubar::StatusItem {
-                    title: match wifi_status() {
+                    title: match WIFI_CACHE.lock().ok().and_then(|c| c.clone()) {
                         Some((ssid, _)) => ssid.chars().take(12).collect::<String>(),
                         None if online() => "wifi".into(),
                         None => "offline".into(),
