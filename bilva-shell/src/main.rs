@@ -1407,6 +1407,98 @@ fn launch(exe: &str) -> bool {
     }
 }
 
+/// Everything's DLL search (the Flow Launcher path): the SDK exports are
+/// loaded by name, so no DLL is needed at build time and a machine without
+/// Everything simply gets `None` (the file walk still runs).
+fn everything_search(query: &str, limit: usize) -> Option<Vec<String>> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryW(name: *const u16) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+        fn FreeLibrary(module: *mut c_void) -> i32;
+    }
+    unsafe {
+        let mut module = LoadLibraryW(wide("Everything64.dll").as_ptr());
+        if module.is_null() {
+            module = LoadLibraryW(wide("Everything32.dll").as_ptr());
+        }
+        if module.is_null() {
+            return None;
+        }
+        let sym = |name: &str| -> *mut c_void {
+            match std::ffi::CString::new(name) {
+                Ok(c) => GetProcAddress(module, c.as_ptr() as *const u8),
+                Err(_) => null_mut(),
+            }
+        };
+        let set_search = sym("Everything_SetSearchW");
+        let set_flags = sym("Everything_SetRequestFlags");
+        let set_max = sym("Everything_SetMax");
+        let query_w = sym("Everything_QueryW");
+        let num_results = sym("Everything_GetNumResults");
+        let full_path = sym("Everything_GetResultFullPathNameW");
+        let reset = sym("Everything_Reset");
+        let cleanup = sym("Everything_CleanUp");
+        if set_search.is_null()
+            || set_flags.is_null()
+            || set_max.is_null()
+            || query_w.is_null()
+            || num_results.is_null()
+            || full_path.is_null()
+        {
+            FreeLibrary(module);
+            return None;
+        }
+        let set_search: unsafe extern "system" fn(*const u16) = std::mem::transmute(set_search);
+        let set_flags: unsafe extern "system" fn(u32) = std::mem::transmute(set_flags);
+        let set_max: unsafe extern "system" fn(u32) = std::mem::transmute(set_max);
+        let query_w: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(query_w);
+        let num_results: unsafe extern "system" fn() -> u32 = std::mem::transmute(num_results);
+        let full_path: unsafe extern "system" fn(u32, *mut u16, u32) -> u32 =
+            std::mem::transmute(full_path);
+        let reset: Option<unsafe extern "system" fn()> = if reset.is_null() {
+            None
+        } else {
+            Some(std::mem::transmute(reset))
+        };
+        let cleanup: Option<unsafe extern "system" fn()> = if cleanup.is_null() {
+            None
+        } else {
+            Some(std::mem::transmute(cleanup))
+        };
+
+        let q = wide(&bilva::everything::escape_query(query));
+        set_search(q.as_ptr());
+        // EVERYTHING_REQUEST_FULL_PATH_AND_FILE_NAME = 0x4
+        set_flags(0x4);
+        set_max(limit as u32);
+        let mut out = Vec::new();
+        if query_w(1) != 0 {
+            let n = num_results().min(limit as u32);
+            let mut buf = [0u16; 1024];
+            for i in 0..n {
+                let len = full_path(i, buf.as_mut_ptr(), buf.len() as u32) as usize;
+                if len > 0 {
+                    let take = len.min(buf.len());
+                    out.push(String::from_utf16_lossy(&buf[..take]));
+                }
+            }
+        }
+        if let Some(r) = reset {
+            r();
+        }
+        if let Some(c) = cleanup {
+            c();
+        }
+        FreeLibrary(module);
+        if out.is_empty() {
+            None
+        } else {
+            Some(out)
+        }
+    }
+}
+
 /// Crop a rectangle out of an RGBA frame.
 fn crop_rgba(rgba: &[u8], width: u32, height: u32, rect: [i32; 4]) -> Option<Vec<u8>> {
     let (x0, y0) = (rect[0].max(0) as u32, rect[1].max(0) as u32);
@@ -1903,7 +1995,14 @@ unsafe extern "system" fn search_wndproc(
                     return 0;
                 }
             }
-            // no app matches well: walk the home directory for a file
+            // no app matches well: Everything first (instant), then the walk
+            if let Some(hits) = everything_search(&query, 5) {
+                println!("[shell] search \"{query}\" -> Everything: {} hit(s)", hits.len());
+                for hit in hits.iter().take(5) {
+                    println!("[shell]   {hit}");
+                }
+                return 0;
+            }
             if let Ok(home) = std::env::var("USERPROFILE") {
                 let hits = bilva::filesearch::search(std::path::Path::new(&home), &query, 5);
                 println!(

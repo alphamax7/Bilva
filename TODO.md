@@ -379,7 +379,13 @@ Open items it suggests:
   **Left:** `PanelFill` (the light-mode tint for menus and panels) — it belongs
   to the kit layer stack (`uK.x = 2`), which Bilva does not port.
 - [x] **Ask for the integrated GPU with `GpuPreference=1`**: `bilva-shell --prefer-integrated` writes `HKCU\Software\Microsoft\DirectX\UserGpuPreferences\<exe> = "GpuPreference=1;"` and prints that a restart is needed.
-- [ ] **Everything IPC** for instant file search (Bilva's search ranks the dock
+- [x] **Everything IPC / SDK** — `everything_search` in the shell loads
+  `Everything64.dll` / `Everything32.dll` by name (Flow Launcher's path, no
+  DLL at build time): `Everything_SetSearchW` → `SetRequestFlags(0x4)` →
+  `SetMax` → `QueryW(true)` → `GetNumResults` / `GetResultFullPathNameW` →
+  `Reset` / `CleanUp`; `None` when Everything is not installed, so the file
+  walk still runs. `bilva::everything::escape_query` (quotes a phrase, strips
+  inner quotes, 4 tests). **Was:** Bilva's search ranks the dock
   names only).
 - [x] **Per-part frame-time logging**: the shell prints `fps, glass draw ms/frame, N items` every 5 s.
 - [x] **Private fonts** with `AddFontMemResourceEx`: the shell registers the TTF with the process at start-up.
