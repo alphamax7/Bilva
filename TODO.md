@@ -244,3 +244,56 @@ Not done from the review: uploading only changed backdrop rectangles, copying
 only changed capture regions, publishing only when a shell is listening,
 reusing the wallpaper texture, the CI for the three app crates, splitting
 `main.rs`.
+
+## From the BubuOS reverse-engineering (2027-01-01)
+
+Read from the closed BubuOS 1.8.2 app: the reverse-engineering report of its
+installer and the shader compiled into the exe —
+[`FINDINGS/bubuos-app-1.8.2.md`](FINDINGS/bubuos-app-1.8.2.md) and
+[`FINDINGS/bubuos-glass-embedded.md`](FINDINGS/bubuos-glass-embedded.md). None
+of this is MIT code; it is design knowledge. What it confirms: Bilva's overlay
+ex-style (`0x082800A8` = LAYERED | TRANSPARENT | NOREDIRECTIONBITMAP |
+TOOLWINDOW | NOACTIVATE | TOPMOST) is bit-for-bit BubuOS's, and the
+`GlassElement` windows (`0x08280088`) match its 10×10 input helpers.
+
+Open items it suggests:
+
+- [ ] **Re-test `WDA_EXCLUDEFROMCAPTURE` with the BubuOS recipe** — ex-style
+  `0x082800A8` + `SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)` +
+  `SetWindowDisplayAffinity(hwnd, 0x11)`. BubuOS relies on the capture showing
+  the desktop behind; Bilva measured the area as **black**. If the recipe gives
+  a clean backdrop, the whole "skip the glass rects" workaround can go and the
+  backdrop is live behind the glass.
+- [ ] **Re-assert topmost on the overlay** on a timer, and log when it was lost
+  (BubuOS does it at four call sites: "topmost state was lost" / "on top
+  again").
+- [ ] **Step aside for fullscreen with `HWND_NOTOPMOST`** instead of hiding
+  every window while paused.
+- [ ] **Draw the liquid merge per piece**: the `Flow` neighbour buffer
+  (vN, vA[12], vB[12]), `FlowOwn` ownership, `gMelt` and the `alone` fade, and
+  `KitFlow` highlights on the joint shape. `flow.wgsl` is ported but unused.
+- [ ] **An occlusion list of 16 windows** (`fOver[16]`) for the rounded-corner
+  pass — BubuOS skips pixels covered by a window in front and mirror-samples
+  outside the edge to fill the cut corner; Bilva only calls
+  `DwmSetWindowAttribute` on the foreground window.
+- [ ] **The magnifier** (`Win+Shift+Z`): `PSLoupe` — a lens that is flat in the
+  middle and bends towards the rim, `SampleLevel` → `Load` at zoom > 3.
+- [ ] **The pull gesture** (`PSPull`): `Melt` (cubic smooth-min) + `Thread`
+  (capsule SDF) — the Notification Panel drawn out of the bubble.
+- [ ] **Shader items**: `uK.x = 10` plain-colour item, `PanelFill` light-mode
+  tint for menus and panels, bubble tails in four directions (`uJ.z` ±2).
+- [ ] **Ask for the integrated GPU with `GpuPreference=1`** in
+  `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` (Bilva's two-adapter
+  split: Intel UHD glass, RTX 3050 wallpaper).
+- [ ] **Everything IPC** for instant file search (Bilva's search ranks the dock
+  names only).
+- [ ] **Per-part frame-time logging** (outlines / text and icons / behind the
+  glass / glass) instead of the single fps line.
+- [ ] **Private fonts** with `AddFontMemResourceEx` (Bilva reads its TTF from a
+  file path and silently has no text if it is missing).
+- [ ] **A single-instance mutex** with an offer to quit the other one.
+- [ ] **Natural-language commands** in Quick Search ("volume 40", "timer 10
+  minutes").
+- [ ] **The update flow**: `version.txt` on the release page, SHA-256 of the
+  installer, silent run — link it to the Distribution item.
+- [ ] **`SHAppBarMessage`** for the menu bar instead of a plain topmost window.
