@@ -345,7 +345,12 @@ Open items it suggests:
   (`smoothstep(0.30, 0.96, rim)`), chromatic split at the rim; the shell draws
   it at the pointer, toggled by **Ctrl+Alt+Z** (zoom 2.5). `SampleLevel` → `Load`
   at zoom > 3 is not done.
-- [ ] **The pull gesture** (`PSPull`): `Melt` (cubic smooth-min) + `Thread`
+- [ ] **The pull gesture** (`PSPull`): shape 7 in `glass.wgsl` — `melt_sd`
+  (cubic smooth-min) + `thread_sd` (capsule) melting a thread into the panel's
+  bottom edge, drawn as the black shadow shape only (`u.j.x` thread x, `u.j.y`
+  pull distance, `u.i.w` melt radius). **Left:** the pointer drag that drives
+  it (nothing sets shape 7 yet).
+- [ ] **Was:** `Melt` (cubic smooth-min) + `Thread`
   (capsule SDF) — the Notification Panel drawn out of the bubble.
 - [x] **The kit fill** — `kit_fill` / `panel_fill` / `dock_day` / `menu_day` /
   `set_lum` / `lum3` in `glass.wgsl`, driven by `u.k.z` (0 off, 1 dock dark …

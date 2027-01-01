@@ -14,8 +14,8 @@
 // u.k.z), the text shape (uI.x = 2), the plain colour item (shape 4, BubuOS's
 // uK.x = 10), four tail directions (uJ.z), the liquid merge (FlowSd / FlowOwn,
 // binding 5), the overview thumbnails (binding 6) and the magnifier (shape 5).
-// NOT ported: PSFrame (frames on other apps' windows — DWM rounds those) and
-// PSPull (the pull gesture).
+// The pull gesture (PSPull) is shape 7 (Melt + Thread, shadow only).
+// NOT ported: PSFrame (frames on other apps' windows — DWM rounds those).
 
 struct Params {
     a: vec4<f32>, // xy window size (px)        zw glass centre in window (px)
@@ -372,6 +372,20 @@ fn kit_shadow(p: vec2<f32>, h: vec2<f32>, r: f32, sd: f32, dpr: f32, k: f32) -> 
     return 1.0 - (1.0 - wide) * (1.0 - 0.45 * md * line0) * (1.0 - 0.35 * md * side);
 }
 
+/// The pull gesture's capsule (BubuOS's `Thread`).
+fn thread_sd(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, ra: f32, rb: f32) -> f32 {
+    let d = b - a;
+    let h = sat(dot(p - a, d) / max(dot(d, d), 0.01));
+    return length(p - a - d * h) - mix(ra, rb, h);
+}
+
+/// The cubic smooth-min that melts two shapes into one (BubuOS's `Melt`).
+fn melt_sd(a: f32, b: f32, k: f32) -> f32 {
+    let kk = max(k, 0.01);
+    let h = sat(1.0 - abs(a - b) / kk);
+    return min(a, b) - h * h * h * kk / 6.0;
+}
+
 fn hash21(p: vec2<f32>) -> f32 {
     var q = fract(p * vec2<f32>(123.34, 456.21));
     let d = dot(q, q + vec2<f32>(45.32));
@@ -420,6 +434,32 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     // the liquid merge: a pixel that belongs to a neighbour is left to it
     if (u.i.x < 1.5 && flow.n.x > 0.5 && !flow_own(p, half_size, corner_radius)) {
         return vec4<f32>(0.0);
+    }
+
+    // shape 7: the pull gesture (BubuOS's PSPull) — the panel pulled out of
+    // the bubble: a thread melted into the panel's bottom edge, drawn as a
+    // black shadow shape only (no glass). u.j.x = the thread's x, u.j.y = the
+    // pull distance, u.i.w = the melt radius
+    if (u.i.x > 6.5) {
+        let on = sat(u.j.y / 8.0);
+        let low = half_size.y - 8.0;
+        var psd = sd_round_rect(p, half_size, corner_radius);
+        if (on > 0.0) {
+            psd = melt_sd(
+                psd,
+                thread_sd(
+                    p,
+                    vec2<f32>(u.j.x, low),
+                    vec2<f32>(u.j.x, low + u.j.y),
+                    7.5 * on,
+                    7.5 * on,
+                ),
+                u.i.w * on,
+            );
+        }
+        let black = sat(0.5 - psd * dpr);
+        let shade = 0.18 * exp(-max(psd, 0.0) / 9.0) * sat(u.j.y / 16.0);
+        return vec4<f32>(0.0, 0.0, 0.0, max(shade * (1.0 - black), 0.0) + black) * u.f.w;
     }
 
     // shape 4: a plain colour item — BubuOS's uK.x = 10, "not glass at all:
