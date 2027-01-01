@@ -17,7 +17,6 @@
 //! Ctrl+C restores your real wallpaper.
 #![allow(clippy::upper_case_acronyms)] // Win32 names kept as Windows spells them
 
-
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::os::raw::c_int;
