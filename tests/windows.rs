@@ -1192,11 +1192,18 @@ fn an_excluded_window_is_absent_from_the_capture() {
     }
 }
 
-/// The BubuOS recipe for its own overlay: a layered window with
-/// `SetLayeredWindowAttributes(0, 255, LWA_ALPHA)` and `WDA_EXCLUDEFROMCAPTURE`,
-/// in the exact ex-style BubuOS uses (0x082800A8) and in Bilva's own overlay
-/// style. The question: does the capture show the **desktop behind** the
-/// excluded window (so the backdrop can be live), or is the frame black?
+/// The BubuOS recipe for a layered window: `SetLayeredWindowAttributes(0, 255,
+/// LWA_ALPHA)` and `WDA_EXCLUDEFROMCAPTURE`, in the ex-style its helper windows
+/// use (0x08080088 = LAYERED | TOOLWINDOW | TOPMOST | NOACTIVATE).
+///
+/// `WS_EX_NOREDIRECTIONBITMAP` (BubuOS's overlay 0x082800A8, Bilva's overlay
+/// too) cannot be tested this way: a window without a redirection bitmap has
+/// no GDI surface, so a `paint_magenta` window is simply invisible in the
+/// capture (measured: 0/32400 magenta, 32397/32400 not black — the desktop).
+/// Its content comes from a DirectComposition swap chain.
+///
+/// The question this test answers: does the capture show the **desktop behind**
+/// the excluded window (so the backdrop can be live), or is the frame black?
 #[test]
 fn the_bubuos_exclusion_recipe_shows_the_desktop_behind_the_window() {
     let _guard = desktop_lock();
@@ -1208,14 +1215,9 @@ fn the_bubuos_exclusion_recipe_shows_the_desktop_behind_the_window() {
         let width = GetSystemMetrics(0);
         let height = GetSystemMetrics(1);
 
-        // (name, ex-style): BubuOS's own, then Bilva's overlay style
-        let recipes: [(&str, u32); 2] = [
-            ("bubuos 0x082800A8", 0x0828_00A8),
-            (
-                "bilva overlay",
-                ex_style(WindowRole::GlassOverlay) | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-            ),
-        ];
+        // (name, ex-style): BubuOS's helper style — layered, topmost, tool,
+        // noactivate, and no redirection bitmap so GDI can paint it
+        let recipes: [(&str, u32); 1] = [("bubuos helper 0x08080088", 0x0808_0088)];
         for (name, ex) in recipes {
             let hwnd = create_test_window(ex, WS_POPUP | WS_VISIBLE, width, height);
             assert!(!hwnd.is_null(), "CreateWindowExW failed: {}", GetLastError());
