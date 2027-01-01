@@ -1390,13 +1390,40 @@ unsafe extern "system" fn search_wndproc(
             }
             // launch the best match for what was typed
             let names: Vec<&str> = APPS.iter().map(|(n, _)| *n).collect();
-            let best = bilva::search::rank(&query, &names).into_iter().next();
-            if let Some(name) = best {
-                if let Some((_, exe)) = APPS.iter().find(|(n, _)| *n == name) {
-                    let ok = launch(exe);
+            let ranked = bilva::search::rank(&query, &names);
+            let app_score = ranked
+                .first()
+                .and_then(|n| bilva::search::score(&query, n).map(|s| (n.clone(), s)))
+                .map(|(_, s)| s)
+                .unwrap_or(0);
+            if let Some(name) = ranked.first() {
+                if app_score >= 60 {
+                    if let Some((_, exe)) = APPS.iter().find(|(n, _)| *n == name) {
+                        let ok = launch(exe);
+                        println!(
+                            "[shell] search \"{query}\" -> {name} ({exe}) {}",
+                            if ok { "launched" } else { "failed" }
+                        );
+                    }
+                    return 0;
+                }
+            }
+            // no app matches well: walk the home directory for a file
+            if let Ok(home) = std::env::var("USERPROFILE") {
+                let hits = bilva::filesearch::search(std::path::Path::new(&home), &query, 5);
+                println!(
+                    "[shell] file search \"{query}\" in {home}: {} hit(s)",
+                    hits.len()
+                );
+                for h in hits.iter().take(5) {
+                    println!("[shell]   {} ({})", h.path, h.score);
+                }
+                if let Some(first) = hits.first() {
+                    let ok = launch(&first.path);
                     println!(
-                        "[shell] search \"{query}\" -> {name} ({exe}) {}",
-                        if ok { "launched" } else { "failed" }
+                        "[shell] search \"{query}\" -> {} {}",
+                        first.path,
+                        if ok { "opened" } else { "failed" }
                     );
                 }
             }

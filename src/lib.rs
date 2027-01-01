@@ -20,6 +20,7 @@ pub mod config;
 pub mod corners;
 pub mod dock;
 pub mod filemanager;
+pub mod filesearch;
 pub mod flyouts;
 pub mod geometry;
 pub mod glass;

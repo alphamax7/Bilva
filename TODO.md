@@ -345,7 +345,11 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   `AppBarWindow` base from ManagedShell as the reference (the open item above).
 - [ ] **Search**: Everything SDK/IPC, then Windows Index over OLE DB
   (`SystemIndex`), then the directory walk — the Flow Launcher split
-  (`FINDINGS/flow-launcher.md`).
+  (`FINDINGS/flow-launcher.md`). **The walk backend is in 2027-01-01:**
+  `bilva::filesearch` (depth 4, 20 000-entry budget, skips hidden/AppData/
+  node_modules/target/Windows, scores 100 exact / 80 prefix / 60 substring /
+  30 subsequence; 4 tests) and Quick Search falls back to it when no app
+  matches (walks `%USERPROFILE%`, prints the top 5, opens the first).
 - [ ] **Taskbar guard** (only if a taskbar replacement ships): the Seelen UI
   protocol — `WH_CALLWNDPROC` into Explorer, suppress `SWP_SHOWWINDOW` in
   `WM_WINDOWPOSCHANGING`, fail open on the PID, re-attach after
