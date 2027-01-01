@@ -66,6 +66,14 @@ fn sample_src(uv: vec2<f32>, lod: f32) -> vec3<f32> {
     return textureSampleLevel(gDesktop, gLinear, uv, lod).rgb;
 }
 
+/// A pixel-exact read of the capture, for the magnifier at high zoom: the
+/// mip chain would blur what the lens is trying to show (BubuOS switches
+/// SampleLevel to Load above zoom 3).
+fn sample_src_load(px: vec2<f32>) -> vec3<f32> {
+    let coord = vec2<i32>(clamp(px, vec2<f32>(0.0), u.c.xy - vec2<f32>(1.0)));
+    return textureLoad(gDesktop, coord, 0).rgb;
+}
+
 fn sat(x: f32) -> f32 {
     return clamp(x, 0.0, 1.0);
 }
@@ -631,11 +639,22 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             let at = mix(flat_, around, bend);
             let uv_at = (u.a.zw + at) * inv_size;
             let split = n * bend * 2.2 * dpr * inv_size;
-            refracted = vec3<f32>(
-                sample_src(clamp(uv_at + split, lo, hi), 0.0).r,
-                sample_src(clamp(uv_at, lo, hi), 0.0).g,
-                sample_src(clamp(uv_at - split, lo, hi), 0.0).b,
-            );
+            if (zoom > 3.0 && u.k.x < 0.5) {
+                // high zoom: read the pixels, not the mips
+                let split_px = n * bend * 2.2 * dpr;
+                let at_px = u.a.zw + at;
+                refracted = vec3<f32>(
+                    sample_src_load(at_px + split_px).r,
+                    sample_src_load(at_px).g,
+                    sample_src_load(at_px - split_px).b,
+                );
+            } else {
+                refracted = vec3<f32>(
+                    sample_src(clamp(uv_at + split, lo, hi), 0.0).r,
+                    sample_src(clamp(uv_at, lo, hi), 0.0).g,
+                    sample_src(clamp(uv_at - split, lo, hi), 0.0).b,
+                );
+            }
         }
 
         // an overview tile shows its thumbnail instead of the backdrop

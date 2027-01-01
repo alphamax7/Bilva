@@ -343,8 +343,9 @@ Open items it suggests:
 - [x] **The magnifier** — shape 5 in `glass.wgsl` (a circle) sampling the
   backdrop as a lens: flat in the middle (`p / zoom`), bent towards the rim
   (`smoothstep(0.30, 0.96, rim)`), chromatic split at the rim; the shell draws
-  it at the pointer, toggled by **Ctrl+Alt+Z** (zoom 2.5). `SampleLevel` → `Load`
-  at zoom > 3 is not done.
+  it at the pointer, toggled by **Ctrl+Alt+Z** (zoom 2.5); above zoom 3 the
+  lens reads pixels with `textureLoad` (`sample_src_load`) instead of the mip
+  chain.
 - [ ] **The pull gesture** (`PSPull`): shape 7 in `glass.wgsl` — `melt_sd`
   (cubic smooth-min) + `thread_sd` (capsule) melting a thread into the panel's
   bottom edge, drawn as the black shadow shape only (`u.j.x` thread x, `u.j.y`
