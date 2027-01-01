@@ -51,6 +51,12 @@ placeholder value.
   `bilva::config::to_toml` (round-trip test). Rows have no text yet (the label
   is printed in the log).
 - [ ] Every hotkey in the README works from a clean start; the README's "Known limits" has nothing frontend left.
+  **2027-01-01:** the README's hotkey block matches the shell's `RegisterHotKey`
+  table one for one (Alt+Space, Ctrl+Alt+O/V/P/G/L/Z/M/F/B/T/Y/K/S/A/W, the
+  four tile keys, Ctrl+Alt+Shift+Q with the X fallback) and *Known limits* now
+  lists what is really left: the music widget, the tray, the command actions,
+  keyboard on the non-search surfaces, a hover animation. The clean-start run
+  is the user's.
 - [ ] A whole day without a crash: surfaces open, close and reopen; a monitor change and an Explorer restart.
   **Soak mode 2027-01-01:** `$env:BILVA_SOAK_MS` makes the shell toggle one
   surface per tick in rotation (start, settings, switcher, overview, lock,

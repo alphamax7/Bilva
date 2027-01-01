@@ -184,12 +184,18 @@ with the SHA-256 printed.
   leave the desktop behind it), so a window moving behind a glass item bends
   only when the next refresh lands; if the exclusion is refused the shell
   falls back to skipping the glass rects.
-- The shell features are glass surfaces with their maths wired (dock, search,
-  widgets, menu bar, notifications, overview, flyouts, tiling, file panel,
-  start menu); the dock and the start menu launch apps and the search field
-  takes typing, and the volume flyout shows the real master volume (winmm) with
-  the brightness read from dxva2. Not implemented: live window thumbnails in the
-  overview, the tray, and the actions of the natural-language commands.
+- The surfaces that exist: dock (magnify, press, drag-reorder, right-click
+  menu, running dot), menu bar (clock, wifi SSID, battery), Quick Search
+  (typing, arrow-key selection, Enter, Everything + file walk), the widget card
+  (calendar date, weather, battery), the notification card (click, drag-pull,
+  right-click dismiss), the overview with live thumbnails (`PrintWindow`), the
+  app switcher (Ctrl+Alt+G), start menu, file panel, volume flyout, screenshots,
+  the lock screen (Ctrl+Alt+L, follows the session lock), PC Settings
+  (Ctrl+Alt+P, writes `bilva.toml`), the magnifier (Ctrl+Alt+Z), tiling.
+  Not implemented: the music widget, the tray (`ITrayNotify`), the actions of
+  the natural-language commands (they are parsed and printed), keyboard on the
+  non-search surfaces (start menu, settings, switcher are pointer-only), and a
+  hover/press animation beyond the pressed pill.
 - The glass is primary-monitor only (the wallpaper now has one window per
   monitor); the two layers pick different adapters (Intel UHD for the glass,
   RTX 3050 for the wallpaper).
