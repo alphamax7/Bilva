@@ -120,7 +120,7 @@ unsafe extern "system" fn osd_hook(
     if !is_osd {
         return;
     }
-    ShowWindow(hwnd, SW_HIDE);
+    ShowWindowAsync(hwnd, SW_HIDE);
     FLYOUT_OPEN.store(true, Ordering::SeqCst);
     if let Ok(mut until) = FLYOUT_UNTIL.lock() {
         *until = Some(std::time::Instant::now() + Duration::from_secs(3));
@@ -202,7 +202,7 @@ unsafe extern "system" fn selector_wndproc(
             *st = None;
         }
         ReleaseCapture();
-        ShowWindow(hwnd, SW_HIDE);
+        ShowWindowAsync(hwnd, SW_HIDE);
         return 0;
     }
     if msg == WM_CAPTURECHANGED {
@@ -294,6 +294,7 @@ struct SystemPowerStatus {
 extern "system" {
     fn GetLocalTime(time: *mut SystemTime);
     fn GetSystemPowerStatus(status: *mut SystemPowerStatus) -> i32;
+    fn GetTickCount() -> u32;
 }
 
 #[link(name = "wininet")]
@@ -316,6 +317,43 @@ fn battery_charging() -> bool {
         }
     }
     st.battery_flag & 0x08 != 0 || st.battery_flag & 0x01 != 0
+}
+
+/// `LASTINPUTINFO` (winuser.h).
+#[repr(C)]
+struct LastInputInfo {
+    cb_size: u32,
+    dw_time: u32,
+}
+
+/// Are Windows animations on? `SPI_GETCLIENTAREAANIMATION` (0x1042) — a
+/// "the user turned animations off" flag for the tween and the pause rule.
+fn animations_on() -> bool {
+    let mut on: i32 = 1;
+    unsafe {
+        SystemParametersInfoW(0x1042, 0, &mut on as *mut i32 as *mut c_void, 0);
+    }
+    on != 0
+}
+
+/// Seconds since the last key or mouse input (`GetLastInputInfo`).
+fn idle_seconds() -> u32 {
+    let mut li = LastInputInfo {
+        cb_size: std::mem::size_of::<LastInputInfo>() as u32,
+        dw_time: 0,
+    };
+    unsafe {
+        if GetLastInputInfo(&mut li) == 0 {
+            return 0;
+        }
+        let now = GetTickCount();
+        now.wrapping_sub(li.dw_time) / 1000
+    }
+}
+
+/// Is the window minimised / maximised (the dock's dot and the corner rule)?
+fn window_flags(hwnd: Hwnd) -> (bool, bool) {
+    unsafe { (IsIconic(hwnd) != 0, IsZoomed(hwnd) != 0) }
 }
 
 /// The battery percentage, or `None` when there is no battery.
@@ -614,6 +652,11 @@ extern "system" {
     ) -> Hwnd;
     fn DefWindowProcW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize;
     fn ShowWindow(hwnd: Hwnd, cmd: i32) -> i32;
+    fn ShowWindowAsync(hwnd: Hwnd, cmd: i32) -> i32;
+    fn IsIconic(hwnd: Hwnd) -> i32;
+    fn IsZoomed(hwnd: Hwnd) -> i32;
+    fn SystemParametersInfoW(action: u32, param: u32, data: *mut c_void, winini: u32) -> i32;
+    fn GetLastInputInfo(lii: *mut LastInputInfo) -> i32;
     fn SetWindowPos(hwnd: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
     fn DestroyWindow(hwnd: Hwnd) -> i32;
     fn GetSystemMetrics(index: i32) -> i32;
@@ -1400,7 +1443,7 @@ unsafe extern "system" fn search_wndproc(
     if msg == WM_KEYDOWN {
         if wparam == VK_ESCAPE {
             SEARCH_OPEN.store(false, Ordering::SeqCst);
-            ShowWindow(hwnd, SW_HIDE);
+            ShowWindowAsync(hwnd, SW_HIDE);
             return 0;
         }
         if wparam == VK_RETURN {
@@ -2138,7 +2181,7 @@ fn main() {
     // window (WDA_EXCLUDEFROMCAPTURE) covers its area with BLACK in the
     // capture, so a visible full-screen overlay gives a black backdrop.
     unsafe {
-        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
         SetWindowPos(
             hwnd,
             HWND_TOPMOST,
@@ -2566,7 +2609,13 @@ fn main() {
             break;
         }
 
-        let frame_dt = last_frame.elapsed().as_secs_f32().min(0.1);
+        // SPI_GETCLIENTAREAANIMATION: the user turned animations off → every
+        // tween completes in one frame
+        let frame_dt = if animations_on() {
+            last_frame.elapsed().as_secs_f32().min(0.1)
+        } else {
+            1.0
+        };
         last_frame = std::time::Instant::now();
 
         // the window events set the flag: rebuild the state when they do
@@ -2816,7 +2865,7 @@ fn main() {
                         0,
                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                     );
-                    ShowWindow(hwnd, SW_HIDE);
+                    ShowWindowAsync(hwnd, SW_HIDE);
                     ShowWindow(element, SW_HIDE);
                     ShowWindow(notify_el, SW_HIDE);
                     ShowWindow(search_input, SW_HIDE);
@@ -2844,7 +2893,7 @@ fn main() {
                     0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                 );
-                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
                 ShowWindow(element, SW_SHOWNOACTIVATE);
                 for h in &dock_elements {
                     ShowWindow(*h, SW_SHOWNOACTIVATE);
@@ -3360,6 +3409,19 @@ fn main() {
                 continue;
             }
             let size = dock[slot].width * scale;
+            // a minimised window gets a smaller dot (IsIconic)
+            let iconic = STATE
+                .lock()
+                .ok()
+                .and_then(|g| {
+                    g.as_ref().map(|st| {
+                        st.windows.iter().any(|w| {
+                            w.app.to_lowercase() == app && window_flags(w.hwnd as Hwnd).0
+                        })
+                    })
+                })
+                .unwrap_or(false);
+            let d = if iconic { 6.0 } else { 8.0 };
             let mut dot = GlassParams::from_config(
                 &glass_config,
                 [width as f32, height as f32],
@@ -3367,7 +3429,7 @@ fn main() {
                     width as f32 / 2.0 + cx,
                     height as f32 - 80.0 + size * 0.5 + 9.0,
                 ],
-                [8.0, 8.0],
+                [d, d],
             );
             dot.i[0] = 1.0; // a pill
             frame_items.push(dot);
@@ -3493,10 +3555,11 @@ fn main() {
         if frame_profile.elapsed().as_secs_f64() >= 5.0 {
             let secs = frame_profile.elapsed().as_secs_f64();
             println!(
-                "[shell] {:.1} fps, glass draw {:.2} ms/frame, {} items",
+                "[shell] {:.1} fps, glass draw {:.2} ms/frame, {} items, idle {}s",
                 frame_count as f64 / secs,
                 frame_draw_ms / frame_count as f64,
-                frame_items.len()
+                frame_items.len(),
+                idle_seconds()
             );
             frame_profile = std::time::Instant::now();
             frame_count = 0;

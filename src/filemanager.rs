@@ -25,7 +25,7 @@ pub fn sort(entries: &mut [Entry], key: SortKey, ascending: bool) {
             return dir;
         }
         let by_key = match key {
-            SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            SortKey::Name => natural_cmp(&a.name, &b.name),
             SortKey::Size => a.size.cmp(&b.size),
             SortKey::Kind => extension(a.name.as_str()).cmp(extension(b.name.as_str())),
         };
@@ -35,6 +35,56 @@ pub fn sort(entries: &mut [Entry], key: SortKey, ascending: bool) {
             by_key.reverse().then_with(|| a.name.cmp(&b.name))
         }
     });
+}
+
+/// Explorer's ordering (`StrCmpLogicalW`): runs of digits compare as numbers,
+/// the rest case-insensitively, so `file2` sorts before `file10`.
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < a.len() && j < b.len() {
+        let (ca, cb) = (a[i], b[j]);
+        if ca.is_ascii_digit() && cb.is_ascii_digit() {
+            // compare the two digit runs as numbers (leading zeros ignored)
+            let (si, sj) = (i, j);
+            while i < a.len() && a[i].is_ascii_digit() {
+                i += 1;
+            }
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            let na = trim_zeros(&a[si..i]);
+            let nb = trim_zeros(&b[sj..j]);
+            let ord = na.len().cmp(&nb.len()).then_with(|| na.cmp(nb));
+            if ord != std::cmp::Ordering::Equal {
+                return ord;
+            }
+        } else {
+            let la = ca.to_ascii_lowercase();
+            let lb = cb.to_ascii_lowercase();
+            if la != lb {
+                return la.cmp(&lb);
+            }
+            i += 1;
+            j += 1;
+        }
+    }
+    // both ran out together → equal (so file007 == file7); the shorter is less
+    if i >= a.len() && j >= b.len() {
+        std::cmp::Ordering::Equal
+    } else if i >= a.len() {
+        std::cmp::Ordering::Less
+    } else {
+        std::cmp::Ordering::Greater
+    }
+}
+
+fn trim_zeros(digits: &[u8]) -> &[u8] {
+    let mut k = 0;
+    while k + 1 < digits.len() && digits[k] == b'0' {
+        k += 1;
+    }
+    &digits[k..]
 }
 
 fn extension(name: &str) -> &str {
@@ -108,5 +158,27 @@ mod tests {
         assert_eq!(select_range(2, 5), (2, 5));
         assert_eq!(select_range(5, 2), (2, 5));
         assert_eq!(select_range(3, 3), (3, 3));
+    }
+
+    #[test]
+    fn names_sort_naturally_file2_before_file10() {
+        let mut entries = vec![
+            e("file10", false, 0),
+            e("file2", false, 0),
+            e("file1", false, 0),
+        ];
+        sort(&mut entries, SortKey::Name, true);
+        let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, vec!["file1", "file2", "file10"]);
+    }
+
+    #[test]
+    fn natural_compare_ignores_case_and_leading_zeros() {
+        assert_eq!(natural_cmp("File2", "file10"), std::cmp::Ordering::Less);
+        assert_eq!(natural_cmp("file007", "file7"), std::cmp::Ordering::Equal);
+        assert_eq!(natural_cmp("a", "b"), std::cmp::Ordering::Less);
+        assert_eq!(natural_cmp("b", "a"), std::cmp::Ordering::Greater);
+        assert_eq!(natural_cmp("abc", "abc"), std::cmp::Ordering::Equal);
+        assert_eq!(natural_cmp("abc", "abcd"), std::cmp::Ordering::Less);
     }
 }
