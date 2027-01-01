@@ -267,8 +267,7 @@ Open items it suggests:
 - [x] **Re-assert topmost on the overlay** on a timer, and log when it was lost
   (BubuOS does it at four call sites: "topmost state was lost" / "on top
   again").
-- [ ] **Step aside for fullscreen with `HWND_NOTOPMOST`** instead of hiding
-  every window while paused.
+- [x] **Step aside for fullscreen with `HWND_NOTOPMOST`**: the pause branch drops the overlay's topmost state first, then hides the windows; the resume restores `HWND_TOPMOST`.
 - [ ] **Draw the liquid merge per piece**: the `Flow` neighbour buffer
   (vN, vA[12], vB[12]), `FlowOwn` ownership, `gMelt` and the `alone` fade, and
   `KitFlow` highlights on the joint shape. `flow.wgsl` is ported but unused.
@@ -282,9 +281,7 @@ Open items it suggests:
   (capsule SDF) — the Notification Panel drawn out of the bubble.
 - [ ] **Shader items**: `uK.x = 10` plain-colour item, `PanelFill` light-mode
   tint for menus and panels, bubble tails in four directions (`uJ.z` ±2).
-- [ ] **Ask for the integrated GPU with `GpuPreference=1`** in
-  `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` (Bilva's two-adapter
-  split: Intel UHD glass, RTX 3050 wallpaper).
+- [x] **Ask for the integrated GPU with `GpuPreference=1`**: `bilva-shell --prefer-integrated` writes `HKCU\Software\Microsoft\DirectX\UserGpuPreferences\<exe> = "GpuPreference=1;"` and prints that a restart is needed.
 - [ ] **Everything IPC** for instant file search (Bilva's search ranks the dock
   names only).
 - [x] **Per-part frame-time logging**: the shell prints `fps, glass draw ms/frame, N items` every 5 s.

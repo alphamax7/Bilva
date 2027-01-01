@@ -241,6 +241,7 @@ static SEARCH_OPEN: AtomicBool = AtomicBool::new(false);
 const SW_HIDE: i32 = 0;
 const SW_SHOWNOACTIVATE: i32 = 4;
 const HWND_TOPMOST: Hwnd = -1isize as Hwnd;
+const HWND_NOTOPMOST: Hwnd = -2isize as Hwnd;
 const SWP_NOSIZE: u32 = 0x0001;
 const SWP_NOMOVE: u32 = 0x0002;
 const SWP_NOACTIVATE: u32 = 0x0010;
@@ -541,6 +542,27 @@ extern "system" {
     fn PostQuitMessage(exit_code: i32);
     fn CreateMutexW(attrs: *mut c_void, owner: i32, name: *const u16) -> *mut c_void;
     fn GetLastError() -> u32;
+    fn GetModuleFileNameW(module: *mut c_void, buf: *mut u16, max: u32) -> u32;
+    fn RegCreateKeyExW(
+        key: isize,
+        subkey: *const u16,
+        reserved: u32,
+        class: *const u16,
+        options: u32,
+        sam: u32,
+        security: *mut c_void,
+        out: *mut isize,
+        disposition: *mut u32,
+    ) -> i32;
+    fn RegSetValueExW(
+        key: isize,
+        name: *const u16,
+        reserved: u32,
+        kind: u32,
+        data: *const u8,
+        len: u32,
+    ) -> i32;
+    fn RegCloseKey(key: isize) -> i32;
     fn AddFontMemResourceEx(
         data: *const c_void,
         size: u32,
@@ -1380,7 +1402,56 @@ fn create_element_with(
     }
 }
 
+const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
+
+/// `--prefer-integrated`: ask Windows for the built-in graphics chip for this
+/// exe (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`,
+/// `GpuPreference=1;`), the same switch BubuOS flips. Takes effect next start.
+fn prefer_integrated() {
+    unsafe {
+        let mut path = [0u16; 512];
+        let n = GetModuleFileNameW(null_mut(), path.as_mut_ptr(), path.len() as u32) as usize;
+        if n == 0 {
+            println!("[shell] could not find my own path");
+            return;
+        }
+        let exe = String::from_utf16_lossy(&path[..n.min(path.len())]);
+        let subkey = wide("Software\\Microsoft\\DirectX\\UserGpuPreferences");
+        let mut key: isize = 0;
+        let r = RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            null(),
+            0,
+            0x0001 | 0x0002, // KEY_QUERY_VALUE | KEY_SET_VALUE
+            null_mut(),
+            &mut key,
+            null_mut(),
+        );
+        if r != 0 {
+            println!("[shell] could not open the GPU preference key ({r})");
+            return;
+        }
+        let value = wide("GpuPreference=1;");
+        let bytes = std::slice::from_raw_parts(value.as_ptr() as *const u8, value.len() * 2);
+        let name = wide(&exe);
+        let r2 = RegSetValueExW(key, name.as_ptr(), 0, 1, bytes.as_ptr(), bytes.len() as u32);
+        RegCloseKey(key);
+        if r2 == 0 {
+            println!("[shell] GpuPreference=1 set for {exe} — restart to use the integrated GPU");
+        } else {
+            println!("[shell] could not set the GPU preference ({r2})");
+        }
+    }
+}
+
 fn main() {
+    if std::env::args().any(|a| a == "--prefer-integrated") {
+        prefer_integrated();
+        return;
+    }
+
     // per-monitor DPI awareness v2: without it GetSystemMetrics reports the
     // virtualised size (1920x1080 at 125% came back as 1536x864)
     unsafe {
@@ -2169,6 +2240,16 @@ fn main() {
             // a full-screen app or the lock screen
             if !HIDDEN_FOR_PAUSE.swap(true, Ordering::SeqCst) {
                 unsafe {
+                    // step aside first (BubuOS's HWND_NOTOPMOST), then hide
+                    SetWindowPos(
+                        hwnd,
+                        HWND_NOTOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
                     ShowWindow(hwnd, SW_HIDE);
                     ShowWindow(element, SW_HIDE);
                     ShowWindow(notify_el, SW_HIDE);
@@ -2188,6 +2269,15 @@ fn main() {
         if HIDDEN_FOR_PAUSE.swap(false, Ordering::SeqCst) {
             // back to normal: show the overlay, the dock and whatever is open
             unsafe {
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
                 ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 ShowWindow(element, SW_SHOWNOACTIVATE);
                 for h in &dock_elements {
