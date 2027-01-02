@@ -525,12 +525,10 @@ fn draw_frame(hwnd: HWND) {
         let start = Instant::now();
         // the first frame is traced step by step: a crash right after the
         // host starts is located by the last of these lines
-        let first = !TRACED.swap(true, Ordering::SeqCst);
+        let frame_no = FRAMES.fetch_add(1, Ordering::SeqCst) + 1;
+        let first = frame_no <= 3; // trace the first three frames
         if first {
-            println!("[wallpaper] first frame: render");
-        }
-        if FRAMES.fetch_add(1, Ordering::SeqCst) == 1 {
-            println!("[wallpaper] frame 2: render");
+            println!("[wallpaper] frame {frame_no}: render");
         }
 
         let mut point = POINT::default();
@@ -544,11 +542,11 @@ fn draw_frame(hwnd: HWND) {
 
         host.renderer.render(t, Some((mx, my)));
         if first {
-            println!("[wallpaper] first frame: read back");
+            println!("[wallpaper] frame {frame_no}: read back");
         }
         let rgba = host.renderer.read_pixels();
         if first {
-            println!("[wallpaper] first frame: read {} bytes", rgba.len());
+            println!("[wallpaper] frame {frame_no}: read {} bytes", rgba.len());
         }
 
         for (dst, src) in host
@@ -564,14 +562,14 @@ fn draw_frame(hwnd: HWND) {
             dst[3] = 255;
         }
         if first {
-            println!("[wallpaper] first frame: publish");
+            println!("[wallpaper] frame {frame_no}: publish");
         }
         publish_frame(&host.frame);
         host.render_ms += start.elapsed().as_secs_f64() * 1000.0;
         host.frames += 1;
 
         if first {
-            println!("[wallpaper] first frame: invalidate");
+            println!("[wallpaper] frame {frame_no}: invalidate");
         }
         unsafe {
             if let Ok(list) = MONITOR_HWNDS.lock() {
@@ -894,8 +892,6 @@ unsafe extern "system" fn on_ctrl(_t: u32) -> BOOL {
     1
 }
 
-/// The first frame's step trace has been printed.
-static TRACED: AtomicBool = AtomicBool::new(false);
 /// How many frames draw_frame has started.
 static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// The first WM_PAINT has been traced.
