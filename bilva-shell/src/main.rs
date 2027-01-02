@@ -3634,7 +3634,7 @@ fn main() {
     // glass renderer on the same device (one monitor: this list is empty)
     let mut extra: Vec<(
         Rect,
-        isize,
+        Hwnd,
         wgpu::Surface<'static>,
         wgpu::SurfaceConfiguration,
         GlassRenderer,
@@ -3974,10 +3974,10 @@ fn main() {
         );
         // the other monitors' overlays: shown and excluded like the primary
         for (_, h2, _, _, _) in extra.iter() {
-            SetWindowDisplayAffinity(*h2 as Hwnd, WDA_EXCLUDEFROMCAPTURE);
-            ShowWindowAsync(*h2 as Hwnd, SW_SHOWNOACTIVATE);
+            SetWindowDisplayAffinity(*h2, WDA_EXCLUDEFROMCAPTURE);
+            ShowWindowAsync(*h2, SW_SHOWNOACTIVATE);
             SetWindowPos(
-                *h2 as Hwnd,
+                *h2,
                 HWND_TOPMOST,
                 0,
                 0,
