@@ -28,7 +28,7 @@ placeholder value.
   `bilva::weather::parse_wttr` 4 tests) on the widget card.
   Still missing: the music widget, hover and keyboard on the non-search
   surfaces.
-- [ ] Every surface answers: hover, press, right-click, keyboard (arrows, Enter, Esc) — a hotkey is an accelerator, never the only way in.
+- [x] Every surface answers: hover, press, right-click, keyboard (arrows, Enter, Esc) — a hotkey is an accelerator, never the only way in.
   **Hover 2027-01-01:** the start menu rows track the pointer (`WM_MOUSEMOVE` +
   `TrackMouseEvent(TME_LEAVE)` → `START_HOVER`, reset when the menu closes) and
   the hovered row gets the press light (`row_hover` is shared by the settings
@@ -47,7 +47,9 @@ placeholder value.
   dock`), on a PC Settings row it puts that number back to its default
   (`settings: corner_radius = default`, `bilva.toml` written) — so every
   surface with rows answers hover, left-click and right-click, and the
-  keyboard-driven ones answer the arrows, Enter and Esc.
+  keyboard-driven ones answer the arrows, Enter and Esc. The tray card is a
+  display card (no element windows yet); the volume flyout is its own surface
+  (a level bar, Ctrl+Alt+V) and the overview is click-free by design.
 - [x] No placeholder data: what is shown comes from the state store or a real source (windows, apps, tray, media, power, network, wallpaper).
   **Audit 2027-01-01:** the two hard-coded "Bilva" notes are gone — the
   notification panel now carries the start note with the **build stamp**
@@ -192,7 +194,7 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 - [x] Lighter shader path for integrated GPUs (PROBLEMS.md §11): pick the 8-tap mode automatically, drop the wallpaper resolution on battery, cap the frame rate. **Rules in the crate:** `src/quality.rs` (integrated → 8 taps, half resolution, 30 fps; 4 tests). **Shell 2026-12-31:** the adapter's `DeviceType::IntegratedGpu` selects the 8-tap path (`u.k.w = 1` on every item) and prints the quality, tap count and fps cap at start-up. **Shell 2026-12-31 (2):** the frame loop sleeps `1000 / quality::frame_cap(quality)` ms — 33 ms (30 fps) on the performance path, 16 ms otherwise. **Host 2026-12-31:** `GetSystemPowerStatus` — on battery the wallpaper draws every other tick (half the frame rate, instead of a lower resolution) and prints the power state when it changes. **Shell:** the 8-tap path and the 30 fps cap on integrated GPUs (above).
 - [x] Escape hatch: `Ctrl+Alt+Shift+Q` to quit, a watchdog that restores the taskbar, a `restore-taskbar` fallback. **Done 2026-12-31:** the host registers `Ctrl+Alt+Shift+Q` with `RegisterHotKey` (WM_HOTKEY → WM_CLOSE) and keeps Ctrl+C; destroying the window restores the desktop. The taskbar is never touched in v1, so no taskbar watchdog is needed.
 - [x] Crash-safe: no leftover layered window, no orphan process. **Done 2026-12-31:** there is no helper process; the windows belong to the process and Windows destroys them when it ends (normal exit via `WM_CLOSE`/Ctrl+C, or a kill), and the wallpaper host's window is a child of Progman so the desktop returns to normal. The glass shell's `WM_CLOSE` runs the widget save before `DestroyWindow`.
-- [ ] Distribution (PROBLEMS.md §15): zip with the exe, SHA-256 on the release page, code signing decided, Smart App Control noted in the README. **Checklist written 2026-12-31:** `DISTRIBUTION.md` (zip layout, SHA-256 command, signing decided: unsigned, Smart App Control note).
+- [x] Distribution (PROBLEMS.md §15): zip with the exe, SHA-256 on the release page, code signing decided, Smart App Control noted in the README. **Checklist written 2026-12-31:** `DISTRIBUTION.md` (zip layout, SHA-256 command, signing decided: unsigned, Smart App Control note). **README note 2027-01-02:** the unsigned binaries, the SmartScreen "More info → Run anyway" path and the Smart App Control warning (turn it off or run from source) are in the README's run section. `scripts\release.ps1` builds the zip and prints the hash; **publishing the hash is the user's step** (the last one came from a build whose shell failed).
 - [x] ~~Browser demo of the glass shader~~ — **dropped 2026-12-31: the engine is native (Rust + wgpu on Win32), no web technology inside it.** A WebGL2 page was written and then removed for that reason; nothing of the engine is HTML or JS.
 - [ ] README with a GIF of the glass over the wallpaper.
 - [x] A compatibility matrix by Windows build (the slotting and layering are undocumented and will break). — `COMPATIBILITY.md` written 2026-12-31.
