@@ -4622,9 +4622,16 @@ fn main() {
 
     println!("[shell] drawing; Ctrl+C to stop");
 
+    // the first few loop iterations are traced: a crash right after the
+    // start is located by the last of these lines
+    let mut loop_trace = 0u32;
     loop {
         if quit {
             break;
+        }
+        loop_trace += 1;
+        if loop_trace <= 5 {
+            println!("[shell] loop {loop_trace}: pump");
         }
 
         // SPI_GETCLIENTAREAANIMATION: the user turned animations off → every
@@ -4730,6 +4737,9 @@ fn main() {
             }
         }
 
+        if loop_trace <= 5 {
+            println!("[shell] loop {loop_trace}: frame");
+        }
         let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
@@ -6579,8 +6589,14 @@ fn main() {
             }
         }
 
+        if loop_trace <= 5 {
+            println!("[shell] loop {loop_trace}: draw {} items", frame_items.len());
+        }
         glass.draw_items_flow_to(&view, &frame_items, Some(&dock_flows), true);
         queue.present(frame);
+        if loop_trace <= 5 {
+            println!("[shell] loop {loop_trace}: presented");
+        }
         // every other monitor: the same items in its own local pixels (the
         // flows are offsets, so they carry over unchanged)
         for (mon, _h2, surf2, cfg2, r2) in extra.iter_mut() {
