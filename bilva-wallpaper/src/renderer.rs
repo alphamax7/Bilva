@@ -734,7 +734,7 @@ impl Renderer {
         let n = TRACE_FRAMES.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let tr = n <= 3;
         if tr {
-            println!("[wgpu] frame {n}: write globals");
+            bilva::trace!("wgpu: frame {n}: write globals");
         }
         self.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
@@ -826,17 +826,16 @@ impl Renderer {
         }
 
         if tr {
-            println!("[wgpu] frame {n}: submit");
+            bilva::trace!("wgpu: frame {n}: submit");
         }
         self.queue.submit(Some(encoder.finish()));
         if tr {
-            println!("[wgpu] frame {n}: submitted");
+            bilva::trace!("wgpu: frame {n}: submitted");
         }
     }
 
     /// Copy the finished frame back to the CPU as RGBA8 (1920 * 1080 * 4).
     pub fn read_pixels(&mut self) -> Vec<u8> {
-        bilva::trace!("renderer: read_pixels");
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

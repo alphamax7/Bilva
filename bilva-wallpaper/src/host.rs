@@ -49,7 +49,6 @@ const MAP_NAME: &str = "Local\\BilvaWallpaper";
 static MAP_VIEW: AtomicIsize = AtomicIsize::new(0);
 
 fn publish_frame(frame: &[u8]) {
-    bilva::trace!("host: publish {} bytes", frame.len());
     unsafe {
         let mut view = MAP_VIEW.load(Ordering::SeqCst) as *mut c_void;
         if view.is_null() {
@@ -529,7 +528,7 @@ fn draw_frame(hwnd: HWND) {
         let frame_no = FRAMES.fetch_add(1, Ordering::SeqCst) + 1;
         let first = frame_no <= 3; // trace the first three frames
         if first {
-            println!("[wallpaper] frame {frame_no}: render");
+            bilva::trace!("host: frame {frame_no}: render");
         }
 
         let mut point = POINT::default();
@@ -543,11 +542,11 @@ fn draw_frame(hwnd: HWND) {
 
         host.renderer.render(t, Some((mx, my)));
         if first {
-            println!("[wallpaper] frame {frame_no}: read back");
+            bilva::trace!("host: frame {frame_no}: read back");
         }
         let rgba = host.renderer.read_pixels();
         if first {
-            println!("[wallpaper] frame {frame_no}: read {} bytes", rgba.len());
+            bilva::trace!("host: frame {frame_no}: read {} bytes", rgba.len());
         }
 
         for (dst, src) in host
@@ -563,14 +562,14 @@ fn draw_frame(hwnd: HWND) {
             dst[3] = 255;
         }
         if first {
-            println!("[wallpaper] frame {frame_no}: publish");
+            bilva::trace!("host: frame {frame_no}: publish");
         }
         publish_frame(&host.frame);
         host.render_ms += start.elapsed().as_secs_f64() * 1000.0;
         host.frames += 1;
 
         if first {
-            println!("[wallpaper] frame {frame_no}: invalidate");
+            bilva::trace!("host: frame {frame_no}: invalidate");
         }
         unsafe {
             if let Ok(list) = MONITOR_HWNDS.lock() {
@@ -610,7 +609,7 @@ fn paint(hwnd: HWND) {
 
         let first_paint = !PAINTED.swap(true, Ordering::SeqCst);
         if first_paint {
-            println!("[wallpaper] first paint: begin");
+            bilva::trace!("host: first paint: begin");
         }
         STATE.with(|cell| {
             if let Some(host) = cell.borrow_mut().as_mut() {
@@ -645,14 +644,14 @@ fn paint(hwnd: HWND) {
                 );
                 host.paint_ms += start.elapsed().as_secs_f64() * 1000.0;
                 if first_paint {
-                    println!("[wallpaper] first paint: stretched");
+                    bilva::trace!("host: first paint: stretched");
                 }
             }
         });
 
         EndPaint(hwnd, &ps);
         if first_paint {
-            println!("[wallpaper] first paint: done");
+            bilva::trace!("host: first paint: done");
         }
     }
 }

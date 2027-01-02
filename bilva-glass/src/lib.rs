@@ -634,7 +634,6 @@ impl GlassRenderer {
     /// with `u.k.x > 0.5` refract this texture instead of the captured
     /// desktop — no capture involved.
     pub fn set_wallpaper(&mut self, rgba: &[u8], width: u32, height: u32) {
-        bilva::trace!("glass: set_wallpaper {width}x{height} ({} bytes)", rgba.len());
         assert_eq!(rgba.len(), (width * height * 4) as usize);
         assert!(width > 0 && height > 0);
         // same size: reuse the texture and just write into it
@@ -921,7 +920,6 @@ impl GlassRenderer {
         flows: Option<&[FlowParams]>,
         clear: bool,
     ) {
-        bilva::trace!("glass: draw_items_flow_to {} items", items.len());
         let screen = [self.width, self.height];
         let mut cleared = !clear;
         if flows.is_none() {

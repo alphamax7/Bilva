@@ -636,6 +636,14 @@ ever reaches the shell. Started on the shortest path it names.
      glass: `adapter … (HighPerformance)`). **Now the default:**
      `run.ps1` starts one process (`-Separate` keeps the old two-process
      start; `BILVA_WALLPAPER_IN_SHELL=0` turns the host off).
+     **The in-shell crash 2027-01-02:** the shell died with `0xC0000409`
+     (stack-buffer fastfail) inside `WinHttpOpen` when the weather was fetched
+     on the message-pump thread while the hosted wallpaper's 16 ms timer was
+     dispatching there; on a worker thread the same call works. The weather
+     fetch now runs on the GSMTC worker thread (it blocked the frame loop
+     anyway) and the in-shell mode runs — loops, `set_wallpaper`, the live
+     wallpaper on the dock, the weather line. The 16 MB shell stack thread
+     (the first theory) stayed in.
   4. **One overlay per monitor — written 2027-01-02:** the shell enumerates
      the monitors (`EnumDisplayMonitors` + `GetMonitorInfoW`, primary first)
      and for every monitor after the first creates its own click-through

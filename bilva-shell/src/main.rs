@@ -4668,10 +4668,6 @@ fn shell_main() {
         if quit {
             break;
         }
-        loop_trace += 1;
-        if loop_trace <= 5 {
-            println!("[shell] loop {loop_trace}: pump");
-        }
 
         // SPI_GETCLIENTAREAANIMATION: the user turned animations off → every
         // tween completes in one frame
@@ -4776,9 +4772,6 @@ fn shell_main() {
             }
         }
 
-        if loop_trace <= 5 {
-            println!("[shell] loop {loop_trace}: frame");
-        }
         let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
@@ -5349,9 +5342,6 @@ fn shell_main() {
         // Spike H: the live wallpaper from the host, and the dock refracts it.
         // It follows the host's frame rate (20 Hz), not the 500 ms poll.
         let mut wallpaper_ready = false;
-        if loop_trace <= 5 {
-            println!("[shell] loop {loop_trace}: wallpaper poll");
-        }
         if std::time::Instant::now() >= next_wallpaper {
             next_wallpaper = std::time::Instant::now() + Duration::from_millis(50);
             if let Some((rgba, w, h)) = read_wallpaper() {
@@ -5364,9 +5354,6 @@ fn shell_main() {
             }
         }
 
-        if loop_trace <= 5 {
-            println!("[shell] loop {loop_trace}: wallpaper done");
-        }
 
         // the start menu rows follow the panel's visibility
         bilva::trace!("loop {loop_trace}: start rows");
@@ -6570,9 +6557,6 @@ fn shell_main() {
             }
         }
 
-        if loop_trace <= 5 {
-            println!("[shell] loop {loop_trace}: view");
-        }
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -6633,14 +6617,8 @@ fn shell_main() {
             }
         }
 
-        if loop_trace <= 5 {
-            println!("[shell] loop {loop_trace}: draw {} items", frame_items.len());
-        }
         glass.draw_items_flow_to(&view, &frame_items, Some(&dock_flows), true);
         queue.present(frame);
-        if loop_trace <= 5 {
-            println!("[shell] loop {loop_trace}: presented");
-        }
         // every other monitor: the same items in its own local pixels (the
         // flows are offsets, so they carry over unchanged)
         for (mon, _h2, surf2, cfg2, r2) in extra.iter_mut() {
