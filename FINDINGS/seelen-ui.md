@@ -125,6 +125,72 @@ Bilva's wallpaper host uses the raised-desktop branch only (COMPATIBILITY.md);
 the "only spawn when missing" and "never SPI_SETDESKWALLPAPER" rules are the
 two worth keeping in mind if the host is ever parented into the desktop tree.
 
+## Second pass (2027-01-02): positioning, tiling and easing
+
+Read the same snapshot (master at 2026-12-30, 19,451 stars, v2.9.0): the
+`libs/positioning` crate, the tiling plugin types, the window positioning
+service and the window manager.
+
+### `libs/positioning` — a DWM thumbnail overlay that animates a window
+
+`src/windows/overlay.rs` is the idea worth having. To move a window from one
+rect to another smoothly, Seelen does not resize it frame by frame: it creates
+one click-through, non-activating, **no-redirection-bitmap** window over the
+**whole virtual screen** (`WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
+| WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP`), registers a DWM thumbnail of the
+window in it (`DwmRegisterThumbnail`) and steps the thumbnail's destination
+rect with an easing over the duration, then sets the real window rect once and
+drops the overlay.
+
+Three details that make it work:
+
+* **Whole virtual screen, not the from/to bounds** — overshooting easings
+  (back, elastic) leave the from/to box and would be clipped at its edge.
+* **Insets**: a DWM thumbnail captures only the *visible* frame, so a
+  destination given as an outer rect is stretched by the border ratio. Seelen
+  reads `DWMWA_EXTENDED_FRAME_BOUNDS` and shrinks the destination by the
+  invisible resize border (outer rect minus the visible frame).
+* `SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)` on
+  the creating thread: the overlay's metrics, rects and thumbnail destinations
+  must all be physical pixels whatever the host manifest says.
+
+Bilva's `snap_foreground` now borrows the second point: it reads
+`DWMWA_EXTENDED_FRAME_BOUNDS` and passes the insets to
+`bilva::tiling::snap_rect`, so the *visible* frame lands in the zone with the
+8 px gap (before, the invisible border ate into the gap and pushed the window
+off the zone's edge). The animation itself (the thumbnail overlay) is not built
+yet — it needs `DwmRegisterThumbnail`, `DwmUpdateThumbnailProperties` and
+`DwmUnregisterThumbnail`, none of which Bilva declares.
+
+### Tiling — a tree, not a grid
+
+`libs/core/src/resource/plugin/twm.rs`: a tiling plugin is one recursive
+`TwmPluginNode` — `kind` (leaf, stack, …), `lifetime` (how long a node lives),
+`priority` (traversal order), `grow_factor` (share of the remaining space),
+`condition`, `children`, `max_stack_size`, `stack_policy`. `structure: None`
+means float-only. A stack node with unlimited size is the monocle layout.
+
+Bilva's `bilva::tiling` is a flat `cols × rows` grid (`grid`, `zone_at`). The
+tree model is the direction if tiling grows past a 2×2: the grid can be
+expressed as one stack of equal `grow_factor`.
+
+### Easing set and the window state table
+
+* `libs/positioning/src/easings.rs` — 31 named curves (linear, in/out/in-out
+  for quad, cubic, quart, quint, expo, circ, back, elastic, bounce). Bilva's
+  `bilva::anim::Tween` has one ease; the names are the vocabulary to keep.
+* `src/service/modules/window_positioning/application/windows.rs` — one
+  `WindowState → SW_*` table (`Shown → SW_SHOW`, `ShownNoActivate →
+  SW_SHOWNOACTIVATE`, `Hidden → SW_HIDE`, `Normal → SW_NORMAL`, `Minimized →
+  SW_MINIMIZE`, `ForceMinimized → SW_FORCEMINIMIZE`, `Maximized → SW_MAXIMIZE`,
+  `Restored → SW_RESTORE`), with a test that the serialized codes still match.
+
+### What was not borrowed
+
+The taskbar guard, the WorkerW pitfalls and the module split were already in
+this file (2027-01-01). Seelen is **AGPL-3.0**: everything here is an idea and
+a number — no code was copied.
+
 ---
 
 See also: [`PROBLEMS.md`](../PROBLEMS.md) — §1 (raised desktop), §7 (Explorer

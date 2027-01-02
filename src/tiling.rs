@@ -21,6 +21,26 @@ impl Zone {
     }
 }
 
+/// The outer rectangle a window needs so its *visible* frame lands in `zone`
+/// with `gap` px on every side.
+///
+/// `insets` is `[left, top, right, bottom]`: the invisible resize border of a
+/// window frame, i.e. the outer rectangle minus the visible frame
+/// (`DWMWA_EXTENDED_FRAME_BOUNDS`). Setting the outer rect to the zone leaves
+/// the visible frame short by those borders — on a 1920-wide monitor with a
+/// 7 px border the tiled window looks 7 px off the edge and its gap doubles.
+/// Passing zeros is the plain outer-rect snap.
+pub fn snap_rect(zone: Zone, gap: i32, insets: [i32; 4]) -> [i32; 4] {
+    let g = gap.max(0);
+    let [l, t, r, b] = [insets[0].max(0), insets[1].max(0), insets[2].max(0), insets[3].max(0)];
+    [
+        zone.x + g - l,
+        zone.y + g - t,
+        (zone.w - 2 * g).max(1) + l + r,
+        (zone.h - 2 * g).max(1) + t + b,
+    ]
+}
+
 /// Split a monitor into a `cols` x `rows` grid of zones.
 pub fn grid(monitor: [i32; 4], cols: i32, rows: i32) -> Vec<Zone> {
     let cols = cols.max(1);
@@ -54,6 +74,24 @@ pub fn zone_at(zones: &[Zone], x: i32, y: i32) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_snap_rect_keeps_the_visible_frame_inside_the_zone() {
+        let zone = Zone {
+            x: 0,
+            y: 0,
+            w: 960,
+            h: 540,
+        };
+        // no border: the plain outer rect
+        assert_eq!(snap_rect(zone, 8, [0, 0, 0, 0]), [8, 8, 944, 524]);
+        // a 7 px invisible border: the outer rect grows by it, the visible
+        // frame still starts 8 px in and ends 8 px from the far edge
+        let [x, y, w, h] = snap_rect(zone, 8, [7, 7, 7, 7]);
+        assert_eq!([x, y, w, h], [1, 1, 958, 538]);
+        let visible = [x + 7, y + 7, w - 14, h - 14];
+        assert_eq!(visible, [8, 8, 944, 524]);
+    }
 
     #[test]
     fn a_two_by_two_grid_covers_the_monitor_exactly() {

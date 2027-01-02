@@ -269,6 +269,11 @@ pub(crate) fn fade_slide(items: &mut [GlassParams], start: usize, a: f32, eased:
 
 /// Snap the foreground window into one zone of a 2x2 grid over the screen
 /// (`bilva::tiling`), with an 8 px gap.
+/// The window the last snap moved, the zone it went to and the rect it had
+/// before: pressing the same zone again puts the window back.
+static LAST_SNAP: std::sync::Mutex<Option<(isize, usize, [i32; 4])>> =
+    std::sync::Mutex::new(None);
+
 pub(crate) fn snap_foreground(cols: i32, rows: i32, zone: usize) {
     unsafe {
         let fg = GetForegroundWindow();
@@ -278,11 +283,53 @@ pub(crate) fn snap_foreground(cols: i32, rows: i32, zone: usize) {
         let w = GetSystemMetrics(0);
         let h = GetSystemMetrics(1);
         let zones = bilva::tiling::grid([0, 0, w, h], cols, rows);
-        if let Some(z) = zones.get(zone) {
-            let [x, y, zw, zh] = z.window_rect(8);
-            SetWindowPos(fg, null_mut(), x, y, zw, zh, SWP_NOZORDER | SWP_NOACTIVATE);
-            println!("[shell] tiled the foreground window to {cols}x{rows} zone {zone}");
+        let Some(z) = zones.get(zone).copied() else {
+            return;
+        };
+        let mut outer = Rect::default();
+        GetWindowRect(fg, &mut outer);
+        let before = [
+            outer.left,
+            outer.top,
+            outer.right - outer.left,
+            outer.bottom - outer.top,
+        ];
+        // the same window to the same zone again: back to where it was
+        if let Ok(mut last) = LAST_SNAP.lock() {
+            if let Some((h, z0, r)) = *last {
+                if h == fg as isize && z0 == zone {
+                    SetWindowPos(fg, null_mut(), r[0], r[1], r[2], r[3], SWP_NOZORDER | SWP_NOACTIVATE);
+                    *last = None;
+                    println!("[shell] tiling: window restored to {r:?}");
+                    return;
+                }
+            }
         }
+        // the invisible resize border (outer rect minus the visible frame): the
+        // visible frame must land in the zone, not the outer rect
+        let mut frame = Rect::default();
+        let insets = if DwmGetWindowAttribute(
+            fg,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            &mut frame as *mut Rect as *mut c_void,
+            std::mem::size_of::<Rect>() as u32,
+        ) == 0
+        {
+            [
+                frame.left - outer.left,
+                frame.top - outer.top,
+                outer.right - frame.right,
+                outer.bottom - frame.bottom,
+            ]
+        } else {
+            [0, 0, 0, 0]
+        };
+        let [x, y, zw, zh] = bilva::tiling::snap_rect(z, 8, insets);
+        SetWindowPos(fg, null_mut(), x, y, zw, zh, SWP_NOZORDER | SWP_NOACTIVATE);
+        if let Ok(mut last) = LAST_SNAP.lock() {
+            *last = Some((fg as isize, zone, before));
+        }
+        println!("[shell] tiled the foreground window to {cols}x{rows} zone {zone}");
     }
 }
 
