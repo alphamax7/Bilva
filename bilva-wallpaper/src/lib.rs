@@ -14,9 +14,11 @@
 //!   halo     (240x90)  near + far gaussian blur of that light image
 //!   composite (1920x1080) glyph tiles screened with the upsampled halo
 //! ```
+#![allow(clippy::upper_case_acronyms)] // Win32 names kept as Windows spells them
 
 pub mod atlas;
 pub mod consts;
+pub mod host;
 pub mod renderer;
 
 pub use consts::{COLS, HEIGHT, PERIOD, ROWS, WIDTH};

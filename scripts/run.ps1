@@ -1,6 +1,9 @@
 # Start Bilva: the wallpaper host behind the desktop icons and the glass shell
 # over the windows. Ctrl+C stops both. Run from the repository root:
 #   .\scripts\run.ps1
+#   .\scripts\run.ps1 -InShell    one process: the shell hosts the wallpaper on
+#                                  its own device (one event loop, one adapter)
+param([switch]$InShell)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
@@ -26,6 +29,14 @@ if (-not (Test-Path $wallpaper)) {
 if (-not (Test-Path $shell)) {
     Write-Host "building bilva-shell (release)..."
     Push-Location (Join-Path $root "bilva-shell"); cargo build --release; Pop-Location
+}
+
+if ($InShell) {
+    # the wallpaper renders inside the shell process, on the shell's device
+    $env:BILVA_WALLPAPER_IN_SHELL = "1"
+    Write-Host "starting the glass shell with the wallpaper in-process (Ctrl+C to stop)..."
+    & $shell
+    exit $LASTEXITCODE
 }
 
 Write-Host "starting the wallpaper host..."

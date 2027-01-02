@@ -11,6 +11,7 @@ pollster = "0.4"
 wgpu = "31"
 bilva = { path = ".." }
 bilva-glass = { path = "../bilva-glass" }
+bilva-wallpaper = { path = "../bilva-wallpaper" }
 
 # Its own workspace root, like spike-b, bilva-wallpaper and bilva-glass.
 [workspace]

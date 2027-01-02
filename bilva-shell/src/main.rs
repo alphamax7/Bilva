@@ -4433,6 +4433,30 @@ fn main() {
         TASKBAR_CREATED.store(id, Ordering::SeqCst);
     }
 
+    // the wallpaper in this process (one event loop, one adapter, one device):
+    // the shoreline renders on the shell's own device, in a window of its own
+    // behind the icons; BILVA_WALLPAPER_IN_SHELL=1 turns it on
+    if std::env::var("BILVA_WALLPAPER_IN_SHELL")
+        .map(|v| v.trim() != "0" && !v.trim().is_empty())
+        .unwrap_or(false)
+    {
+        match bilva_wallpaper::Renderer::from_device(
+            device.clone(),
+            queue.clone(),
+            wgpu::TextureFormat::Rgba8Unorm,
+        ) {
+            Ok(r) => {
+                let whwnd = bilva_wallpaper::host::create(r);
+                if whwnd != 0 {
+                    println!("[shell] wallpaper hosted in the shell, window {whwnd:#x}");
+                } else {
+                    println!("[shell] wallpaper host refused the slot (see above)");
+                }
+            }
+            Err(e) => println!("[shell] wallpaper in the shell failed: {e}"),
+        }
+    }
+
     // the menu bar as an app bar: the work area shrinks by its height
     if register_appbar(hwnd, width as i32, 56) {
         println!("[shell] menu bar app bar registered (top 56 px)");

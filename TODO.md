@@ -618,8 +618,17 @@ ever reaches the shell. Started on the shortest path it names.
      one `Instance` + one `Adapter` + one `Device` in one process (with step
      3), so the wallpaper texture can be sampled by the glass directly and
      Spike H's shared-memory path becomes a shared texture.
-  3. **One event loop** — the wallpaper's own message loop and the shell's
-     merge into one `GetMessageW` loop over both windows.
+  3. **One event loop — in-shell host 2027-01-02:** the wallpaper host's
+     window, slot, timers and wndproc moved out of the binary into
+     `bilva_wallpaper::host` (`create(renderer) -> hwnd`,
+     `run_message_loop(hwnd)`), and `Renderer::from_device(device, queue,
+     format)` builds the shoreline renderer on a device the caller owns. The
+     shell hosts it behind **`BILVA_WALLPAPER_IN_SHELL=1`**
+     (`run.ps1 -InShell`): same process, same wgpu instance, same adapter and
+     device, and the shell's own `PeekMessageW` loop dispatches the wallpaper
+     window's `WM_TIMER` (the host keeps its timers). The default is still the
+     two-process start; making in-shell the default is the next step, once
+     it runs on the machine.
   4. **One overlay per monitor** — an overlay HWND + swapchain per monitor,
      the items laid out per monitor (today the overlay is the primary only;
      the wallpaper host already makes one window per monitor). **Maths in

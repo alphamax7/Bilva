@@ -239,6 +239,17 @@ impl Renderer {
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
 
+        Self::from_device(device, queue, blit_format)
+    }
+
+    /// Build the renderer on a device and queue the caller already owns — the
+    /// shell's — so the wallpaper and the glass share one adapter and one
+    /// device (the last TODO item: one event loop, one adapter).
+    pub fn from_device(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        blit_format: wgpu::TextureFormat,
+    ) -> Result<Self, String> {
         // ------------------------------------------------------------ data
         let atlas = atlas::build();
         let inked = atlas.texels.iter().filter(|v| **v > 0).count();
