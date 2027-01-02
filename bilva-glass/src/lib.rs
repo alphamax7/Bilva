@@ -192,6 +192,9 @@ pub fn encode_sdf(values: &[f32]) -> Vec<u8> {
     out
 }
 
+/// How many items one submit can carry (each in its own uniform slot).
+const PARAM_SLOTS: usize = 128;
+
 /// What a glass layer needs to draw.
 pub struct GlassRenderer {
     device: wgpu::Device,
@@ -201,6 +204,10 @@ pub struct GlassRenderer {
     bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     params: wgpu::Buffer,
+    /// Bytes between two GlassParams slots in `params` (the uniform offset
+    /// alignment): the buffer holds PARAM_SLOTS of them so one submit can draw
+    /// a whole batch, each draw binding its own slot as a dynamic offset.
+    param_stride: u32,
     flow: wgpu::Buffer,
     backdrop: wgpu::Texture,
     backdrop_view: wgpu::TextureView,
@@ -266,9 +273,16 @@ impl GlassRenderer {
         if width == 0 || height == 0 {
             return Err(format!("a glass layer cannot be {width}x{height}"));
         }
+        // one uniform slot per item in a batch, each at a dynamic offset
+        let align = device
+            .limits()
+            .min_uniform_buffer_offset_alignment
+            .max(1) as usize;
+        let slot = std::mem::size_of::<GlassParams>();
+        let param_stride = ((slot + align - 1) / align * align) as u32;
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glass params"),
-            size: std::mem::size_of::<GlassParams>() as u64,
+            size: (param_stride as usize * PARAM_SLOTS) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -378,8 +392,10 @@ impl GlassRenderer {
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
+                        has_dynamic_offset: true,
+                        min_binding_size: wgpu::BufferSize::new(
+                            std::mem::size_of::<GlassParams>() as u64,
+                        ),
                     },
                     count: None,
                 },
@@ -448,7 +464,11 @@ impl GlassRenderer {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: params.as_entire_binding(),
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &params,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(std::mem::size_of::<GlassParams>() as u64),
+                    }),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -520,6 +540,7 @@ impl GlassRenderer {
             bind_group_layout,
             sampler,
             params,
+            param_stride,
             flow,
             backdrop,
             backdrop_view,
@@ -709,7 +730,11 @@ impl GlassRenderer {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: self.params.as_entire_binding(),
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &self.params,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(std::mem::size_of::<GlassParams>() as u64),
+                    }),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -753,7 +778,11 @@ impl GlassRenderer {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: self.params.as_entire_binding(),
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &self.params,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(std::mem::size_of::<GlassParams>() as u64),
+                    }),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -887,7 +916,11 @@ impl GlassRenderer {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: self.params.as_entire_binding(),
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &self.params,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(std::mem::size_of::<GlassParams>() as u64),
+                    }),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -983,7 +1016,7 @@ impl GlassRenderer {
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_bind_group(0, &self.bind_group, &[0]);
             pass.draw(0..3, 0..1);
         }
         self.queue.submit(std::iter::once(encoder.finish()));
@@ -1062,7 +1095,7 @@ impl GlassRenderer {
                     multiview_mask: None,
                 });
                 pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_bind_group(0, &self.bind_group, &[0]);
                 pass.set_scissor_rect(x, y, w, h);
                 pass.draw(0..3, 0..1);
             }
@@ -1113,8 +1146,11 @@ impl GlassRenderer {
     /// premultiplied blend does the "over".
     pub fn render_items(&mut self, items: &[GlassParams]) -> Vec<u8> {
         let screen = [self.width, self.height];
+        let stride = self.param_stride;
         let mut cleared = false;
 
+        // the items that are on screen, with the clip rect the shader needs
+        let mut batch: Vec<([u32; 4], GlassParams)> = Vec::with_capacity(items.len());
         for params in items {
             let rect = [
                 params.a[2] - params.b[0] * 0.5,
@@ -1128,20 +1164,29 @@ impl GlassRenderer {
             else {
                 continue;
             };
-
             // the shader fades the shadow to zero at the clip rect (u.g): keep
             // the clip rect on the scissor so the scissor never cuts it hard
             let mut p = *params;
             p.g = [x as f32, y as f32, (x + w) as f32, (y + h) as f32];
-            self.queue
-                .write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
+            batch.push(([x, y, w, h], p));
+        }
 
+        // one encoder and one submit per PARAM_SLOTS items (a whole editor
+        // frame is one submit), each draw binding its own uniform slot
+        for chunk in batch.chunks(PARAM_SLOTS) {
+            for (slot, (_, p)) in chunk.iter().enumerate() {
+                self.queue.write_buffer(
+                    &self.params,
+                    slot as u64 * stride as u64,
+                    bytemuck::bytes_of(p),
+                );
+            }
             let mut encoder = self
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("glass pass"),
                 });
-            {
+            for (slot, (sc, _)) in chunk.iter().enumerate() {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("glass"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1163,12 +1208,12 @@ impl GlassRenderer {
                     multiview_mask: None,
                 });
                 pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
-                pass.set_scissor_rect(x, y, w, h);
+                pass.set_bind_group(0, &self.bind_group, &[slot as u32 * stride]);
+                pass.set_scissor_rect(sc[0], sc[1], sc[2], sc[3]);
                 pass.draw(0..3, 0..1);
+                cleared = true;
             }
             self.queue.submit(std::iter::once(encoder.finish()));
-            cleared = true;
         }
 
         if !cleared {

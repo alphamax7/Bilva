@@ -169,6 +169,8 @@ extern "system" {
     pub fn PrintWindow(hwnd: Hwnd, hdc: *mut c_void, flags: u32) -> i32;
     pub fn GetDC(hwnd: Hwnd) -> *mut c_void;
     pub fn ReleaseDC(hwnd: Hwnd, hdc: *mut c_void) -> i32;
+    /// Block until the thread has a message (the editor idles here).
+    pub fn WaitMessage() -> i32;
 }
 
 /// `APPBARDATA` (shellapi.h), 48 bytes on x64.

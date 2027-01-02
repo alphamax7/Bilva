@@ -108,7 +108,7 @@ unsafe extern "system" fn editor_wndproc(
 }
 
 /// Copy the rendered RGBA frame into the window (BGRA for the DIB).
-unsafe fn editor_blit(hwnd: Hwnd, rgba: &[u8], w: u32, h: u32) -> bool {
+unsafe fn editor_blit(hwnd: Hwnd, rgba: &[u8], bgra: &mut [u8], w: u32, h: u32) -> bool {
     let hdc = GetDC(hwnd);
     if hdc.is_null() {
         return false;
@@ -122,7 +122,8 @@ unsafe fn editor_blit(hwnd: Hwnd, rgba: &[u8], w: u32, h: u32) -> bool {
         bi_compression: 0, // BI_RGB
         ..Default::default()
     };
-    let mut bgra = vec![0u8; rgba.len()];
+    // RGBA -> BGRA a word at a time into the caller's buffer (no allocation
+    // per frame): swap the red and blue bytes, alpha opaque
     for (dst, src) in bgra.chunks_exact_mut(4).zip(rgba.chunks_exact(4)) {
         dst[0] = src[2];
         dst[1] = src[1];
@@ -264,15 +265,21 @@ pub(crate) fn editor_main(surface: &str) -> Result<String, String> {
         let mut atlas = TextAtlas::new(512, 128);
         let mut shown = usize::MAX;
         let mut msg: Msg = std::mem::zeroed();
+        // one blit buffer for the life of the window: no allocation per frame
+        let mut bgra = vec![0u8; (WIN_W * WIN_H * 4) as usize];
         loop {
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 if msg.message == WM_QUIT {
-                    return Ok(format!("closed ({})", CRX_SURFACES[shown.min(CRX_SURFACES.len() - 1)]));
+                    return Ok(format!(
+                        "closed ({})",
+                        CRX_SURFACES[shown.min(CRX_SURFACES.len() - 1)]
+                    ));
                 }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
             let want = EDITOR_SURFACE.load(Ordering::SeqCst);
+            let mut drew = false;
             if EDITOR_DIRTY.swap(false, Ordering::SeqCst) || want != shown {
                 shown = want;
                 let glass = EDITOR_GLASS
@@ -294,10 +301,14 @@ pub(crate) fn editor_main(surface: &str) -> Result<String, String> {
                 items.extend(editor_panel_items(&glass, &glass));
                 let rgba = renderer.render_items(&items);
                 if rgba.len() == (WIN_W * WIN_H * 4) as usize {
-                    editor_blit(hwnd, &rgba, WIN_W, WIN_H);
+                    editor_blit(hwnd, &rgba, &mut bgra, WIN_W, WIN_H);
+                    drew = true;
                 }
             }
-            std::thread::sleep(Duration::from_millis(16));
+            // idle: block until a message arrives (a click, a key, a close)
+            if !drew {
+                WaitMessage();
+            }
         }
     }
 }
