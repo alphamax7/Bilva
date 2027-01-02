@@ -1336,6 +1336,8 @@ pub(crate) fn shell_main() {
     // the dock element positions of the last frame (moved only on change)
     let mut last_dock_geom: Vec<(i32, i32, i32)> = Vec::new();
     let mut next_wallpaper = std::time::Instant::now();
+    // the hosted wallpaper's own texture sampled by the glass (same device)
+    let mut wallpaper_direct = false;
     // the cached backdrop for the dirty-rect upload (bilva::dirty)
     let mut prev_backdrop: Vec<u8> = Vec::new();
     // soak mode (BILVA_SOAK_MS): opens and closes every surface in turn so a
@@ -1685,6 +1687,18 @@ pub(crate) fn shell_main() {
                 let whwnd = bilva_wallpaper::host::create_hosted(r);
                 if whwnd != 0 {
                     println!("[shell] wallpaper hosted in the shell, window {whwnd:#x}");
+                    // the wallpaper renders into the shell's own device: the
+                    // glass samples that texture directly, so no 8 MB readback
+                    // and re-upload per frame (the shared memory is skipped)
+                    if let Some(view) = bilva_wallpaper::host::hosted_output_view() {
+                        glass.set_wallpaper_view(&view);
+                        wallpaper_direct = true;
+                        println!(
+                            "[shell] live wallpaper {}x{} (Spike H) — sampled directly from the hosted renderer",
+                            bilva_wallpaper::WIDTH,
+                            bilva_wallpaper::HEIGHT
+                        );
+                    }
                 } else {
                     println!("[shell] wallpaper host refused the slot (see above)");
                 }
@@ -2430,8 +2444,8 @@ pub(crate) fn shell_main() {
         unsafe { GetCursorPos(&mut pointer) };
         // Spike H: the live wallpaper from the host, and the dock refracts it.
         // It follows the host's frame rate (20 Hz), not the 500 ms poll.
-        let mut wallpaper_ready = false;
-        if std::time::Instant::now() >= next_wallpaper {
+        let mut wallpaper_ready = wallpaper_direct;
+        if !wallpaper_direct && std::time::Instant::now() >= next_wallpaper {
             next_wallpaper = std::time::Instant::now() + Duration::from_millis(50);
             if let Some((rgba, w, h)) = read_wallpaper() {
                 glass.set_wallpaper(&rgba, w, h);

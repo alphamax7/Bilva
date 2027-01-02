@@ -918,6 +918,17 @@ pub fn create_hosted(renderer: Renderer) -> isize {
     create_with(renderer, true)
 }
 
+/// The texture the hosted wallpaper renders into: the shell's glass can
+/// sample it directly (same device) instead of reading the 8 MB shared frame
+/// back and uploading it again. `None` when no host is running.
+pub fn hosted_output_view() -> Option<wgpu::TextureView> {
+    STATE.with(|s| {
+        s.borrow()
+            .as_ref()
+            .map(|h| h.renderer.output_view().clone())
+    })
+}
+
 fn create_with(renderer: Renderer, hosted: bool) -> isize {
     HOSTED.store(hosted, Ordering::SeqCst);
     // The window covers the whole virtual screen, so every monitor shows the

@@ -739,6 +739,50 @@ impl GlassRenderer {
         });
     }
 
+    /// Sample a texture the caller owns as the wallpaper (binding 4) instead
+    /// of the glass's own copy: the in-shell wallpaper host renders into the
+    /// same device, so the glass reads that texture directly and the 8 MB
+    /// readback + upload every frame goes away. `set_wallpaper` still works
+    /// and switches back to the glass's own texture.
+    pub fn set_wallpaper_view(&mut self, view: &wgpu::TextureView) {
+        self.wallpaper_view = view.clone();
+        self.wallpaper_size = (0, 0); // the glass's own texture is not in use
+        self.bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("glass bind group"),
+            layout: &self.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.backdrop_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&self.sdf_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&self.wallpaper_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: self.flow.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&self.thumbs_view),
+                },
+            ],
+        });
+    }
+
     /// Upload the text SDF texture (shape 2, `u.i.x = 2`): `width` x `height`
     /// values, signed distance in units of `SDF_RANGE` (512 px) — negative
     /// inside the glyph. Stored as `Rgba16Float`, x = distance, y = smoothed

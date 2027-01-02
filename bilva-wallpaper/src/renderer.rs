@@ -838,6 +838,12 @@ impl Renderer {
     }
 
     /// Copy the finished frame back to the CPU as RGBA8 (1920 * 1080 * 4).
+    /// The texture the shoreline is drawn into — for a consumer on the same
+    /// device (the glass in the in-shell host) to sample directly.
+    pub fn output_view(&self) -> &wgpu::TextureView {
+        &self.target_view
+    }
+
     pub fn read_pixels(&mut self) -> Vec<u8> {
         let mut encoder = self
             .device
