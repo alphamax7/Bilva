@@ -1194,9 +1194,9 @@ impl TextAtlas {
     /// number of rows redrawn (0 when nothing changed).
     fn update(&mut self, glass: &mut GlassRenderer, font: &[u8], labels: &[String]) -> usize {
         let mut changed: Vec<usize> = Vec::new();
-        for i in 0..TEXT_ROWS {
+        for (i, prev) in self.labels.iter().enumerate() {
             let new = labels.get(i).map(|s| s.as_str()).unwrap_or("");
-            if new != self.labels[i].as_str() {
+            if new != prev.as_str() {
                 changed.push(i);
             }
         }

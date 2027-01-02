@@ -44,14 +44,16 @@ fn scale_table(base: &[u16; 64], quality: u8) -> [u16; 64] {
 /// The 1D cosine table: `c[u][x] = C(u)/2 * cos((2x+1)u*pi/16)`.
 fn cosine_table() -> [[f32; 8]; 8] {
     let mut c = [[0f32; 8]; 8];
-    for u in 0..8 {
+    for (u, row) in c.iter_mut().enumerate() {
         let cu = if u == 0 {
             1.0 / 2f32.sqrt()
         } else {
             1.0
         };
-        for x in 0..8 {
-            c[u][x] = 0.5 * cu * (((2 * x + 1) as f32 * u as f32 * std::f32::consts::PI) / 16.0).cos();
+        for (x, cell) in row.iter_mut().enumerate() {
+            *cell = 0.5
+                * cu
+                * (((2 * x + 1) as f32 * u as f32 * std::f32::consts::PI) / 16.0).cos();
         }
     }
     c
@@ -108,7 +110,7 @@ fn derive_lengths(freq: &[u32; 256]) -> [u8; 256] {
         .map(|&(f, s)| (f as u64, vec![s]))
         .collect();
     while nodes.len() > 1 {
-        nodes.sort_by(|a, b| b.0.cmp(&a.0)); // heaviest first
+        nodes.sort_by_key(|a| std::cmp::Reverse(a.0)); // heaviest first
         let (wa, sa) = nodes.pop().unwrap();
         let (wb, sb) = nodes.pop().unwrap();
         for s in sa.iter().chain(sb.iter()) {
@@ -150,8 +152,8 @@ fn assign_codes(lengths: &[u8; 256]) -> (Huffman, Option<usize>) {
     }
     let mut values = Vec::new();
     for len in 1..=16u8 {
-        for s in 0..256usize {
-            if lengths[s] == len {
+        for (s, &l) in lengths.iter().enumerate() {
+            if l == len {
                 values.push(s as u8);
             }
         }
@@ -283,8 +285,7 @@ fn count_symbols(blocks: &[[i32; 64]], dc: &mut [u32; 256], ac: &mut [u32; 256])
         prev = b[0];
         dc[category(diff) as usize] += 1;
         let mut run = 0u32;
-        for k in 1..64 {
-            let v = b[k];
+        for &v in b.iter().skip(1) {
             if v == 0 {
                 run += 1;
                 continue;
@@ -318,8 +319,7 @@ fn encode_block(
     w.bits(dc.codes[s] as u32, dc.lengths[s] as u32);
     w.bits(magnitude(diff, cat), cat);
     let mut run = 0u32;
-    for k in 1..64 {
-        let v = b[k];
+    for &v in b.iter().skip(1) {
         if v == 0 {
             run += 1;
             continue;
