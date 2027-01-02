@@ -90,6 +90,13 @@ pub(crate) fn crx_preview(path: &str, surface: &str) -> Result<String, String> {
     if want("lock") {
         labels[27] = clock.clone();
     }
+    if want("files") {
+        let cur_dir = std::env::current_dir().unwrap_or_default();
+        let entries = dir_entries(&cur_dir);
+        for (i, e) in entries.iter().take(10).enumerate() {
+            labels[44 + i] = e.name.chars().take(28).collect();
+        }
+    }
     if let Ok(bytes) = std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
         .or_else(|_| std::fs::read("../bilva-wallpaper/assets/DejaVuSansMono.ttf"))
     {
@@ -398,6 +405,16 @@ pub(crate) fn crx_preview(path: &str, surface: &str) -> Result<String, String> {
         );
         items.push(card);
         items.extend(card_rows(card_rect, n, &glass_config, window));
+        for i in 0..n {
+            let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+            items.push(atlas_text_item(
+                &glass_config,
+                window,
+                [card_rect[0] as f32 + 12.0 + 130.0, cy],
+                [240.0, 30.0],
+                44 + i,
+            ));
+        }
     }
 
     // the search panel: the field, the results card and the rows
@@ -1353,7 +1370,7 @@ pub(crate) fn shell_main() {
     let mut hover_anim = bilva::anim::Tween::new(tokens.normal_speed());
     let mut last_frame = std::time::Instant::now();
 
-    // frame-time profile (printed every 5 s)
+    // frame-time profile (printed every 30 s)
     let mut frame_profile = std::time::Instant::now();
     let mut frame_count: u32 = 0;
     let mut frame_draw_ms: f64 = 0.0;
@@ -2321,6 +2338,30 @@ pub(crate) fn shell_main() {
                         }
                     }
                 }
+                if FILES_OPEN.load(Ordering::SeqCst) {
+                    // the file panel's rows: the cached listing's names (44..=53)
+                    let cur_dir = FILE_DIR.lock().map(|d| d.clone()).unwrap_or_default();
+                    let sort_key = FILE_SORT.load(Ordering::SeqCst);
+                    let stale = match &dir_cache {
+                        Some((d, k, t, _)) => {
+                            *d != cur_dir || *k != sort_key || t.elapsed() >= Duration::from_secs(2)
+                        }
+                        None => true,
+                    };
+                    if stale {
+                        dir_cache = Some((
+                            cur_dir.clone(),
+                            sort_key,
+                            std::time::Instant::now(),
+                            dir_entries(&cur_dir),
+                        ));
+                    }
+                    if let Some(c) = &dir_cache {
+                        for (i, e) in c.3.iter().take(10).enumerate() {
+                            want[44 + i] = e.name.chars().take(28).collect();
+                        }
+                    }
+                }
                 if want != atlas_labels {
                     atlas_labels = want;
                     atlas.update(&mut glass, bytes, &atlas_labels);
@@ -3252,6 +3293,17 @@ pub(crate) fn shell_main() {
                     &glass_config,
                     [width as f32, height as f32],
                 ));
+                // the entry names, one atlas row each (rows 44..=53)
+                for i in 0..n {
+                    let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+                    frame_items.push(atlas_text_item(
+                        &glass_config,
+                        [width as f32, height as f32],
+                        [card_rect[0] as f32 + 12.0 + 130.0, cy],
+                        [240.0, 30.0],
+                        44 + i,
+                    ));
+                }
             }
             fade_slide(
                 &mut frame_items,

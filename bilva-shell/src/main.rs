@@ -314,15 +314,15 @@ const DWMWA_CLOAKED: u32 = 14;
 const DWMWCP_ROUND: u32 = 2;
 
 
-/// The clock text for the menu bar: the local time as `HH:MM`
 const MF_BYPOSITION: u32 = 0x0400;
 
 
-/// The font size that makes `text` fit the 512-wide SDF texture.
 /// The text atlas: `TEXT_ROWS` rows of 512x128 SDF, one row per label.
 /// Row 0 is the menu-bar text, 1..=6 the start menu, 7..=14 the settings,
-/// 15..=16 the notifications, 17..=18 the dock menu.
-const TEXT_ROWS: usize = 44;
+/// 15..=16 the notifications, 17..=18 the dock menu, 19..=26 the app switcher,
+/// 27 the lock screen clock, 28 the date, 29 the weather, 30..=37 the tray
+/// card, 38 the music line, 39..=42 the status labels, 44..=53 the file panel.
+const TEXT_ROWS: usize = 54;
 
 
 /// The foreground window whose icon is in thumbnail layer 8 (0 = none yet).
@@ -525,7 +525,7 @@ static SEARCH_SEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsi
 
 
 /// The Wi-Fi status, cached: the WlanQueryInterface call takes ~200 ms, so it
-/// runs on the poll (every 5 s), never per frame.
+/// is cached for 5 s (the poll itself runs every 500 ms), never read per frame.
 static WIFI_CACHE: std::sync::Mutex<Option<(String, u32)>> = std::sync::Mutex::new(None);
 static WIFI_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 

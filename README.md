@@ -116,7 +116,7 @@ cd bilva-wallpaper && cargo run --release --bin bilva-wallpaper   # the wallpape
 
 cd bilva-glass && cargo test                      # 9 render tests: glass items, shapes, text, hot reload, config, flow.wgsl compile, the wallpaper selector
 
-cd bilva-shell && cargo test                    # 14 unit tests: mean_of, crop_rgba, write_ppm, glass_rects, card_rows, clock, text_sdf, subtract_rect
+cd bilva-shell && cargo test                    # 15 unit tests: mean_of, crop_rgba, write_jpeg, glass_rects, card_rows, clock, text_sdf, ...
 cd bilva-shell && cargo run --release             # the glass shell over the desktop
 #   $env:BILVA_REFRESH_MS = "1000"  (PowerShell) refreshes the backdrop every second
 #   .\scripts\run.ps1 -Separate      two processes (bilva-wallpaper + the shell) instead of one

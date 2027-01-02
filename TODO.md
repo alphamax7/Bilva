@@ -16,14 +16,14 @@ the pointer and the keyboard, and nothing is a hotkey-only demo or a
 placeholder value.
 
 - [x] Every surface exists and is finished: dock, menu bar, Quick Search, widgets (clock, calendar, weather, battery, music), notification panel, overview, app switcher, start menu, file panel, volume/brightness flyouts, screenshots, lock screen, PC Settings.
-  **Text path 2027-01-02:** the SDF is an atlas of **44** rows of 512×128 (`u.j.w`
+  **Text path 2027-01-02:** the SDF is an atlas of **54** rows of 512×128 (`u.j.w`
   picks the row) — row 0 the menu bar, 1..=6 the start menu app names, 7..=14
   the settings labels, 15..=16 the notifications, 17..=18 the dock menu,
   19..=26 the app switcher's window titles, 27 the lock screen clock, 28 the
   calendar date, 29 the weather, 30..=37 the tray card, 38 the music line,
-  39..=42 the menu bar status labels (tray, wifi, battery, clock). Only the
-  rows whose label changed are re-SDF'd and uploaded (`TextAtlas`,
-  `GlassRenderer::set_sdf_row`).
+  39..=42 the menu bar status labels (tray, wifi, battery, clock), 44..=53 the
+  file panel's entry names. Only the rows whose label changed are re-SDF'd and
+  uploaded (`TextAtlas`, `GlassRenderer::set_sdf_row`).
   **New surfaces 2027-01-01:** the app switcher (Ctrl+Alt+G — the state
   store's windows as rows, a click brings one to the front), the lock screen
   (Ctrl+Alt+L — a full-screen card with the clock), the calendar date and the
@@ -542,7 +542,7 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   `Release` (slot 2); the startup log prints `tray: N icon(s)` and the texts.
   **The menu bar 2027-01-01:** the first three icon names as status pills
   (`fit()` drops what does not fit), or `tray 0`. **And a tray card
-  (Ctrl+Alt+N):** the texts as rows (atlas rows 30..=37, `TEXT_ROWS` now 44),
+  (Ctrl+Alt+N):** the texts as rows (atlas rows 30..=37, `TEXT_ROWS` then 44, now 54),
   on the menu kit layer, fading in on the shared clock and flowing into each
   other. **And the icons 2027-01-01:** the callback keeps each `HICON`
   (`TRAY_HICONS`), and opening the card draws it into a 32×32 DIB with

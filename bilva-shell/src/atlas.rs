@@ -95,6 +95,7 @@ pub(crate) fn atlas_text_item(
     t
 }
 
+/// The font size that makes `text` fit the 512-wide SDF texture.
 pub(crate) fn fit_px(text: &str, width: usize, max_px: f32) -> f32 {
     let chars = text.chars().count().max(1) as f32;
     // DejaVuSansMono advance is about 0.6 em

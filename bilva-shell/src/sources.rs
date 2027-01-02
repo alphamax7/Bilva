@@ -476,6 +476,7 @@ pub(crate) fn local_date_text() -> String {
     format!("{d} {} {m}", st.day)
 }
 
+/// The clock text for the menu bar: the local time as `HH:MM`.
 pub(crate) fn local_clock_text() -> String {
     let mut st = SystemTime::default();
     unsafe { GetLocalTime(&mut st) };
