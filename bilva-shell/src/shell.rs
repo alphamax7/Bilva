@@ -188,7 +188,7 @@ fn crx_items(
                 [window[0] / 2.0 + cx, window[1] - 80.0],
                 [sz, sz],
             );
-            p.i[0] = 1.0; // a pill
+            p.e[1] = sz * 0.28; // a rounded square, not a circle
             p.k[2] = 1.0; // the kit layer: the dock
             items.push(p);
         }
@@ -3600,7 +3600,7 @@ pub(crate) fn shell_main() {
                     [width as f32 / 2.0 + cx, height as f32 - 80.0],
                     [size, size],
                 );
-                p.i[0] = 1.0; // a pill
+                p.e[1] = size * 0.28; // a rounded square, not a circle
                 p.k[2] = 1.0; // the kit layer: the dock
                 if dock_wallpaper {
                     p.k[0] = 1.0; // refract the live wallpaper, not the capture
