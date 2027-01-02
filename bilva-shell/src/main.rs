@@ -4865,7 +4865,7 @@ fn main() {
         // soak mode: one surface per tick, all of them, forever
         if soak_ms > 0 && std::time::Instant::now() >= soak_next {
             soak_next = std::time::Instant::now() + Duration::from_millis(soak_ms);
-            let name = match soak_step % 8 {
+            let name = match soak_step % 10 {
                 0 => {
                     let o = !START_OPEN.load(Ordering::SeqCst);
                     START_OPEN.store(o, Ordering::SeqCst);
@@ -4901,10 +4901,20 @@ fn main() {
                     FILES_OPEN.store(o, Ordering::SeqCst);
                     "file panel"
                 }
-                _ => {
+                7 => {
                     let o = !SEARCH_OPEN.load(Ordering::SeqCst);
                     SEARCH_OPEN.store(o, Ordering::SeqCst);
                     "search"
+                }
+                8 => {
+                    let o = !TRAY_OPEN.load(Ordering::SeqCst);
+                    TRAY_OPEN.store(o, Ordering::SeqCst);
+                    "tray card"
+                }
+                _ => {
+                    let o = !LOUPE_OPEN.load(Ordering::SeqCst);
+                    LOUPE_OPEN.store(o, Ordering::SeqCst);
+                    "magnifier"
                 }
             };
             soak_step += 1;

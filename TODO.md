@@ -96,7 +96,8 @@ placeholder value.
 - [ ] A whole day without a crash: surfaces open, close and reopen; a monitor change and an Explorer restart.
   **Soak mode 2027-01-01:** `$env:BILVA_SOAK_MS` makes the shell toggle one
   surface per tick in rotation (start, settings, switcher, overview, lock,
-  flyout, file panel, search) — the run to leave going for a day. are survived.
+  flyout, file panel, search, tray card, magnifier) — the run to leave going
+  for a day.
 
 ---
 
