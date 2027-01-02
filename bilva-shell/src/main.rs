@@ -810,6 +810,24 @@ extern "system" {
     fn GlobalAlloc(flags: u32, bytes: usize) -> *mut c_void;
     fn GlobalLock(handle: *mut c_void) -> *mut c_void;
     fn GlobalUnlock(handle: *mut c_void) -> i32;
+    /// Ctrl+C in the console: the shell exits through its own cleanup instead
+    /// of being killed mid-frame.
+    fn SetConsoleCtrlHandler(
+        handler: Option<unsafe extern "system" fn(u32) -> i32>,
+        add: i32,
+    ) -> i32;
+}
+
+/// Set by the console handler on Ctrl+C: the loop leaves through its cleanup.
+static CTRL_C: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "system" fn on_console_ctrl(kind: u32) -> i32 {
+    // 0 = CTRL_C_EVENT, 1 = CTRL_BREAK_EVENT
+    if kind == 0 || kind == 1 {
+        CTRL_C.store(true, Ordering::SeqCst);
+        return 1;
+    }
+    0
 }
 
 #[link(name = "winmm")]
@@ -3504,6 +3522,9 @@ fn main() {
 
 fn shell_main() {
     println!("[bilva] build {}", build_version());
+    // Ctrl+C leaves through the loop's cleanup (app bar removed, placements
+    // saved) instead of killing the process mid-frame
+    unsafe { SetConsoleCtrlHandler(Some(on_console_ctrl), 1) };
     if std::env::args().any(|a| a == "--prefer-integrated") {
         prefer_integrated();
         return;
@@ -4668,6 +4689,11 @@ fn shell_main() {
         if quit {
             break;
         }
+        if CTRL_C.load(Ordering::SeqCst) {
+            println!("[shell] Ctrl+C — leaving");
+            quit = true;
+            break;
+        }
         loop_trace += 1;
 
         // SPI_GETCLIENTAREAANIMATION: the user turned animations off → every
@@ -4985,6 +5011,7 @@ fn shell_main() {
             // hide every Bilva window too: nothing of the shell may sit over
             // a full-screen app or the lock screen
             if !HIDDEN_FOR_PAUSE.swap(true, Ordering::SeqCst) {
+                println!("[shell] paused: a full-screen app or the lock screen is in front — hidden");
                 unsafe {
                     // step aside first (BubuOS's HWND_NOTOPMOST), then hide
                     SetWindowPos(
@@ -5013,6 +5040,7 @@ fn shell_main() {
             continue;
         }
         if HIDDEN_FOR_PAUSE.swap(false, Ordering::SeqCst) {
+            println!("[shell] resumed: drawing again");
             // back to normal: show the overlay, the dock and whatever is open
             unsafe {
                 SetWindowPos(
