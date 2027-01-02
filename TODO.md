@@ -588,6 +588,27 @@ ever reaches the shell. Started on the shortest path it names.
 - [x] **A tween on one clock**: `bilva::anim::Tween` (value chases a target at a speed, `eased()` smoothstep; 5 tests), stepped once per frame with `frame_dt` — the search panel is the first user.
 - [ ] **One event loop, one wgpu version, one adapter, one overlay per
   monitor** — then the backdrop can be live.
+  **Plan 2027-01-02** (the last engineering item; it is a merge, not a
+  feature, and every step needs the user's GPU to verify):
+  1. **One wgpu version** — `bilva-wallpaper` is on 0.19 (ascii_wave's), the
+     glass and the shell on 31: `renderer.rs` has 216 `wgpu::` uses to move
+     (wgpu 31: `entry_point: Some(..)`, `bind_group_layouts: &[Option<&_>]`,
+     `TextureViewDescriptor` needs `..Default::default()` for `swizzle`,
+     `get_mapped_range()` returns `Result`, `PollType::wait_indefinitely()`,
+     `queue.present(frame)`).
+  2. **One adapter** — the shell asks for `compatible_surface` (the overlay's)
+     and the wallpaper for `HighPerformance`, which is why the two layers sit
+     on different adapters (Intel UHD / RTX 3050). One `Instance` + one
+     `Adapter` + one `Device` means the wallpaper texture can be sampled by the
+     glass directly — the Spike H shared-memory path becomes a shared texture.
+  3. **One event loop** — the wallpaper's own message loop and the shell's
+     merge into one `GetMessageW` loop over both windows.
+  4. **One overlay per monitor** — an overlay HWND + swapchain per monitor,
+     the items laid out per monitor (today the overlay is the primary only;
+     the wallpaper host already makes one window per monitor).
+  `BILVA_REFRESH_MS` already gives a live backdrop through Desktop Duplication
+  with dirty-region uploads, so this item is about the architecture, not the
+  picture.
 - [x] **Persist the dock order**: `dock.txt`, one app index per line; loaded at start (validated as a permutation), written on exit.
 
 ## From the BubuOS decompile (2027-01-01)
