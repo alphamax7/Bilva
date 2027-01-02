@@ -90,9 +90,8 @@ pub(crate) fn crx_preview(path: &str, surface: &str) -> Result<String, String> {
     if want("lock") {
         labels[27] = clock.clone();
     }
-    if let Some(bytes) = std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
+    if let Ok(bytes) = std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
         .or_else(|_| std::fs::read("../bilva-wallpaper/assets/DejaVuSansMono.ttf"))
-        .ok()
     {
         let mut atlas = TextAtlas::new(tw, th);
         atlas.update(&mut glass, &bytes, &labels);
