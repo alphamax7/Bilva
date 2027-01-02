@@ -4326,11 +4326,13 @@ fn shell_main() {
             "not available"
         }
     );
+    // Ctrl+Alt+S is taken on many machines (snipping tools, GPU overlays), so
+    // Ctrl+Alt+Shift+S is tried first; the rest are fallbacks
     let shot_candidates = [
-        (MOD_CONTROL | MOD_ALT, VK_S, "Ctrl+Alt+S"),
         (MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_S, "Ctrl+Alt+Shift+S"),
-        (MOD_CONTROL | MOD_ALT, VK_P, "Ctrl+Alt+P"),
+        (MOD_CONTROL | MOD_ALT, VK_S, "Ctrl+Alt+S"),
         (MOD_CONTROL | MOD_ALT, VK_SNAPSHOT, "Ctrl+Alt+PrintScreen"),
+        (MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_P, "Ctrl+Alt+Shift+P"),
     ];
     let mut shot_name = None;
     for (mods, vk, name) in shot_candidates {
