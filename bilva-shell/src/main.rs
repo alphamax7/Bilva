@@ -1448,6 +1448,7 @@ fn now_playing() -> Option<String> {
     }
     unsafe {
         let _ = RoInitialize(1); // RO_INIT_MULTITHREADED (this runs on a worker thread)
+        bilva::trace!("gsmtc: factory");
         let class =
             hstring("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager")?;
         let mut statics: *mut c_void = null_mut();
@@ -1459,15 +1460,18 @@ fn now_playing() -> Option<String> {
         let svt = *(statics as *const *const usize);
         let request_async: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
             std::mem::transmute(*svt.add(6));
+        bilva::trace!("gsmtc: request async");
         let mut op: *mut c_void = null_mut();
         if request_async(statics, &mut op) < 0 {
             release(statics);
             return None;
         }
+        bilva::trace!("gsmtc: wait for the manager");
         let manager = wait_async(op);
         release(op);
         release(statics);
         let manager = manager?;
+        bilva::trace!("gsmtc: current session");
         let mvt = *(manager as *const *const usize);
         let get_current: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
             std::mem::transmute(*mvt.add(6));
@@ -1478,6 +1482,7 @@ fn now_playing() -> Option<String> {
             return None;
         }
         let ssvt = *(session as *const *const usize);
+        bilva::trace!("gsmtc: media properties");
         let try_props: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
             std::mem::transmute(*ssvt.add(7));
         let mut pop: *mut c_void = null_mut();
@@ -1490,6 +1495,7 @@ fn now_playing() -> Option<String> {
         release(pop);
         let props = props?;
         let pvt = *(props as *const *const usize);
+        bilva::trace!("gsmtc: title and artist");
         let get_title: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
             std::mem::transmute(*pvt.add(6));
         let get_artist: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
@@ -1598,6 +1604,7 @@ fn windows_notification_count() -> Option<usize> {
         Some(out)
     }
     unsafe {
+        bilva::trace!("unl: factory");
         let class =
             hstring("Windows.UI.Notifications.Management.UserNotificationListener")?;
         let mut statics: *mut c_void = null_mut();
@@ -1615,6 +1622,7 @@ fn windows_notification_count() -> Option<usize> {
         if hr < 0 || listener.is_null() {
             return None;
         }
+        bilva::trace!("unl: access status");
         let lvt = *(listener as *const *const usize);
         let get_access: unsafe extern "system" fn(*mut c_void, *mut i32) -> i32 =
             std::mem::transmute(*lvt.add(7));
@@ -1631,6 +1639,7 @@ fn windows_notification_count() -> Option<usize> {
             release(listener);
             return None;
         }
+        bilva::trace!("unl: get notifications");
         let get_list: unsafe extern "system" fn(*mut c_void, i32, *mut *mut c_void) -> i32 =
             std::mem::transmute(*lvt.add(10));
         let mut op: *mut c_void = null_mut();
@@ -1639,9 +1648,11 @@ fn windows_notification_count() -> Option<usize> {
         if hr < 0 {
             return None;
         }
+        bilva::trace!("unl: wait for the list");
         let list = wait_async(op);
         release(op);
         let list = list?;
+        bilva::trace!("unl: count");
         let vvt = *(list as *const *const usize);
         let get_size: unsafe extern "system" fn(*mut c_void, *mut u32) -> i32 =
             std::mem::transmute(*vvt.add(8));

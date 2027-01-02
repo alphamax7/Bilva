@@ -18,9 +18,13 @@ pub const MAX_LINES: u32 = 4000;
 /// 2 = not asked yet, 1 = on, 0 = off.
 static ON: AtomicU8 = AtomicU8::new(2);
 static LINES: AtomicU32 = AtomicU32::new(0);
-/// The last milestone reached, kept even when tracing is off: a crash report
-/// prints it (`[shell] CRASH ... — last milestone: …`).
-static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+// The last milestone reached on THIS thread, kept even when tracing is off: a
+// crash report runs on the crashing thread and prints its own last milestone
+// (`[shell] CRASH ... - last milestone: …`). Per thread, so the main loop's
+// milestones cannot overwrite the worker thread's.
+thread_local! {
+    static LAST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
 
 /// Is `BILVA_TRACE` set (and not `0`)? Read once, then cached.
 pub fn enabled() -> bool {
@@ -43,9 +47,11 @@ pub fn enabled() -> bool {
 /// milestone, so a crash report can name the step that was running.
 pub fn line(args: std::fmt::Arguments<'_>) {
     let text = args.to_string();
-    if let Ok(mut last) = LAST.lock() {
-        *last = text.clone();
-    }
+    let _ = LAST.try_with(|l| {
+        if let Ok(mut last) = l.try_borrow_mut() {
+            *last = text.clone();
+        }
+    });
     if !enabled() {
         return;
     }
@@ -57,29 +63,25 @@ pub fn line(args: std::fmt::Arguments<'_>) {
     }
 }
 
-/// The last milestone reached (empty before the first one).
+/// The last milestone reached on this thread (empty before the first one).
 pub fn last() -> String {
-    LAST.lock().map(|l| l.clone()).unwrap_or_default()
+    LAST.try_with(|l| l.try_borrow().map(|s| s.clone()).unwrap_or_default())
+        .unwrap_or_default()
 }
 
-/// Like [`last`] but never blocks: a crash handler runs on a thread that may
-/// be holding the lock.
-pub fn last_try() -> Option<String> {
-    LAST.try_lock().ok().map(|l| l.clone())
-}
-
-/// Copy the last milestone into `out` without allocating (a crash handler
-/// must not touch the heap): returns the number of bytes written.
+/// Copy this thread's last milestone into `out` without allocating (a crash
+/// handler must not touch the heap): returns the number of bytes written.
 pub fn last_into(out: &mut [u8]) -> usize {
-    match LAST.try_lock() {
-        Ok(l) => {
-            let b = l.as_bytes();
+    LAST.try_with(|l| match l.try_borrow() {
+        Ok(s) => {
+            let b = s.as_bytes();
             let n = b.len().min(out.len());
             out[..n].copy_from_slice(&b[..n]);
             n
         }
         Err(_) => 0,
-    }
+    })
+    .unwrap_or(0)
 }
 
 /// The milestone counter so far (tests, diagnostics).
