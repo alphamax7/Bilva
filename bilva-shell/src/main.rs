@@ -4146,6 +4146,11 @@ fn shell_main() {
             y: 90,
         });
     }
+    // the menu bar is 56 px: a widget saved under it (an older widgets.toml)
+    // is moved down so it does not sit behind the menu bar text
+    if widgets_now[0].y < 70 {
+        widgets_now[0].y = 90;
+    }
     let widget_pos = [widgets_now[0].x, widgets_now[0].y];
     println!(
         "[shell] widget at ({},{}) from {}",
@@ -4681,7 +4686,9 @@ fn shell_main() {
     if soak_ms > 0 {
         println!("[shell] soak mode: every {soak_ms} ms, one surface toggled");
     }
-    let mut dock_order_seen: Vec<usize> = (0..APPS.len()).collect();
+    // empty on purpose: the first loop iteration then applies the saved order,
+    // sets the names and uploads the dock app icons
+    let mut dock_order_seen: Vec<usize> = Vec::new();
     let mut overview_captured = false;
     let mut switch_captured = false;
     let mut tray_captured = false;
