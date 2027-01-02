@@ -552,14 +552,14 @@ static SETTINGS_CLICK: std::sync::atomic::AtomicUsize =
 static SETTINGS_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
 /// The eight glass numbers the settings rows change, in row order.
 const SETTINGS_ROWS: [&str; 8] = [
-    "refraction_strength",
-    "edge_thickness",
-    "chromatic_aberration",
-    "frosted_opacity",
-    "grain_opacity",
-    "corner_radius",
-    "shadow_opacity",
-    "shadow_softness",
+    "Refraction",
+    "Edge width",
+    "Chromatic",
+    "Frosted",
+    "Grain",
+    "Corner radius",
+    "Shadow opacity",
+    "Softness",
 ];
 
 /// The settings row under the pointer, or MAX.

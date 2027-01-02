@@ -226,10 +226,12 @@ fn crx_items(
             pill.i[0] = 1.0;
             items.push(pill);
             let th = (iw - 10.0) / 4.0; // the SDF row is 4:1: keep the aspect
+            // the label is centred on the pill, not left at the box edge
+            let tw = text_width(&status[i].title, iw - 10.0, LABEL_PX);
             items.push(atlas_text_item(
                 &glass_config,
                 window,
-                [cx, 34.0],
+                [cx - tw / 2.0 + (iw - 10.0) / 2.0, 34.0],
                 [iw - 10.0, th],
                 39 + i,
             ));
@@ -2925,10 +2927,12 @@ pub(crate) fn shell_main() {
                 frame_items.push(pill);
                 // the label on the pill (atlas row 39 + the item's index)
                 let th = (w - 10.0) / 4.0; // the SDF row is 4:1: keep the aspect
+                // the label is centred on the pill, not left at the box edge
+                let tw = text_width(&items_status[i].title, w - 10.0, LABEL_PX);
                 frame_items.push(atlas_text_item(
                     &glass_config,
                     [width as f32, height as f32],
-                    [cx, 34.0],
+                    [cx - tw / 2.0 + (w - 10.0) / 2.0, 34.0],
                     [w - 10.0, th],
                     39 + i,
                 ));
@@ -3220,11 +3224,13 @@ pub(crate) fn shell_main() {
                     );
                     card.k[2] = 2.0; // the kit layer: a menu
                     frame_items.push(card);
+                    let msg = "no tray icons";
+                    let mw = text_width(msg, 120.0, LABEL_PX);
                     frame_items.push(atlas_text_item(
                         &glass_config,
                         [width as f32, height as f32],
                         [
-                            card_rect[0] as f32 + 24.0 + 60.0,
+                            card_rect[0] as f32 + card_w as f32 / 2.0 - mw / 2.0 + 60.0,
                             card_rect[1] as f32 + card_h as f32 / 2.0,
                         ],
                         [120.0, 30.0],

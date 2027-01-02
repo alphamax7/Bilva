@@ -49,12 +49,22 @@ impl TextAtlas {
                     *v = 0.0;
                 }
             } else {
-                // row 0 is the menu bar text in a 420x36 box: a short label
-                // ("  13:04") would get a 96 px font and render ~79 px tall —
-                // cap it at 40 px
-                let max_px = if i == 0 { 40.0 } else { 96.0 };
+                // one size for every label: 56 px fills the 512-wide row at
+                // 14 characters, so short labels are not blown up to 96 px
+                // beside a long one at 41 px. Row 0 (the menu bar) is 40 px.
+                let max_px = if i == 0 { 40.0 } else { LABEL_PX };
+                // 14 characters is what the row holds at full size; a longer
+                // label is cut with an ellipsis instead of shrinking below
+                // its neighbours
+                let shown: String = if label.chars().count() > 14 {
+                    let mut cut: String = label.chars().take(13).collect();
+                    cut.push('…');
+                    cut
+                } else {
+                    label.clone()
+                };
                 let values =
-                    text_sdf(font, &label, fit_px(&label, self.tw, max_px), self.tw, self.th);
+                    text_sdf(font, &shown, fit_px(&shown, self.tw, max_px), self.tw, self.th);
                 if values.len() == row_len {
                     self.values[start..start + row_len].copy_from_slice(&values);
                 }
@@ -95,6 +105,18 @@ pub(crate) fn atlas_text_item(
     t.j[0] = (size[0] / 512.0).max(0.05); // css px per SDF px
     t.j[3] = row as f32; // the atlas row
     t
+}
+
+/// The label size in SDF px: 56 fills the 512-wide row at 14 characters, so
+/// every label that fits is drawn at the same size.
+pub(crate) const LABEL_PX: f32 = 56.0;
+
+/// The css width a label takes when it is drawn in a box `box_w` px wide:
+/// the pen starts at 0.1 px and each glyph advances 0.602 px.
+pub(crate) fn text_width(label: &str, box_w: f32, max_px: f32) -> f32 {
+    let px = fit_px(label, 512, max_px);
+    let chars = label.chars().count().max(1) as f32;
+    ((chars * 0.602 + 0.1) * px) / 512.0 * box_w
 }
 
 /// The font size that makes `text` fit the 512-wide SDF texture.

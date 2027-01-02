@@ -211,12 +211,14 @@ pub(crate) fn make_items(
 
     if has_text {
         // the menu bar text: top left, right of the app icon
+        // the SDF row is 512 x 128 (4:1): the box is 144 x 36 and the text
+        // starts 8 px right of the 22 px app icon at 24 px
         let mut text_item = GlassParams::from_config(glass_config, window, centre, size);
-        text_item.b = [420.0, 36.0, 0.0, 0.0];
-        text_item.a[2] = 24.0 + 24.0 + 8.0 + 210.0;
+        text_item.b = [144.0, 36.0, 0.0, 0.0];
+        text_item.a[2] = 24.0 + 24.0 + 8.0 + 72.0;
         text_item.a[3] = 34.0;
         text_item.i[0] = 2.0; // the text shape
-        text_item.j[0] = 0.5; // css px per SDF px (512 px bitmap over 256 css px)
+        text_item.j[0] = 144.0 / 512.0; // css px per SDF px
         items.push(text_item);
     }
     items
