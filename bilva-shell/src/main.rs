@@ -1299,12 +1299,6 @@ fn windows_notification_count() -> Option<usize> {
         data3: 0x4aa3,
         data4: [0xb7, 0x3d, 0xb8, 0x04, 0xe5, 0xb6, 0x3b, 0x23],
     };
-    const IID_LISTENER: Guid = Guid {
-        data1: 0x6255_3e41,
-        data2: 0x8a06,
-        data3: 0x4cef,
-        data4: [0x82, 0x15, 0x60, 0x33, 0xa5, 0xbe, 0x4b, 0x03],
-    };
     const IID_ASYNC_INFO: Guid = Guid {
         data1: 0x0000_0036,
         data2: 0x0000,
@@ -4917,7 +4911,7 @@ fn main() {
                         if let Ok(list) = SWITCH_LIST.lock() {
                             if let Some(hwnd) = list.get(sel).copied() {
                                 if hwnd != 0 {
-                                    unsafe { SetForegroundWindow(hwnd as Hwnd) };
+                                    SetForegroundWindow(hwnd as Hwnd);
                                     println!("[shell] app switcher: switched to {hwnd:#x}");
                                 }
                             }
