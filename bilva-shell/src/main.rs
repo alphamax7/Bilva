@@ -3886,6 +3886,9 @@ fn main() {
 
 fn shell_main() {
     println!("[bilva] build {}", build_version());
+    if bilva::trace::enabled() {
+        println!("[shell] milestone tracing on (BILVA_TRACE=1) — clear it for a quiet log");
+    }
     // Ctrl+C leaves through the loop's cleanup (app bar removed, placements
     // saved) instead of killing the process mid-frame
     unsafe { SetConsoleCtrlHandler(Some(on_console_ctrl), 1) };
@@ -5650,7 +5653,8 @@ fn shell_main() {
                 let text = menu_bar_text(&foreground_title(), &foreground_menus(), &clock_text);
                 if text != menu_text {
                     menu_text = text.clone();
-                    println!("[shell] menu bar text: {menu_text}");
+                    // every focus change would print this: only with BILVA_TRACE
+                    bilva::trace!("menu bar text: {menu_text}");
                 }
                 let mut want: Vec<String> = vec![String::new(); TEXT_ROWS];
                 want[0] = menu_text.clone();
@@ -7086,7 +7090,7 @@ fn shell_main() {
         // rest of the loop
         frame_draw_ms += draw_start.elapsed().as_secs_f64() * 1000.0;
         frame_count += 1;
-        if frame_profile.elapsed().as_secs_f64() >= 5.0 {
+        if frame_profile.elapsed().as_secs_f64() >= 30.0 {
             let secs = frame_profile.elapsed().as_secs_f64();
             println!(
                 "[shell] {:.1} fps, glass draw {:.2} ms/frame, {} items, idle {}s",

@@ -7,7 +7,12 @@
 #   .\scripts\run.ps1 -Static     no wallpaper host at all: the shell over the
 #                                  static desktop wallpaper (image.webp)
 param([switch]$Separate, [switch]$Trace, [switch]$Static)
-if ($Trace) { $env:BILVA_TRACE = "1" }
+if ($Trace) {
+    $env:BILVA_TRACE = "1"
+} else {
+    # an old BILVA_TRACE in this shell would flood the log with [trace] lines
+    Remove-Item Env:BILVA_TRACE -ErrorAction SilentlyContinue
+}
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
