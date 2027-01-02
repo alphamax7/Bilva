@@ -216,15 +216,131 @@ fn parse_value(raw: &str, line: usize) -> Result<Value, ConfigError> {
 /// the PC Settings surface edits the file with this.
 pub fn to_toml(config: &Config) -> String {
     let w = &config.wallpaper;
+    let sh = &config.shell;
     let widgets: Vec<String> = config.widgets.iter().map(|s| format!("\"{s}\"")).collect();
     format!(
-        "[glass]\n{}\n[wallpaper]\ncols = {}\nrows = {}\nperiod = {}\n\n[widgets]\nlist = [{}]\n",
+        "[glass]\n{}\n[wallpaper]\ncols = {}\nrows = {}\nperiod = {}\n\n[widgets]\nlist = [{}]\n\n\
+[shell]\ndock_icon_scale = {}\nmenu_icon_size = {}\nhide_taskbar = {}\nsoak_ms = {}\n",
         glass_body(&config.glass),
         w.cols,
         w.rows,
         w.period,
         widgets.join(", "),
+        sh.dock_icon_scale,
+        sh.menu_icon_size,
+        sh.hide_taskbar,
+        sh.soak_ms,
     )
+}
+
+/// How many blank lines sit at the end of `lines` — a new key goes before them.
+fn trailing_blanks(lines: &[String]) -> usize {
+    lines.iter().rev().take_while(|l| l.trim().is_empty()).count()
+}
+
+/// The `# comment` at the end of a line, or an empty string.
+fn comment_of(raw: &str) -> String {
+    let mut in_string = false;
+    for (i, ch) in raw.char_indices() {
+        if ch == '"' {
+            in_string = !in_string;
+        }
+        if ch == '#' && !in_string {
+            return raw[i..].to_string();
+        }
+    }
+    String::new()
+}
+
+/// Rewrite the glass values in an existing `bilva.toml` text and leave every
+/// other line alone: comments, unknown keys and sections this build does not
+/// know survive a save from PC Settings. A missing `[glass]` section is added
+/// at the end.
+pub fn set_glass(text: &str, glass: &GlassParams) -> String {
+    let values: [(&str, String); 11] = [
+        ("refraction_strength", format!("{}", glass.refraction_strength)),
+        ("edge_thickness", format!("{}", glass.edge_thickness)),
+        ("chromatic_aberration", format!("{}", glass.chromatic_aberration)),
+        ("frosted_opacity", format!("{}", glass.frosted_opacity)),
+        ("grain_opacity", format!("{}", glass.grain_opacity)),
+        ("corner_radius", format!("{}", glass.corner_radius)),
+        ("shadow_opacity", format!("{}", glass.shadow_opacity)),
+        ("shadow_softness", format!("{}", glass.shadow_softness)),
+        ("opacity", format!("{}", glass.opacity)),
+        ("blur_radius", format!("{}", glass.blur_radius)),
+        (
+            "tint",
+            format!("[{}, {}, {}]", glass.tint[0], glass.tint[1], glass.tint[2]),
+        ),
+    ];
+
+    let mut out: Vec<String> = Vec::new();
+    let mut in_glass = false;
+    let mut seen = [false; 11];
+    let mut glass_end: Option<usize> = None;
+
+    for raw in text.lines() {
+        let stripped = strip_comment(raw);
+        let trimmed = stripped.trim();
+        if let Some(rest) = trimmed.strip_prefix('[') {
+            if let Some(name) = rest.strip_suffix(']') {
+                if in_glass {
+                    glass_end = Some(out.len() - trailing_blanks(&out));
+                }
+                in_glass = name.trim() == "glass";
+            }
+            out.push(raw.to_string());
+            continue;
+        }
+        if in_glass {
+            if let Some((key, _)) = trimmed.split_once('=') {
+                let key = key.trim();
+                if let Some(slot) = values.iter().position(|(k, _)| *k == key) {
+                    seen[slot] = true;
+                    let comment = comment_of(raw);
+                    let mut line = format!("{key} = {}", values[slot].1);
+                    if !comment.is_empty() {
+                        line.push_str("  ");
+                        line.push_str(&comment);
+                    }
+                    out.push(line);
+                    continue;
+                }
+            }
+        }
+        out.push(raw.to_string());
+    }
+    if in_glass {
+        glass_end = Some(out.len() - trailing_blanks(&out));
+    }
+
+    let missing: Vec<String> = values
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !seen[*i])
+        .map(|(_, (key, value))| format!("{key} = {value}"))
+        .collect();
+
+    match glass_end {
+        Some(end) => {
+            for (n, line) in missing.iter().enumerate() {
+                out.insert(end + n, line.clone());
+            }
+        }
+        None => {
+            if out.last().map(|l| !l.trim().is_empty()).unwrap_or(false) {
+                out.push(String::new());
+            }
+            out.push("[glass]".to_string());
+            for (key, value) in values.iter() {
+                out.push(format!("{key} = {value}"));
+            }
+        }
+    }
+
+    let mut text = out.join("\n");
+    text.push('\n');
+    text
 }
 
 pub fn parse(text: &str) -> Result<Config, ConfigError> {
@@ -997,5 +1113,63 @@ mod tests {
             THEME_ROLES,
             ["panel", "row", "pill", "tile", "menubar", "flyout"]
         );
+    }
+
+    #[test]
+    fn to_toml_writes_the_shell_section_back() {
+        let mut c = Config::default();
+        c.shell.dock_icon_scale = 0.5;
+        c.shell.menu_icon_size = 30.0;
+        c.shell.hide_taskbar = false;
+        c.shell.soak_ms = 250;
+        let back = parse(&to_toml(&c)).expect("to_toml output must parse");
+        assert_eq!(back.shell, c.shell);
+    }
+
+    #[test]
+    fn a_glass_save_keeps_the_rest_of_the_file() {
+        let text = "\
+# my config
+[glass]
+corner_radius = 16.0   # the corners
+opacity = 1.0
+my_own_key = 7
+
+[shell]
+hide_taskbar = false
+
+[future]
+whatever = 1
+";
+        let mut glass = GlassParams::default();
+        glass.corner_radius = 28.0;
+        let out = set_glass(text, &glass);
+        // the comment, the unknown key, the other sections all survive
+        assert!(out.contains("corner_radius = 28  # the corners"));
+        assert!(out.contains("my_own_key = 7"));
+        assert!(out.contains("[shell]\nhide_taskbar = false"));
+        assert!(out.contains("[future]\nwhatever = 1"));
+        // and the result still parses to the new glass with the old shell
+        let back = parse(&out).expect("saved text must parse");
+        assert_eq!(back.glass.corner_radius, 28.0);
+        assert!(!back.shell.hide_taskbar);
+        assert_eq!(back.glass.refraction_strength, glass.refraction_strength);
+    }
+
+    #[test]
+    fn a_save_adds_the_missing_glass_keys_and_section() {
+        let out = set_glass("[shell]\nhide_taskbar = false\n", &GlassParams::default());
+        assert!(out.contains("[glass]"));
+        assert!(out.contains("tint = [0.92, 0.96, 1]"));
+        let back = parse(&out).expect("saved text must parse");
+        assert_eq!(back.glass, GlassParams::default());
+        assert!(!back.shell.hide_taskbar);
+    }
+
+    #[test]
+    fn a_save_of_an_empty_file_is_a_glass_block() {
+        let out = set_glass("", &GlassParams::default());
+        assert!(out.starts_with("[glass]\n"));
+        assert_eq!(parse(&out).expect("parse").glass, GlassParams::default());
     }
 }

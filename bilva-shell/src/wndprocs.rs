@@ -735,12 +735,11 @@ pub(crate) unsafe extern "system" fn settings_row_wndproc(
 /// kept as it was; a missing file is written from the defaults).
 pub(crate) fn save_config(glass: &bilva::config::GlassParams) {
     let path = std::path::Path::new("bilva.toml");
-    let mut cfg = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| bilva::config::parse(&t).ok())
-        .unwrap_or_default();
-    cfg.glass = glass.clone();
-    match std::fs::write(path, bilva::config::to_toml(&cfg)) {
+    // the file is edited in place: only the [glass] values change, so the
+    // comments, unknown keys and other sections the user wrote stay
+    let text = std::fs::read_to_string(path)
+        .unwrap_or_else(|_| bilva::config::to_toml(&bilva::config::Config::default()));
+    match std::fs::write(path, bilva::config::set_glass(&text, glass)) {
         Ok(()) => println!("[shell] settings: bilva.toml written"),
         Err(e) => println!("[shell] settings: bilva.toml not written: {e}"),
     }
