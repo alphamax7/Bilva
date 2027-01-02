@@ -92,8 +92,8 @@ struct Huffman {
     lengths: [u8; 256],
 }
 
-/// Code lengths from symbol frequencies (a simple merge tree, lengths ≤ 16;
-/// a flat table is the fallback when the tree would be deeper).
+/// Code lengths from symbol frequencies: a simple merge tree. The lengths can
+/// exceed 16 for a skewed distribution — `limit_lengths` brings them down.
 fn derive_lengths(freq: &[u32; 256]) -> [u8; 256] {
     let mut syms: Vec<(u32, usize)> = Vec::new();
     for (s, &f) in freq.iter().enumerate() {
@@ -124,20 +124,47 @@ fn derive_lengths(freq: &[u32; 256]) -> [u8; 256] {
         // one symbol: a code length of 1 (a length of 0 is not a code)
         lengths[syms[0].1] = 1;
     }
-    let max_len = lengths.iter().copied().max().unwrap_or(0);
-    if max_len > 16 {
-        // flat lengths: ceil(log2(n)) for every used symbol (valid codes)
-        let n = syms.len() as u32;
-        let mut l = 1u8;
-        while (1u32 << l) < n {
-            l += 1;
-        }
-        lengths = [0u8; 256];
-        for &(_, s) in &syms {
-            lengths[s] = l;
+    lengths
+}
+
+/// Limit the code lengths to 16 (JPEG Annex K.3): the counts per length are
+/// shifted up until no code is longer than 16, then the lengths are handed
+/// out again — the longest to the least frequent symbols. The code stays
+/// complete (Kraft sum 1).
+fn limit_lengths(lengths: &mut [u8; 256], freq: &[u32; 256]) {
+    let mut bits = [0i32; 257];
+    for &l in lengths.iter() {
+        if l > 0 {
+            bits[l as usize] += 1;
         }
     }
-    lengths
+    for i in (17..=256usize).rev() {
+        while bits[i] > 0 {
+            let mut j = i - 2;
+            while j > 0 && bits[j] == 0 {
+                j -= 1;
+            }
+            if j == 0 {
+                break;
+            }
+            bits[i] -= 2;
+            bits[i - 1] += 1;
+            bits[j + 1] += 2;
+            bits[j] -= 1;
+        }
+    }
+    // the used symbols, least frequent first: the longest codes go to them
+    let mut syms: Vec<usize> = (0..256).filter(|&s| lengths[s] > 0).collect();
+    syms.sort_by_key(|&s| (freq[s], s));
+    let mut idx = 0usize;
+    for len in (1..=32usize).rev() {
+        for _ in 0..bits[len].max(0) as usize {
+            if idx < syms.len() {
+                lengths[syms[idx]] = len as u8;
+                idx += 1;
+            }
+        }
+    }
 }
 
 /// Canonical codes from lengths: fills `bits`, `values` and `codes`, and
@@ -190,13 +217,34 @@ fn assign_codes(lengths: &[u8; 256]) -> (Huffman, Option<usize>) {
 /// symbol's length grows by one and the codes are rebuilt.
 fn build_huffman(freq: &[u32; 256]) -> Huffman {
     let mut lengths = derive_lengths(freq);
-    for _ in 0..8 {
+    limit_lengths(&mut lengths, freq);
+    for _ in 0..64 {
         let (h, all_ones) = assign_codes(&lengths);
-        match all_ones {
-            Some(s) if lengths[s] < 16 => {
-                lengths[s] += 1;
+        let s = match all_ones {
+            Some(s) => s,
+            None => return h,
+        };
+        if lengths[s] < 16 {
+            // one code shorter in the space than the tree fills: legal (the
+            // standard tables are short by a code too) and the all-ones code
+            // is no longer assigned
+            lengths[s] += 1;
+        } else {
+            // the all-ones code sits at the maximum length and cannot grow:
+            // move the longest code below 16 down to 16, which leaves the
+            // code space short by one 16-bit code
+            let mut victim: Option<usize> = None;
+            let mut best = 0u8;
+            for (t, &l) in lengths.iter().enumerate() {
+                if l > 0 && l < 16 && l > best {
+                    best = l;
+                    victim = Some(t);
+                }
             }
-            _ => return h,
+            match victim {
+                Some(t) => lengths[t] = 16,
+                None => return h,
+            }
         }
     }
     assign_codes(&lengths).0
@@ -497,6 +545,34 @@ mod tests {
                 i += 1;
             }
         }
+    }
+
+    #[test]
+    fn the_huffman_tables_never_use_the_all_ones_code() {
+        // a skewed distribution: one very common symbol, many rare ones — the
+        // case that gave the tree a depth over 16 (and used to produce a
+        // table with the reserved all-ones code, which decoders reject)
+        let mut freq = [0u32; 256];
+        freq[0] = 100_000;
+        for s in 1..80 {
+            freq[s] = 1 + (s as u32 % 7);
+        }
+        let h = build_huffman(&freq);
+        let mut kraft = 0f64;
+        for s in 0..256 {
+            let l = h.lengths[s];
+            if l == 0 {
+                continue;
+            }
+            assert!(l <= 16, "code length {l} > 16");
+            assert!(
+                h.codes[s] as u32 != (1u32 << l) - 1,
+                "symbol {s} got the all-ones code"
+            );
+            kraft += 2f64.powi(-(l as i32));
+        }
+        assert!(kraft <= 1.0 + 1e-9, "kraft {kraft} — over-subscribed");
+        assert!(kraft > 0.9, "kraft {kraft} — the table is far from complete");
     }
 
     #[test]

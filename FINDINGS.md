@@ -433,3 +433,25 @@ faulted inside `wintypes.dll`. `get_Size` is slot 7.
 - The Vulkan backend can present through a DXGI swapchain in 31
   (`VulkanBackendOptions::swapchain_kind`, default off) — not used; the shell
   is DX12 on the NVIDIA adapter.
+
+### The JPEG Huffman tables (found 2027-01-02, from corrupted -crx batch images)
+
+- The encoder's `build_huffman` grew the length of the symbol that got the
+  all-ones code by one — but when that symbol already sat at length **16** it
+  could not grow, and the loop returned the table anyway: the all-ones code
+  (reserved for markers) was assigned to a real symbol, and libjpeg/Pillow
+  answered **"broken data stream when reading image file"** on 7 of 40 random
+  images. The all-ones code must never be assigned: a table is either short by
+  one code at the longest length (that is how the standard tables look —
+  Kraft = 1 - 2^-9), or the symbol grows one level.
+- The length limiting was a "flat fallback" (every symbol at ceil(log2 n))
+  when the merge tree went deeper than 16 — valid but terrible: a 512x288
+  noisy image became 895 KB. Replaced by the JPEG Annex K.3 shift
+  (`limit_lengths`: bits[i] -= 2, bits[i-1] += 1, bits[j+1] += 2, bits[j] -= 1)
+  with the lengths handed out again, longest to the least frequent symbols.
+- With both fixes: 200 of 200 random images (noise, flat, sparse, stripes,
+  gradients, blocks; sizes 16..516, quality 10..99) decode in Pillow, and the
+  same 40-image set that had 7 failures went from ~5 MB to 726 KB in total.
+- Regression test: `the_huffman_tables_never_use_the_all_ones_code` (a skewed
+  frequency table: lengths ≤ 16, no code equals (1<<len)-1, Kraft ≤ 1 and
+  close to 1).

@@ -72,14 +72,23 @@ fn crx_presets(base: &bilva::config::GlassParams) -> Vec<(String, bilva::config:
     ]
 }
 
-/// The glass items for one `-crx` surface, with the text atlas uploaded.
+/// The font the preview draws its text with.
+fn crx_font() -> Option<Vec<u8>> {
+    std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
+        .or_else(|_| std::fs::read("../bilva-wallpaper/assets/DejaVuSansMono.ttf"))
+        .ok()
+}
+
+/// The text rows and the glass items for one `-crx` surface. The caller
+/// uploads the labels with its own `TextAtlas` — one atlas for the whole
+/// batch (a fresh `set_sdf` per surface would create a 28 MB texture each).
 fn crx_items(
     glass: &mut GlassRenderer,
     surface: &str,
     glass_config: &bilva::config::GlassParams,
     w: u32,
     h: u32,
-) -> Result<Vec<GlassParams>, String> {
+) -> Result<(Vec<String>, Vec<GlassParams>), String> {
     let glass_config = glass_config.clone();
     let window = [w as f32, h as f32];
     let centre = [w as f32 / 2.0, h as f32 / 2.0];
@@ -132,13 +141,6 @@ fn crx_items(
             labels[44 + i] = e.name.chars().take(28).collect();
         }
     }
-    if let Ok(bytes) = std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
-        .or_else(|_| std::fs::read("../bilva-wallpaper/assets/DejaVuSansMono.ttf"))
-    {
-        let mut atlas = TextAtlas::new(tw, th);
-        atlas.update(glass, &bytes, &labels);
-    }
-
     let mut items: Vec<GlassParams> = Vec::new();
 
     // the menu bar pill, the widget card and the menu bar text (make_items)
@@ -522,7 +524,7 @@ fn crx_items(
             "unknown surface `{surface}` (menu, dock, widget, status, notify, start, settings, switcher, lock, tray, flyout, files, search, overview, all)"
         ));
     }
-    Ok(items)
+    Ok((labels, items))
 }
 
 /// `-crx [path] [surface]`: render the shell's glass with the current config
@@ -539,7 +541,12 @@ pub(crate) fn crx_preview(path: &str, surface: &str) -> Result<String, String> {
     let (w, h) = crx_size();
     let mut glass = GlassRenderer::new(w, h)?;
     glass.set_backdrop(&crx_backdrop(w, h));
-    let items = crx_items(&mut glass, surface, &glass_config, w, h)?;
+    let font = crx_font();
+    let mut atlas = TextAtlas::new(512, 128);
+    let (labels, items) = crx_items(&mut glass, surface, &glass_config, w, h)?;
+    if let Some(bytes) = &font {
+        atlas.update(&mut glass, bytes, &labels);
+    }
     let rgba = glass.render_items(&items);
     if rgba.len() != (w * h * 4) as usize {
         return Err(format!("render gave {} bytes", rgba.len()));
@@ -561,13 +568,18 @@ pub(crate) fn crx_batch(dir: &str) -> Result<String, String> {
     let mut glass = GlassRenderer::new(w, h)?;
     glass.set_backdrop(&crx_backdrop(w, h));
     let presets = crx_presets(&base);
+    let font = crx_font();
+    let mut atlas = TextAtlas::new(512, 128);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let mut count = 0usize;
     for (name, cfg) in &presets {
         let sub = format!("{dir}/{name}");
         std::fs::create_dir_all(&sub).map_err(|e| e.to_string())?;
         for surface in CRX_SURFACES {
-            let items = crx_items(&mut glass, surface, cfg, w, h)?;
+            let (labels, items) = crx_items(&mut glass, surface, cfg, w, h)?;
+            if let Some(bytes) = &font {
+                atlas.update(&mut glass, bytes, &labels);
+            }
             let rgba = glass.render_items(&items);
             if rgba.len() != (w * h * 4) as usize {
                 return Err(format!("{surface}: render gave {} bytes", rgba.len()));
