@@ -82,6 +82,7 @@ Bilva is a combination of three studied sources, credited in
 | `bilva-shell/` | the shell app: a click-through DirectComposition overlay drawing glass items (panel, pill, bubble, clock, dock, notification card, widgets, search, flyout, start menu, file panel) with `bilva-glass` — `cargo run --release` |
 | `bilva-glass/` | the glass shell layer: the WGSL glass shader on wgpu 31 — `cargo test` draws one rounded-rect glass item over a backdrop and checks the pixels |
 | `bilva-wallpaper/` | the wallpaper layer: the ascii_wave 7-pass shoreline pipeline as a crate (wgpu 0.19) — `cargo test` renders one 1920×1080 frame, `cargo run --bin frame -- out.ppm` writes it, `cargo run --bin bilva-wallpaper` puts it on the desktop |
+| `themes/example.toml` | an example theme: the glass of each surface role (`panel`, `row`, `pill`, `tile`, `menubar`, `flyout`) — see [The theme file](#the-theme-file) |
 | `DISTRIBUTION.md` | what a release needs: zip, SHA-256, signing decision, Smart App Control |
 | `LICENSE` | Apache-2.0 |
 
@@ -122,6 +123,7 @@ cd bilva-shell && cargo run --release             # the glass shell over the des
 #   .\scripts\run.ps1 -Separate      two processes (bilva-wallpaper + the shell) instead of one
 #   .\scripts\run.ps1 -Static        no wallpaper host: the shell over the static desktop wallpaper
 #   bilva.toml (see bilva.toml.example) sets the glass numbers; edit it while running
+#   themes/<name>.toml + [shell] theme = "<name>" restyles every surface (see The theme file)
 #   editing src/shaders/glass.wgsl hot-reloads the shader
 #   bilva-shell -crx [out.jpg] [surface]   render a preview of the glass with the
 #                                  current config to a JPEG and exit (no window,
@@ -199,6 +201,65 @@ with the SHA-256 printed.
 protected your PC* → *More info* → *Run anyway*, and **Smart App Control** on
 Windows 11 blocks unsigned executables outright: turn it off (it cannot be
 turned back on without a reset) or run from source with `cargo run --release`.
+
+## The theme file
+
+`bilva.toml` holds the glass numbers and is what Ctrl+Alt+P writes back. A
+**theme** is a second file that gives each kind of surface its own glass:
+
+```toml
+# themes/midnight.toml
+schema = 1
+name = "Midnight"
+
+[glass]                  # the base every surface starts from
+tint = [0.08, 0.09, 0.11]
+frosted_opacity = 0.62
+corner_radius = 20
+blur_radius = 22
+
+[glass.panel]            # one role overrides the base for its surfaces
+shadow_opacity = 0.4
+
+[glass.pill]
+tint = [0.95, 0.97, 1.0]
+```
+
+Point the shell at it in `bilva.toml`:
+
+```toml
+[shell]
+theme = "midnight"       # reads themes/midnight.toml next to bilva.toml
+```
+
+At start-up the shell prints `[shell] theme: Midnight (themes/midnight.toml)`,
+or `[shell] theme error: … — using bilva.toml` when the file does not parse.
+Saving `bilva.toml` re-reads the theme too, so both files can be edited while
+the shell runs.
+
+The six roles and what each one draws:
+
+| role | surfaces |
+|---|---|
+| `panel` | start menu, PC Settings, tray card, file panel, app switcher, search field and results, notification card, widget card, dock menu, lock screen |
+| `row` | the row pills inside those cards |
+| `pill` | the menu bar status pills (tray, wifi, battery, clock) |
+| `tile` | the dock chips |
+| `menubar` | the menu bar pill |
+| `flyout` | the volume / brightness card |
+
+Every glass key `bilva.toml` knows works in a role: `refraction_strength`,
+`edge_thickness`, `chromatic_aberration`, `frosted_opacity`, `grain_opacity`,
+`corner_radius`, `shadow_opacity`, `shadow_softness`, `opacity`, `blur_radius`
+and `tint = [r, g, b]`. A role the theme does not write keeps the theme's
+`[glass]`; a key it does not write keeps the built-in default; an unknown role
+or key is ignored, as in `bilva.toml`.
+
+[`themes/example.toml`](themes/example.toml) is a full example to copy. Its
+`[layout]` (`dock`, `density`, `widgets`) and `[tokens]` sections are read by
+the parser but the shell does not use them yet: the row pitch is still 44 px,
+the dock sits at the bottom and the motion timings still come from
+`tokens.json`.
 
 ## Known limits
 
