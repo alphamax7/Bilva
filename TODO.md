@@ -609,7 +609,10 @@ ever reaches the shell. Started on the shortest path it names.
      `view_formats` → `color_space: Auto`, `TextureDescriptor` +
      `texture_binding_view_dimension: None`, and
      `InstanceDescriptor::new_without_display_handle()` (no `Default` in 31).
-     **Not compiled in the sandbox** — the user's `check.ps1` is the proof.
+     **Verified 2027-01-02:** `cargo check` on `bilva-wallpaper` passes after
+     the eight follow-up fixes (apply_limit_buckets, get_default_config for the
+     dropped `is_srgb`, view_formats, depth_slice, multiview_mask,
+     MipmapFilterMode).
   2. **One adapter — same GPU 2027-01-02:** the shell now requests
      `PowerPreference::HighPerformance` like the wallpaper host (it used
      `Default`, which on the laptop picked the Intel UHD while the wallpaper
