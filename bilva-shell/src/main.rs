@@ -816,6 +816,50 @@ extern "system" {
         handler: Option<unsafe extern "system" fn(u32) -> i32>,
         add: i32,
     ) -> i32;
+    /// Last-chance report for an access violation: the code, the faulting
+    /// address, the DLL it is in and the last milestone reached.
+    fn SetUnhandledExceptionFilter(
+        filter: Option<unsafe extern "system" fn(*mut ExceptionPointers) -> i32>,
+    ) -> *mut c_void;
+    fn GetModuleHandleExW(flags: u32, addr: *const u16, module: *mut *mut c_void) -> i32;
+}
+
+/// `EXCEPTION_RECORD` (winnt.h) — the fields the crash report reads.
+#[repr(C)]
+struct ExceptionRecord {
+    code: u32,
+    flags: u32,
+    record: *mut c_void,
+    address: *mut c_void,
+    num_params: u32,
+    info: [usize; 15],
+}
+
+#[repr(C)]
+struct ExceptionPointers {
+    record: *mut ExceptionRecord,
+    context: *mut c_void,
+}
+
+unsafe extern "system" fn on_unhandled_exception(ep: *mut ExceptionPointers) -> i32 {
+    if !ep.is_null() && !(*ep).record.is_null() {
+        let rec = (*ep).record;
+        let code = (*rec).code;
+        let addr = (*rec).address as usize;
+        // which module owns the faulting address: our exe or a Windows DLL
+        let mut hmod: *mut c_void = null_mut();
+        let mut module = String::from("?");
+        if GetModuleHandleExW(4, addr as *const u16, &mut hmod) != 0 && !hmod.is_null() {
+            let mut buf = [0u16; 260];
+            let n = GetModuleFileNameW(hmod, buf.as_mut_ptr(), 260) as usize;
+            module = String::from_utf16_lossy(&buf[..n.min(260)]);
+        }
+        println!(
+            "[shell] CRASH code {code:#x} at {addr:#x} in {module} — last milestone: {}",
+            bilva::trace::last()
+        );
+    }
+    0 // EXCEPTION_CONTINUE_SEARCH: the process still dies as Windows expects
 }
 
 /// Set by the console handler on Ctrl+C: the loop leaves through its cleanup.
@@ -3517,7 +3561,8 @@ fn main() {
         .stack_size(16 * 1024 * 1024)
         .spawn(shell_main)
         .expect("spawn the shell thread");
-    let _ = shell.join();
+    let code = if shell.join().is_ok() { 0 } else { 1 };
+    println!("[shell] exit code {code}");
 }
 
 fn shell_main() {
@@ -3525,6 +3570,8 @@ fn shell_main() {
     // Ctrl+C leaves through the loop's cleanup (app bar removed, placements
     // saved) instead of killing the process mid-frame
     unsafe { SetConsoleCtrlHandler(Some(on_console_ctrl), 1) };
+    // a crash prints its code, address, module and the last milestone
+    unsafe { SetUnhandledExceptionFilter(Some(on_unhandled_exception)) };
     if std::env::args().any(|a| a == "--prefer-integrated") {
         prefer_integrated();
         return;

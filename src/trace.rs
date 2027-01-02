@@ -18,6 +18,9 @@ pub const MAX_LINES: u32 = 4000;
 /// 2 = not asked yet, 1 = on, 0 = off.
 static ON: AtomicU8 = AtomicU8::new(2);
 static LINES: AtomicU32 = AtomicU32::new(0);
+/// The last milestone reached, kept even when tracing is off: a crash report
+/// prints it (`[shell] CRASH ... — last milestone: …`).
+static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 /// Is `BILVA_TRACE` set (and not `0`)? Read once, then cached.
 pub fn enabled() -> bool {
@@ -35,14 +38,28 @@ pub fn enabled() -> bool {
     on
 }
 
-/// Print one milestone line (`[trace] <text>`), up to [`MAX_LINES`] in a run.
+/// Record one milestone and, when tracing is on, print it (`[trace] <text>`),
+/// up to [`MAX_LINES`] in a run. The text is always kept as the last
+/// milestone, so a crash report can name the step that was running.
 pub fn line(args: std::fmt::Arguments<'_>) {
+    let text = args.to_string();
+    if let Ok(mut last) = LAST.lock() {
+        *last = text.clone();
+    }
+    if !enabled() {
+        return;
+    }
     let n = LINES.fetch_add(1, Ordering::Relaxed);
     if n < MAX_LINES {
-        println!("[trace] {args}");
+        println!("[trace] {text}");
     } else if n == MAX_LINES {
         println!("[trace] (milestone cap {MAX_LINES} reached — the rest is silent)");
     }
+}
+
+/// The last milestone reached (empty before the first one).
+pub fn last() -> String {
+    LAST.lock().map(|l| l.clone()).unwrap_or_default()
 }
 
 /// The milestone counter so far (tests, diagnostics).
@@ -54,9 +71,7 @@ pub fn lines_printed() -> u32 {
 #[macro_export]
 macro_rules! trace {
     ($($arg:tt)*) => {
-        if $crate::trace::enabled() {
-            $crate::trace::line(::std::format_args!($($arg)*));
-        }
+        $crate::trace::line(::std::format_args!($($arg)*));
     };
 }
 
