@@ -3921,12 +3921,158 @@ fn build_version() -> String {
     "dev".into()
 }
 
+/// `-crx [path]`: render the shell's glass with the current config into a
+/// JPEG and exit — no window, no shell, no wallpaper. The preview is the menu
+/// bar (pill + text), the widget card, the dock pills and the status pills
+/// with their labels, over a generated striped backdrop so the refraction
+/// shows. Useful to check a `bilva.toml` / `shell.toml` edit without starting
+/// the shell.
+fn crx_preview(path: &str) -> Result<String, String> {
+    // the glass config exactly as the shell reads it
+    let mut glass_config = bilva::config::GlassParams::default();
+    if let Ok(text) = std::fs::read_to_string("bilva.toml") {
+        if let Ok(c) = bilva::config::parse(&text) {
+            glass_config = c.glass;
+        }
+    }
+
+    let (w, h) = unsafe {
+        let w = GetSystemMetrics(0);
+        let h = GetSystemMetrics(1);
+        if w > 0 && h > 0 {
+            (w as u32, h as u32)
+        } else {
+            (1920, 1080)
+        }
+    };
+    let mut glass = GlassRenderer::new(w, h)?;
+
+    // a striped gradient backdrop: the glass bends something visible
+    let mut backdrop = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 4) as usize;
+            let band = ((x / 24 + y / 24) % 2) as u8;
+            backdrop[i] = 40 + (y * 120 / h) as u8 + band * 24;
+            backdrop[i + 1] = 60 + (x * 100 / w) as u8;
+            backdrop[i + 2] = 120 + band * 40;
+            backdrop[i + 3] = 255;
+        }
+    }
+    glass.set_backdrop(&backdrop);
+
+    // the text rows the preview needs: menu bar, date, the four status labels
+    let (tw, th) = (512usize, 128usize);
+    let clock = local_clock_text();
+    let mut labels = vec![String::new(); TEXT_ROWS];
+    labels[0] = menu_bar_text("Bilva", &[], &clock);
+    labels[28] = local_date_text();
+    labels[39] = tray_status_label();
+    labels[40] = wifi_status_label();
+    labels[41] = battery_status_label();
+    labels[42] = clock.clone();
+    if let Some(bytes) = std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
+        .or_else(|_| std::fs::read("../bilva-wallpaper/assets/DejaVuSansMono.ttf"))
+        .ok()
+    {
+        let mut atlas = TextAtlas::new(tw, th);
+        atlas.update(&mut glass, &bytes, &labels);
+    }
+
+    // the items: the always-drawn list, the dock pills, the status pills
+    let window = [w as f32, h as f32];
+    let centre = [w as f32 / 2.0, h as f32 / 2.0];
+    let size = [600.0, 220.0];
+    let mut items = make_items(&glass_config, window, centre, size, true, [40, 90]);
+
+    let dock: Vec<bilva::dock::DockItem> = APPS
+        .iter()
+        .map(|(name, _)| bilva::dock::DockItem {
+            name: name.to_string(),
+            width: 64.0,
+        })
+        .collect();
+    let laid = bilva::dock::layout(&dock, None, 120.0, 1.6, 8.0);
+    for (slot, &(cx, scale)) in laid.iter().enumerate() {
+        let sz = dock[slot].width * scale;
+        let mut p = GlassParams::from_config(
+            &glass_config,
+            window,
+            [window[0] / 2.0 + cx, window[1] - 80.0],
+            [sz, sz],
+        );
+        p.i[0] = 1.0; // a pill
+        p.k[2] = 1.0; // the kit layer: the dock
+        items.push(p);
+    }
+
+    let status = vec![
+        bilva::menubar::StatusItem {
+            title: tray_status_label(),
+            width: 64.0,
+        },
+        bilva::menubar::StatusItem {
+            title: wifi_status_label(),
+            width: 80.0,
+        },
+        bilva::menubar::StatusItem {
+            title: battery_status_label(),
+            width: 56.0,
+        },
+        bilva::menubar::StatusItem {
+            title: clock.clone(),
+            width: 84.0,
+        },
+    ];
+    let bar_left = w as f32 - 340.0;
+    let bar_w = 320.0;
+    let shown = bilva::menubar::fit(&status, bar_w, 12.0);
+    let xs = bilva::menubar::positions(&status, &shown, bar_w, 12.0);
+    for (slot, &i) in shown.iter().enumerate() {
+        let iw = status[i].width;
+        let cx = bar_left + xs[slot] + iw / 2.0;
+        let mut pill =
+            GlassParams::from_config(&glass_config, window, [cx, 34.0], [iw - 6.0, 24.0]);
+        pill.i[0] = 1.0;
+        items.push(pill);
+        items.push(atlas_text_item(
+            &glass_config,
+            window,
+            [cx, 34.0],
+            [iw - 10.0, 20.0],
+            39 + i,
+        ));
+    }
+
+    let rgba = glass.render_items(&items);
+    if rgba.len() != (w * h * 4) as usize {
+        return Err(format!("render gave {} bytes", rgba.len()));
+    }
+    let jpg = bilva::jpeg::encode_rgba(&rgba, w as usize, h as usize, 88);
+    std::fs::write(path, jpg).map_err(|e| e.to_string())?;
+    Ok(format!("{path} ({w}x{h}, {} items)", items.len()))
+}
+
 fn main() {
     // a panic inside the window procedures aborts the process: print it on
     // stdout too, so the console log shows what happened
     std::panic::set_hook(Box::new(|info| {
         println!("[shell] PANIC: {info}");
     }));
+
+    // -crx [path]: a headless preview of the glass with the current config
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "-crx") {
+        let path = args
+            .get(i + 1)
+            .cloned()
+            .unwrap_or_else(|| "bilva-preview.jpg".to_string());
+        match crx_preview(&path) {
+            Ok(msg) => println!("[shell] -crx: wrote {msg}"),
+            Err(e) => eprintln!("[shell] -crx failed: {e}"),
+        }
+        return;
+    }
 
     // The shell's frame is huge (one function, the whole frontend) and the
     // wallpaper host adds Win32 calls under it when it runs in this process.

@@ -56,6 +56,18 @@ Run from `E:\ti\Bilva` after `git pull` and `.\scripts\check.ps1`.
 - [ ] After the shot the shell keeps running (the capture exclusion is put
       back: `overlay excluded from the capture: yes` stays true).
 
+## 2b. The `-crx` preview
+
+- [ ] `cd bilva-shell; cargo run --release -- -crx preview.jpg` → prints
+      `[shell] -crx: wrote preview.jpg (1920x1080, N items)` and exits at once
+      (no window, no taskbar change).
+- [ ] `preview.jpg` shows the menu bar pill + text, the widget card, the six
+      dock pills and the four status pills with their labels over a striped
+      backdrop, with the glass rim bending the stripes.
+- [ ] Edit `bilva.toml` (e.g. `corner_radius = 60`, `refraction_strength = 6`)
+      and run `-crx` again → the preview changes accordingly.
+- [ ] `-crx` with no path → `bilva-preview.jpg` in the working directory.
+
 ## 3. Config file (`bilva.toml`)
 
 - [ ] Copy `bilva.toml.example` to `bilva.toml`; start → `[shell] config:

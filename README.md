@@ -123,6 +123,9 @@ cd bilva-shell && cargo run --release             # the glass shell over the des
 #   .\scripts\run.ps1 -Static        no wallpaper host: the shell over the static desktop wallpaper
 #   bilva.toml (see bilva.toml.example) sets the glass numbers; edit it while running
 #   editing src/shaders/glass.wgsl hot-reloads the shader
+#   bilva-shell -crx [out.jpg]     render a preview of the glass with the current
+#                                  config to a JPEG and exit (no window, no shell)
+#   bilva-shell --prefer-integrated   ask Windows for the built-in GPU next start
 
 #   shell hotkeys (each prints whether it registered at start-up):
 #     Alt+Space        quick search panel
