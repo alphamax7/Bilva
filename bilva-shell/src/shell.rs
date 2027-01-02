@@ -2653,9 +2653,13 @@ pub(crate) fn shell_main() {
         let dock_y = height as f32 - 80.0;
         let near_dock =
             bilva::dock::pointer_near([pointer.x as f32, pointer.y as f32], dock_y, 120.0);
+        // layout() is centred on the dock (0 = its middle): the pointer is a
+        // screen x, so subtract the dock centre (width / 2) or the icons at
+        // the screen's left edge would be the ones that grow
+        let dock_px = pointer.x as f32 - width as f32 / 2.0;
         let dock_laid = bilva::dock::layout(
             &dock,
-            if near_dock { Some(pointer.x as f32) } else { None },
+            if near_dock { Some(dock_px) } else { None },
             120.0,
             1.6,
             8.0,

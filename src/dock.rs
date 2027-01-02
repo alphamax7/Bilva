@@ -33,9 +33,10 @@ pub fn pointer_near(pointer: [f32; 2], dock_y: f32, reach: f32) -> bool {
 
 /// Where each icon ends up: its centre x and its scale.
 ///
-/// `pointer_x` is in the same units; `None` (pointer away) leaves the dock at
-/// rest. Icons keep their order and the dock stays centred on its resting
-/// centre, so magnifying one icon pushes the others aside.
+/// `pointer_x` is relative to the dock's centre (0 = the middle of the dock,
+/// the same space the returned centres are in); `None` (pointer away) leaves
+/// the dock at rest. Icons keep their order and the dock stays centred on its
+/// resting centre, so magnifying one icon pushes the others aside.
 pub fn layout(
     items: &[DockItem],
     pointer_x: Option<f32>,
