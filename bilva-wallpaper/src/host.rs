@@ -523,6 +523,12 @@ fn draw_frame(hwnd: HWND) {
         };
 
         let start = Instant::now();
+        // the first frame is traced step by step: a crash right after the
+        // host starts is located by the last of these lines
+        let first = !TRACED.swap(true, Ordering::SeqCst);
+        if first {
+            println!("[wallpaper] first frame: render");
+        }
 
         let mut point = POINT::default();
         unsafe {
@@ -534,7 +540,13 @@ fn draw_frame(hwnd: HWND) {
         let my = (point.y - host.screen_y) as f32 * HEIGHT as f32 / host.screen_h as f32;
 
         host.renderer.render(t, Some((mx, my)));
+        if first {
+            println!("[wallpaper] first frame: read back");
+        }
         let rgba = host.renderer.read_pixels();
+        if first {
+            println!("[wallpaper] first frame: read {} bytes", rgba.len());
+        }
 
         for (dst, src) in host
             .frame
@@ -548,10 +560,16 @@ fn draw_frame(hwnd: HWND) {
             dst[2] = src[0];
             dst[3] = 255;
         }
+        if first {
+            println!("[wallpaper] first frame: publish");
+        }
         publish_frame(&host.frame);
         host.render_ms += start.elapsed().as_secs_f64() * 1000.0;
         host.frames += 1;
 
+        if first {
+            println!("[wallpaper] first frame: invalidate");
+        }
         unsafe {
             if let Ok(list) = MONITOR_HWNDS.lock() {
                 if list.is_empty() {
@@ -862,6 +880,9 @@ unsafe extern "system" fn on_ctrl(_t: u32) -> BOOL {
     }
     1
 }
+
+/// The first frame's step trace has been printed.
+static TRACED: AtomicBool = AtomicBool::new(false);
 
 /// Hosted inside the shell: the wallpaper window must not end the shell's
 /// message loop (no `PostQuitMessage` on `WM_DESTROY`), and the shell owns the
