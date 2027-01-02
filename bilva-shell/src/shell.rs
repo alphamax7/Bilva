@@ -2582,8 +2582,6 @@ pub(crate) fn shell_main() {
 
         // the dock magnifies around the pointer
         bilva::trace!("loop {loop_trace}: dock");
-        let mut pointer = Point { x: 0, y: 0 };
-        unsafe { GetCursorPos(&mut pointer) };
         // Spike H: the live wallpaper from the host, and the dock refracts it.
         // It follows the host's frame rate (20 Hz), not the 500 ms poll.
         let mut wallpaper_ready = wallpaper_direct;
@@ -2647,7 +2645,19 @@ pub(crate) fn shell_main() {
         }
         let mut pointer = Point { x: 0, y: 0 };
         unsafe { GetCursorPos(&mut pointer) };
-        let dock_laid = bilva::dock::layout(&dock, Some(pointer.x as f32), 120.0, 1.6, 8.0);
+        // the pointer only magnifies the dock while it is near it: the same
+        // reach is used vertically, so a pointer at the top of the screen in
+        // the dock's column leaves the icons at rest
+        let dock_y = height as f32 - 80.0;
+        let near_dock =
+            bilva::dock::pointer_near([pointer.x as f32, pointer.y as f32], dock_y, 120.0);
+        let dock_laid = bilva::dock::layout(
+            &dock,
+            if near_dock { Some(pointer.x as f32) } else { None },
+            120.0,
+            1.6,
+            8.0,
+        );
         // move the dock element windows only when the layout actually changed
         let dock_geom: Vec<(i32, i32, i32)> = dock_laid
             .iter()

@@ -24,6 +24,13 @@ pub fn magnification(distance: f32, reach: f32, max_scale: f32) -> f32 {
     1.0 + (max_scale - 1.0) * t * t
 }
 
+/// Is the pointer close enough to the dock to magnify it? The horizontal
+/// reach is the vertical one too: a pointer in the same column but far above
+/// the dock leaves it at rest.
+pub fn pointer_near(pointer: [f32; 2], dock_y: f32, reach: f32) -> bool {
+    (pointer[1] - dock_y).abs() <= reach
+}
+
 /// Where each icon ends up: its centre x and its scale.
 ///
 /// `pointer_x` is in the same units; `None` (pointer away) leaves the dock at
@@ -84,6 +91,14 @@ mod tests {
                 width: 64.0,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_pointer_above_the_dock_does_not_magnify_it() {
+        assert!(pointer_near([0.0, 980.0], 1000.0, 120.0));
+        assert!(pointer_near([0.0, 880.0], 1000.0, 120.0)); // exactly at the reach
+        assert!(!pointer_near([0.0, 879.0], 1000.0, 120.0));
+        assert!(!pointer_near([0.0, 300.0], 1000.0, 120.0)); // the same column, far above
     }
 
     #[test]
