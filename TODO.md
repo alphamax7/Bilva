@@ -560,8 +560,11 @@ ever reaches the shell. Started on the shortest path it names.
   pill reads `InternetGetConnectedState` (wifi/offline) and the battery pill
   adds `+` while charging (`GetSystemPowerStatus` flag 0x08); the search walk
   is `bilva::filesearch`. **The tray 2027-01-01:** `tray_icons()` via
-  `ITrayNotify` (see the tray item) and a `tray N` pill in the menu bar.
-  **Left:** notifications via `UserNotificationListener` and media via GSMTC.
+  `ITrayNotify` (see the tray item), the menu-bar names and the tray card with
+  icons. **Media 2027-01-02:** GSMTC `now_playing()` on a worker thread (see
+  the surfaces item). **Left:** notifications via `UserNotificationListener` —
+  it needs the user's consent (`RequestAccessAsync`) and a WinRT listener with
+  an event handler, so the panel still shows only Bilva's own events.
 - [x] **A right-click menu on the dock icon**: a glass card above the icon with
   two rows ("Close windows" — posts `WM_CLOSE` to every window of the app from
   the state store; "Hide from dock" — removes it from `DOCK_ORDER`, the dock
