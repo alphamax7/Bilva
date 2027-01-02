@@ -258,16 +258,16 @@ fn comment_of(raw: &str) -> String {
 /// at the end.
 pub fn set_glass(text: &str, glass: &GlassParams) -> String {
     let values: [(&str, String); 11] = [
-        ("refraction_strength", format!("{}", glass.refraction_strength)),
-        ("edge_thickness", format!("{}", glass.edge_thickness)),
-        ("chromatic_aberration", format!("{}", glass.chromatic_aberration)),
-        ("frosted_opacity", format!("{}", glass.frosted_opacity)),
-        ("grain_opacity", format!("{}", glass.grain_opacity)),
-        ("corner_radius", format!("{}", glass.corner_radius)),
-        ("shadow_opacity", format!("{}", glass.shadow_opacity)),
-        ("shadow_softness", format!("{}", glass.shadow_softness)),
-        ("opacity", format!("{}", glass.opacity)),
-        ("blur_radius", format!("{}", glass.blur_radius)),
+        ("refraction_strength", glass.refraction_strength.to_string()),
+        ("edge_thickness", glass.edge_thickness.to_string()),
+        ("chromatic_aberration", glass.chromatic_aberration.to_string()),
+        ("frosted_opacity", glass.frosted_opacity.to_string()),
+        ("grain_opacity", glass.grain_opacity.to_string()),
+        ("corner_radius", glass.corner_radius.to_string()),
+        ("shadow_opacity", glass.shadow_opacity.to_string()),
+        ("shadow_softness", glass.shadow_softness.to_string()),
+        ("opacity", glass.opacity.to_string()),
+        ("blur_radius", glass.blur_radius.to_string()),
         (
             "tint",
             format!("[{}, {}, {}]", glass.tint[0], glass.tint[1], glass.tint[2]),
@@ -328,8 +328,10 @@ pub fn set_glass(text: &str, glass: &GlassParams) -> String {
             }
         }
         None => {
-            if out.last().map(|l| !l.trim().is_empty()).unwrap_or(false) {
-                out.push(String::new());
+            if let Some(last) = out.last() {
+                if !last.trim().is_empty() {
+                    out.push(String::new());
+                }
             }
             out.push("[glass]".to_string());
             for (key, value) in values.iter() {

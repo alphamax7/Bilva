@@ -108,25 +108,6 @@ pub fn pill_sd(p: [f32; 2], half: [f32; 2]) -> f32 {
     sd_round_rect(p, half, half[0].min(half[1]))
 }
 
-/// The tail's own distance (the wedge alone), for tests and for drawing the
-/// tail separately.
-pub fn tail_sd(p: [f32; 2], half: [f32; 2], tail: Tail) -> f32 {
-    let t = tail.height.max(0.01);
-    let b = t * 1.12;
-    let tip = t * 0.16;
-    let len = (t * t + b * b).sqrt();
-    let z = if tail.down { 1.0 } else { -1.0 };
-    let q = [(p[0] - tail.x).abs(), p[1] * z - (half[1] + t - tip)];
-    let side = q[0] * (t / len) + q[1] * (b / len);
-    let along = q[0] * (b / len) - q[1] * (t / len);
-    let near = if along < 0.0 {
-        (q[0] * q[0] + q[1] * q[1]).sqrt()
-    } else {
-        side
-    };
-    (near - tip).max(half[1] - 3.0 - p[1] * z)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

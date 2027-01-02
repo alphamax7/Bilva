@@ -98,7 +98,7 @@ The crate is a library of pure logic, plus one Windows-only test file that
 calls the real Win32 API:
 
 ```sh
-cargo test                   # 244 pure-logic tests, any OS (234 lib + 7 spec + 3 geometry WGSL)
+cargo test                   # 298 pure-logic tests, any OS (288 lib + 7 spec + 3 geometry WGSL)
 cargo test --test windows    # on Windows: the slot recipe, Desktop Duplication, capture exclusion, click-through input, DWM, DPI, ...
 cargo test --test windows -- --test-threads=1   # the same, one at a time (they share the desktop)
 ```
