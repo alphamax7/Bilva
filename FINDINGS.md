@@ -294,3 +294,123 @@ Intel UHD, 1920x1080 at 125% scaling), not read in a document.
 
 Failures and surprises are recorded in §5 above (the black capture from an excluded
 window, the black first frame, the display adapter, the DPI virtualisation).
+
+## 7. What the shell taught (2027-01-02)
+
+The in-shell host (one process, one event loop, one wgpu device, one adapter)
+ran on the Windows 11 24H2 machine: RTX 3050 (HighPerformance), 1920x1080 at
+125%, single monitor. Everything below was measured, not read.
+
+### Crashes and how they were found
+
+- **`0xC0000409` (stack-buffer fastfail) inside `WinHttpOpen`.** The weather
+  fetch ran on the message-pump thread; with the hosted wallpaper's 16 ms
+  `WM_TIMER` dispatching on that same thread the first `WinHttpOpen` died.
+  Moving the fetch to the GSMTC worker thread fixed it (and it blocked the
+  frame loop anyway — a 10-minute HTTP GET on the pump). A 16 MB shell stack
+  thread (the first theory) changed nothing.
+- **A `continue` while holding a surface frame.** The pause rule (full-screen
+  app / lock screen) was checked *after* `surface.get_current_texture()` and
+  did `continue` without presenting; the next acquire with a frame outstanding
+  broke the swapchain. The pause block now runs before the acquire.
+- **`0xC0000005` in `wintypes.dll` — the wrong WinRT vtable slot.** See below.
+- **The crash report that never printed.** `SetUnhandledExceptionFilter` +
+  `println!` lost its line (the crash may have taken the heap or the stdout
+  lock). The handler now builds the line in a stack buffer, reads the last
+  milestone with `try_lock`, and writes with raw `WriteFile` to both console
+  handles **and** `bilva-crash.txt`.
+- **Milestones must be per-thread.** One global "last milestone" string is
+  overwritten by the main loop ~12x a second, so a crash in the worker thread
+  reported the main loop's step. `thread_local!` + `bilva::trace!` (always
+  records, prints only with `BILVA_TRACE`, 4000-line cap) fixed that: the
+  handler runs on the crashing thread and reads its own milestone.
+- `0xC0000005` = access violation, `0xC0000409` = fastfail/abort,
+  `0xC00000FD` = stack overflow. `echo $LASTEXITCODE` after a run tells them
+  apart; the shell also prints `[shell] exit code N` at the end.
+
+### The WinRT ABI does not flatten inherited interfaces
+
+Every derived interface's vtable starts its **own** methods at slot 6; the
+base interface is reached by `QueryInterface`, never by index:
+
+| interface | slots |
+|---|---|
+| `IAsyncOperation<T>` | SetCompleted 6, GetCompleted 7, **GetResults 8** (not 13) |
+| `IAsyncInfo` | get_Id 6, **get_Status 7**, get_ErrorCode 8, Cancel 9, Close 10 |
+| `IVectorView<T>` | GetAt 6, **get_Size 7**, IndexOf 8, GetMany 9 (no `First`: that is `IIterable<T>`'s slot 6) |
+| `IGlobalSystemMediaTransportControlsSession` | GetSourceAppUserModelId 6, TryGetMediaPropertiesAsync 7, GetTimelineProperties 8, GetPlaybackInfo 9 |
+| session media properties | Title 6, Subtitle 7, AlbumArtist 8, Artist 9 |
+| `IUserNotificationListener` | RequestAccessAsync 6, GetAccessStatus 7, add/remove NotificationChanged 8/9, GetNotificationsAsync 10 (class is `[threading(mta)]`) |
+| `ITrayNotify` | RegisterCallback 3, EnableAutoTray 6 |
+
+Calling slot 8 of `IVectorView` (believed to be `get_Size`) actually called
+`IndexOf`, which takes three arguments: the garbage `value`/`index`/`out`
+faulted inside `wintypes.dll`. `get_Size` is slot 7.
+
+### Win32 layout facts worth writing down
+
+- `WLAN_CONNECTION_ATTRIBUTES` (opcode 7, `wlan_intf_opcode_current_connection`):
+  isState 0, wlanConnectionMode 4, strProfileName[256] 8..520, then
+  DOT11_SSID { uSSIDLength 520, ucSSID 524 }, bssType 556, bssid 560,
+  phyType 568, uDot11PhyIndex 572, **wlanSignalQuality 576** (the 4-byte
+  wlanConnectionMode is easy to forget — reading 516/520/572 gave a garbage
+  SSID).
+- `SHFILEINFOW` = HICON 8 + int iIcon 4 + DWORD attributes 4 + WCHAR[260] +
+  WCHAR[80] = 696 bytes; `SearchPathW` resolves a bare exe name before
+  `SHGetFileInfoW(SHGFI_ICON)`.
+- The `Shell_TrayWnd` window hides with `ShowWindow(SW_HIDE)` and shows again
+  on exit; `BILVA_KEEP_TASKBAR=1` leaves it alone.
+
+### Screenshots
+
+- The overlay is excluded from Desktop Duplication (`WDA_EXCLUDEFROMCAPTURE`)
+  while the shell runs, so a plain capture never contains the glass. Lifting
+  the exclusion for the grab — `SetWindowDisplayAffinity(hwnd, 0)`, wait
+  60 ms, grab twice, restore — puts the shell's own glass, dock, menu bar and
+  panels into the picture.
+- A full-screen selector window that hides itself with `ShowWindowAsync` is
+  still on screen for a moment: wait ~40 ms before grabbing the area shot.
+
+### The JPEG encoder (`src/jpeg.rs`, no crates)
+
+- Baseline 4:4:4, 8x8 FDCT, the standard quantisation tables scaled by quality,
+  Huffman tables built from the image's own symbol counts (two passes).
+- **A Huffman tree always has Kraft sum 1**, so it assigns the all-ones code
+  somewhere — the decoders reserve that code for markers and report a broken
+  data stream. Growing the all-ones symbol's code length by one (and rebuilding
+  the canonical codes) leaves the code free. Adding dummy symbols instead just
+  re-fills the code space (the loop never ends).
+- The DC predictor must run across the whole scan per component; encoding each
+  block with its own predictor changes the categories and the symbol table no
+  longer matches (broken stream).
+- 1920x1080 at q88: ~55 ms, ~136 KB for a synthetic frame, PSNR 46.7 dB on a
+  test pattern (checked with Pillow in the sandbox — the encoder is pure Rust,
+  so it can be tested without Windows).
+
+### From the first in-glass screenshots
+
+- The early demo items (a centre panel, a pill, a speech bubble) were still in
+  `make_items` and sat over every window — removed; the always-drawn list is
+  the menu-bar pill, the widget card and the menu-bar text.
+- The menu-bar status pills (tray, wifi, battery, clock) had no labels: they
+  need atlas rows (39..=42; `TEXT_ROWS` 40 → 44 in the shell **and**
+  `glass.wgsl`, which divides uv.y by it).
+- The dock chips drew no icons: the upload lived in the dock-order block, and
+  `dock_order_seen` started as the identity order — the block never ran. It
+  starts empty now. Dock icons are thumbnail layers 9..=14 (the array went
+  8 → 9 for the menu-bar icon and 9 → 15 for the dock).
+- A widget saved under the menu bar (an older `widgets.toml` at y = 40) sits
+  behind the menu-bar text; anything with y < 70 is moved to 90 on load.
+
+### Behaviour decisions
+
+- The glass stays **on top** of normal windows (the overlay is topmost, like
+  BubuOS's element style) — asked and confirmed; windows do not cover the
+  dock or the menu bar.
+- Hotkey sweep from a clean start: quick search (arrows, Enter), start menu,
+  settings, app switcher (6 thumbnails), overview, volume flyout (volume read
+  via winmm; brightness n/a on this panel), tray card, file panel (B/T/Y/K),
+  lock screen, magnifier, screenshots, tiling and the escape hatch all opened,
+  closed and logged at ~36 fps / ~9 ms glass draw; Ctrl+C leaves through the
+  cleanup (`menu bar app bar removed` → `taskbar shown again` → placements,
+  dock order and widgets saved → `exit code 0`).
