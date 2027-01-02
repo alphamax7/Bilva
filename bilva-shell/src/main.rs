@@ -904,6 +904,18 @@ impl CrashBuf {
 }
 
 unsafe extern "system" fn on_unhandled_exception(ep: *mut ExceptionPointers) -> i32 {
+    // the shell hides the taskbar while it runs: a crash must not leave the
+    // desktop without one (no allocation: a fixed name, FindWindowW, ShowWindow)
+    {
+        let mut tb = [0u16; 16];
+        for (i, c) in b"Shell_TrayWnd".iter().enumerate() {
+            tb[i] = *c as u16;
+        }
+        let taskbar = FindWindowW(tb.as_ptr(), null());
+        if !taskbar.is_null() {
+            ShowWindow(taskbar, SW_SHOW);
+        }
+    }
     // Nothing here allocates or takes a lock: the crash may have taken the
     // heap, the stdout lock or the milestone lock with it.
     if !ep.is_null() && !(*ep).record.is_null() {
@@ -3927,6 +3939,18 @@ fn main() {
         .spawn(shell_main)
         .expect("spawn the shell thread");
     let code = if shell.join().is_ok() { 0 } else { 1 };
+    if code != 0 {
+        // the shell thread panicked and unwound past its cleanup: put the
+        // taskbar back so the desktop is usable again
+        unsafe {
+            let name = wide("Shell_TrayWnd");
+            let taskbar = FindWindowW(name.as_ptr(), null());
+            if !taskbar.is_null() {
+                ShowWindow(taskbar, SW_SHOW);
+            }
+        }
+        println!("[shell] the shell thread ended abnormally — taskbar restored");
+    }
     println!("[shell] exit code {code}");
 }
 

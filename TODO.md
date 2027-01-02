@@ -16,11 +16,14 @@ the pointer and the keyboard, and nothing is a hotkey-only demo or a
 placeholder value.
 
 - [x] Every surface exists and is finished: dock, menu bar, Quick Search, widgets (clock, calendar, weather, battery, music), notification panel, overview, app switcher, start menu, file panel, volume/brightness flyouts, screenshots, lock screen, PC Settings.
-  **Text path 2027-01-01:** the SDF is an atlas of 32 rows of 512×128 (`u.j.w`
+  **Text path 2027-01-02:** the SDF is an atlas of **44** rows of 512×128 (`u.j.w`
   picks the row) — row 0 the menu bar, 1..=6 the start menu app names, 7..=14
   the settings labels, 15..=16 the notifications, 17..=18 the dock menu,
   19..=26 the app switcher's window titles, 27 the lock screen clock, 28 the
-  calendar date, 29 the weather. Rebuilt only when a label changes.
+  calendar date, 29 the weather, 30..=37 the tray card, 38 the music line,
+  39..=42 the menu bar status labels (tray, wifi, battery, clock). Only the
+  rows whose label changed are re-SDF'd and uploaded (`TextAtlas`,
+  `GlassRenderer::set_sdf_row`).
   **New surfaces 2027-01-01:** the app switcher (Ctrl+Alt+G — the state
   store's windows as rows, a click brings one to the front), the lock screen
   (Ctrl+Alt+L — a full-screen card with the clock), the calendar date and the
@@ -68,7 +71,9 @@ placeholder value.
   (`WlanQueryInterface`), weather (wttr.in over WinHTTP), volume
   (`waveOutGetVolume`), brightness (`GetMonitorBrightness`), file panel (the
   real directory), overview thumbnails (`PrintWindow`), settings (`bilva.toml`).
-  Still absent as sources: the tray and media (see the WinRT items).
+  The tray (`ITrayNotify`) and the media (GSMTC) came in later the same day —
+  see the WinRT items; the notification count is real, the toast text is not
+  read yet.
 - [x] One look and one motion: one glass config, one tween clock, an open/close animation on every surface.
   **Done 2027-01-01:** every surface fades and slides on `bilva::anim::Tween`
   (search, start menu, settings, app switcher, flyout, lock screen, file
@@ -201,7 +206,7 @@ placeholder value.
 
 Ordered by value per unit of risk. The first three are the BubuOS feature set; the rest come from the Themia list.
 
-- [x] **Dock**: magnification, launch bounce, drag to reorder, minimise-to-dock. **Maths in the crate 2026-12-31:** `src/dock.rs` (`magnification`, `layout` — icons grow near the pointer and the dock stays centred; 7 tests). **Shell 2026-12-31:** six glass pills along the bottom that magnify around the pointer; each has a `GlassElement` window that follows the magnified layout, and a click launches its app (`ShellExecuteW`: notepad, calc, mspaint, explorer, cmd, ms-settings). No launch bounce, drag-reorder or minimise-to-dock.
+- [x] **Dock**: magnification, launch bounce, drag to reorder, minimise-to-dock. **Maths in the crate 2026-12-31:** `src/dock.rs` (`magnification`, `layout` — icons grow near the pointer and the dock stays centred; 7 tests). **Shell 2026-12-31:** six glass pills along the bottom that magnify around the pointer; each has a `GlassElement` window that follows the magnified layout, and a click launches its app (`ShellExecuteW`: notepad, calc, mspaint, explorer, cmd, ms-settings). No launch bounce or minimise-to-dock; drag-reorder came later (see Dock grammar).
 - [x] **Quick search** (`Alt+Space`): apps, files, settings, sums. **Scoring in the crate 2026-12-31:** `src/search.rs` (`score`, `rank` — prefix > word start > substring > subsequence; 7 tests). **Shell 2026-12-31:** `RegisterHotKey(Alt+Space)` (or a click on the pill) toggles a glass search panel: the field plus a results card listing the dock apps ranked by `search::rank`. **Typing 2026-12-31:** a small focusable `BilvaSearch` window takes `WM_CHAR` (append, backspace, Escape closes, Enter launches the best `search::rank` match via `ShellExecuteW`); the results card follows the typed query. **Done when** typing a name launches the app.
 - [x] **Widgets**: clock, calendar, weather, battery, music; drag and snap. **Maths in the crate 2026-12-31:** `src/widgets.rs` (`snap` to a grid, clamped to the screen; `to_toml`/`from_toml` persist positions; 6 tests). **Shell 2026-12-31:** a glass widget card positioned with `widgets::snap`; its position is read from `widgets.toml` at start and written back on exit (`widgets::from_toml` / `to_toml`). Dragging is not implemented. **Done when** they persist position across restarts.
 - [x] **Menu bar** with the active app's menus, network, battery, volume, clock. **Shell 2026-12-31:** a glass pill at the top right, the live clock text (re-rasterised each minute) and status pills (wifi, battery from `GetSystemPowerStatus`, clock) laid out by `menubar::fit`/`positions`. **Title 2026-12-31:** the menu bar text is `"<foreground window title>  HH:MM"`, rebuilt when the title or the minute changes. **Menus 2026-12-31:** `GetMenu`/`GetMenuItemCount`/`GetMenuStringW` on the foreground window — the classic Win32 menu titles replace the title when there are any (`"File Edit  12:30"`), and `fit_px` shrinks the font so a long menu line fits the 512-wide SDF. **Status bar in the crate 2026-12-31:** `src/menubar.rs` (`fit` drops items that do not fit, right to left, keeping the clock; `positions`; `clock_text` 24 h and 12 h; 6 tests).
@@ -212,12 +217,12 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
   with `PrintWindow(PW_RENDERFULLCONTENT)` when it opens and shows it as the
   tile, and the app switcher captures on open too and puts a 28 px preview
   chip on each row (`app switcher: N thumbnail(s) captured`).
-- [x] **Screenshots** (screen / area / window) with a floating thumbnail. **Maths in the crate 2026-12-31:** `src/screenshots.rs` (`drag_rect` in any direction, clamped; `full_screen`; `thumbnail_rect`; 6 tests). **Shell 2026-12-31:** `RegisterHotKey(Ctrl+Alt+S)` writes the last captured desktop to `screenshot.jpg` (JPEG, `bilva::jpeg`) and shows a floating glass thumbnail for 4 s (`screenshots::thumbnail_rect`); `Ctrl+Alt+W` crops the foreground window out of the backdrop to `screenshot-window.jpg`. **Clipboard 2026-12-31:** after a full screenshot the image is also put on the clipboard as a DIB (`copy_to_clipboard`, CF_DIB). **Area 2026-12-31:** Ctrl+Alt+A shows a full-screen `BilvaSelect` window; the drag (WM_LBUTTONDOWN/MOUSEMOVE/LBUTTONUP → `screenshots::drag_rect`) draws a glass outline and on release writes `screenshot-area.jpg` and puts the crop on the clipboard. **JPEG 2027-01-02:** the three screenshot files are JPEG now (baseline 4:4:4, quality 88, Huffman tables built from each image's own symbol counts, all-ones code left free) — `src/jpeg.rs`, 4 tests; a 1920×1080 frame encodes in ~55 ms at ~136 KB for a synthetic image, PSNR 46.7 dB at q88 on a test pattern (checked with Pillow). **The glass is in the shot 2027-01-02:** the overlay is excluded from Desktop Duplication while the shell runs, so a screenshot lifts that exclusion for the grab (`SetWindowDisplayAffinity(hwnd, WDA_NONE)`, 60 ms, grab twice) and puts it back — the file now shows the shell's own glass and panels, not just the desktop behind them.
+- [x] **Screenshots** (screen / area / window) with a floating thumbnail. **Maths in the crate 2026-12-31:** `src/screenshots.rs` (`drag_rect` in any direction, clamped; `full_screen`; `thumbnail_rect`; 6 tests). **Shell 2026-12-31:** `RegisterHotKey(Ctrl+Alt+Shift+S)` (falls back to Ctrl+Alt+S, Ctrl+Alt+PrintScreen, Ctrl+Alt+Shift+P) writes the last captured desktop to `screenshot.jpg` (JPEG, `bilva::jpeg`) and shows a floating glass thumbnail for 4 s (`screenshots::thumbnail_rect`); `Ctrl+Alt+W` crops the foreground window out of the backdrop to `screenshot-window.jpg`. **Clipboard 2026-12-31:** after a full screenshot the image is also put on the clipboard as a DIB (`copy_to_clipboard`, CF_DIB). **Area 2026-12-31:** Ctrl+Alt+A shows a full-screen `BilvaSelect` window; the drag (WM_LBUTTONDOWN/MOUSEMOVE/LBUTTONUP → `screenshots::drag_rect`) draws a glass outline and on release writes `screenshot-area.jpg` and puts the crop on the clipboard. **JPEG 2027-01-02:** the three screenshot files are JPEG now (baseline 4:4:4, quality 88, Huffman tables built from each image's own symbol counts, all-ones code left free) — `src/jpeg.rs`, 4 tests; a 1920×1080 frame encodes in ~55 ms at ~136 KB for a synthetic image, PSNR 46.7 dB at q88 on a test pattern (checked with Pillow). **The glass is in the shot 2027-01-02:** the overlay is excluded from Desktop Duplication while the shell runs, so a screenshot lifts that exclusion for the grab (`SetWindowDisplayAffinity(hwnd, WDA_NONE)`, 60 ms, grab twice) and puts it back — the file now shows the shell's own glass and panels, not just the desktop behind them.
 - [x] **Rounded corners on other apps' windows** (PROBLEMS.md §9): `DwmSetWindowAttribute` with `DWMWA_WINDOW_CORNER_PREFERENCE` on Windows 11 build 22000+; skip elevated windows and windows with per-pixel alpha or window regions. **Decision logic in the crate 2026-12-31:** `src/corners.rs` (`should_round`: skip elevated, layered, region, cloaked, own windows; 4 tests) — the DWM call itself is the existing `tests/windows.rs` test. **Shell 2026-12-31:** every 500 ms the shell asks DWM to round the foreground window (`DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)`) unless `should_round` says no (layered, or Bilva's own). **Done when** the corners round without Bilva drawing anything.
 - [x] **Flyouts**: replace the volume/brightness popups (the ModernFlyouts idea — hook + helper + one window). **Placement in the crate 2026-12-31:** `src/flyouts.rs` (`place_above` centres on the tray icon and clamps to the screen, `should_hide`, `clamp_level`; 5 tests). **Shell 2026-12-31:** Ctrl+Alt+V toggles a glass volume flyout placed with `flyouts::place_above` above the tray corner (card + level pill). **Hook 2026-12-31:** `SetWinEventHook(EVENT_OBJECT_SHOW)` hides a window titled "Volume" / "Brightness" and opens the glass flyout instead. Unhooked on exit.
 - [x] **Taskbar** (PROBLEMS.md §8): decide tint vs replace first; do not replace in v1; if tinted, keep the injected part tiny and never block Explorer. **Decided 2026-12-31: leave the taskbar alone in v1 — no tint, no replace, no hook into Explorer.** The fallback path is that nothing is hooked: closing Bilva leaves the shell untouched.
 - [x] **Tiling**: FancyZones-style snap zones or FancyWM-style keyboard tiling. **Zones in the crate 2026-12-31:** `src/tiling.rs` (`grid` splits a monitor with no gap, `zone_at`, `window_rect` with a gap; 6 tests). **Shell 2026-12-31:** Ctrl+Alt+Left/Right/Up/Down snaps the foreground window into one of a 2x2 grid's zones (8 px gap) with `SetWindowPos`.
-- [x] **File manager** with tabs, columns, tags — last, it is the biggest. **Listing in the crate 2026-12-31:** `src/filemanager.rs` (`sort` with directories first, name/size/kind, `select_range`; 5 tests). **Shell 2026-12-31:** Ctrl+Alt+F toggles a glass file panel listing the current directory (up to 10 entries, sorted by `filemanager::sort`), one pill row each; Ctrl+Alt+B goes up a directory (its own `FILE_DIR`, not the process cwd); Ctrl+Alt+T opens a new tab, Ctrl+Alt+Y cycles tabs (`FILE_TABS`/`FILE_TAB`), Ctrl+Alt+K cycles the sort column (name/size/kind); the panel re-reads the listing every frame. No tags or column headers.
+- [x] **File manager** with tabs, columns, tags — last, it is the biggest. **Listing in the crate 2026-12-31:** `src/filemanager.rs` (`sort` with directories first, name/size/kind, `select_range`; 5 tests). **Shell 2026-12-31:** Ctrl+Alt+F toggles a glass file panel listing the current directory (up to 10 entries, sorted by `filemanager::sort`), one pill row each; Ctrl+Alt+B goes up a directory (its own `FILE_DIR`, not the process cwd); Ctrl+Alt+T opens a new tab, Ctrl+Alt+Y cycles tabs (`FILE_TABS`/`FILE_TAB`), Ctrl+Alt+K cycles the sort column (name/size/kind); the listing is cached (re-read on a folder or sort change, or every 2 s). No tags or column headers.
 - [x] **Start menu** replacement — last, and the riskiest (hooks into Explorer). **List in the crate 2026-12-31:** `src/startmenu.rs` (`groups` by first letter, `filter` using the quick-search score, `page`; 7 tests). **Shell 2026-12-31:** Ctrl+Alt+M toggles a glass start-menu card at the bottom left; each of the eight rows is a `GlassElement` window shown with the card, and a click launches the app (`ShellExecuteW`).
 
 ---
@@ -225,7 +230,7 @@ Ordered by value per unit of risk. The first three are the BubuOS feature set; t
 ## Phase 5 — Polish and ship
 
 - [x] Lighter shader path for integrated GPUs (PROBLEMS.md §11): pick the 8-tap mode automatically, drop the wallpaper resolution on battery, cap the frame rate. **Rules in the crate:** `src/quality.rs` (integrated → 8 taps, half resolution, 30 fps; 4 tests). **Shell 2026-12-31:** the adapter's `DeviceType::IntegratedGpu` selects the 8-tap path (`u.k.w = 1` on every item) and prints the quality, tap count and fps cap at start-up. **Shell 2026-12-31 (2):** the frame loop sleeps `1000 / quality::frame_cap(quality)` ms — 33 ms (30 fps) on the performance path, 16 ms otherwise. **Host 2026-12-31:** `GetSystemPowerStatus` — on battery the wallpaper draws every other tick (half the frame rate, instead of a lower resolution) and prints the power state when it changes. **Shell:** the 8-tap path and the 30 fps cap on integrated GPUs (above).
-- [x] Escape hatch: `Ctrl+Alt+Shift+Q` to quit, a watchdog that restores the taskbar, a `restore-taskbar` fallback. **Done 2026-12-31:** the host registers `Ctrl+Alt+Shift+Q` with `RegisterHotKey` (WM_HOTKEY → WM_CLOSE) and keeps Ctrl+C; destroying the window restores the desktop. The taskbar is never touched in v1, so no taskbar watchdog is needed.
+- [x] Escape hatch: `Ctrl+Alt+Shift+Q` to quit, a watchdog that restores the taskbar, a `restore-taskbar` fallback. **Done 2026-12-31:** the host registers `Ctrl+Alt+Shift+Q` with `RegisterHotKey` (WM_HOTKEY → WM_CLOSE) and keeps Ctrl+C; destroying the window restores the desktop. **Changed 2027-01-02:** the shell now hides the Windows taskbar while it runs (`Shell_TrayWnd`, `ShowWindow(SW_HIDE)`; `BILVA_KEEP_TASKBAR=1` or `[shell] hide_taskbar = false` keeps it) and shows it again on a clean exit — and, since a hidden taskbar must not survive a crash, in the unhandled-exception handler and after a panicking shell thread (`taskbar restored`). There is still no watchdog process: a hard kill (Task Manager) leaves it hidden until Explorer restarts.
 - [x] Crash-safe: no leftover layered window, no orphan process. **Done 2026-12-31:** there is no helper process; the windows belong to the process and Windows destroys them when it ends (normal exit via `WM_CLOSE`/Ctrl+C, or a kill), and the wallpaper host's window is a child of Progman so the desktop returns to normal. The glass shell's `WM_CLOSE` runs the widget save before `DestroyWindow`.
 - [x] Distribution (PROBLEMS.md §15): zip with the exe, SHA-256 on the release page, code signing decided, Smart App Control noted in the README. **Checklist written 2026-12-31:** `DISTRIBUTION.md` (zip layout, SHA-256 command, signing decided: unsigned, Smart App Control note). **README note 2027-01-02:** the unsigned binaries, the SmartScreen "More info → Run anyway" path and the Smart App Control warning (turn it off or run from source) are in the README's run section. `scripts\release.ps1` builds the zip and prints the hash; **publishing the hash is the user's step** (the last one came from a build whose shell failed).
 - [x] ~~Browser demo of the glass shader~~ — **dropped 2026-12-31: the engine is native (Rust + wgpu on Win32), no web technology inside it.** A WebGL2 page was written and then removed for that reason; nothing of the engine is HTML or JS.
@@ -485,7 +490,7 @@ Open items it suggests:
   walk still runs. `bilva::everything::escape_query` (quotes a phrase, strips
   inner quotes, 4 tests). **Was:** Bilva's search ranks the dock
   names only).
-- [x] **Per-part frame-time logging**: the shell prints `fps, glass draw ms/frame, N items` every 5 s.
+- [x] **Per-part frame-time logging**: the shell prints `fps, glass draw ms/frame, N items` every 30 s (was 5 s until 2027-01-02, when the log was quieted).
 - [x] **Private fonts** with `AddFontMemResourceEx`: the shell registers the TTF with the process at start-up.
 - [x] **A single-instance mutex** (`BilvaShellRunning`): a second start prints and exits.
 - [x] **Natural-language commands** in Quick Search: `src/commands.rs` parses `volume 40`, `brightness 70`, `timer 10 minutes`, `dark mode` / `light mode`, `mute`, `close Chrome` (5 tests); Enter prints the parsed command — the actions themselves are not wired yet.
@@ -523,7 +528,7 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   `Release` (slot 2); the startup log prints `tray: N icon(s)` and the texts.
   **The menu bar 2027-01-01:** the first three icon names as status pills
   (`fit()` drops what does not fit), or `tray 0`. **And a tray card
-  (Ctrl+Alt+N):** the texts as rows (atlas rows 30..=37, `TEXT_ROWS` now 40),
+  (Ctrl+Alt+N):** the texts as rows (atlas rows 30..=37, `TEXT_ROWS` now 44),
   on the menu kit layer, fading in on the shared clock and flowing into each
   other. **And the icons 2027-01-01:** the callback keeps each `HICON`
   (`TRAY_HICONS`), and opening the card draws it into a 32×32 DIB with
@@ -552,7 +557,10 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   taskbar, so nothing can bring it back. The protocol to copy if a taskbar
   replacement ever ships (Seelen UI: `WH_CALLWNDPROC`, suppress
   `SWP_SHOWWINDOW` in `WM_WINDOWPOSCHANGING`, fail open on the PID) is written
-  up in `FINDINGS/seelen-ui.md`.
+  up in `FINDINGS/seelen-ui.md`. **Changed 2027-01-02:** the shell now hides
+  the taskbar (`ShowWindow(SW_HIDE)` on `Shell_TrayWnd`) and restores it on a
+  clean exit, in the crash handler and after a panicking shell thread — so
+  there is still no guard process; a hard kill leaves it hidden.
 - [x] **`windows-rs`: not adopted for v1** — decided 2027-01-02. The FFI is
   hand-written but small and every vtable slot and IID used is now named in a
   comment beside it (DComp/DXGI in `tests/windows.rs`, `ITrayNotify`,
@@ -597,7 +605,8 @@ ever reaches the shell. Started on the shortest path it names.
   on the same worker thread: statics `FF6123CF-…` → `get_Current` (slot 6) →
   listener `62553E41-…`: `GetAccessStatus` (7), `RequestAccessAsync` (6) when
   not allowed (the consent dialog is the user's), `GetNotificationsAsync(1)`
-  (10, `NotificationKinds::Toast`) → `IVectorView.get_Size` (8); a change is
+  (10, `NotificationKinds::Toast`) → `IVectorView.get_Size` (slot **7** — the
+  WinRT ABI does not flatten `IIterable<T>`; slot 8 is `IndexOf` and faulted); a change is
   logged (`windows notifications: N`) and becomes a note
   (`Windows: N notification(s) in the action centre`). The panel still shows
   no per-app text: the toast XML (Visual → binding → text) needs the
@@ -706,7 +715,7 @@ Ghidra 12.2, full analyzer set) — APIs BubuOS calls and Bilva never mentions:
   every machine as `StrCmpLogicalW` does.
 - [x] **Wi-Fi SSID and signal** — `wifi_status()` in the shell: `WlanOpenHandle` →
   `WlanEnumInterfaces` → the connected interface → `WlanQueryInterface(…, 7)`,
-  SSID at offset 520 (length at 516), signal at 572; the menu-bar pill shows
+  `WLAN_CONNECTION_ATTRIBUTES`: SSID length at 520, SSID bytes at 524, signal at 576 (the first version forgot the 4-byte wlanConnectionMode and read 516/520/572); the menu-bar pill shows
   the SSID (12 chars) or `wifi` / `offline`.
 - [x] **`SystemParametersInfoW`**: `SPI_GETDESKWALLPAPER` (0x73) prints the
   desktop wallpaper path at start-up; `SPI_GETCLIENTAREAANIMATION` (0x1042)
