@@ -2475,6 +2475,7 @@ pub(crate) fn shell_main() {
                             want[30 + i] = text.clone();
                         }
                     }
+                    want[43] = "no tray icons".to_string();
                 }
                 if FILES_OPEN.load(Ordering::SeqCst) {
                     // the file panel's rows: the cached listing's names (44..=53)
@@ -2668,13 +2669,25 @@ pub(crate) fn shell_main() {
         }
 
         let mut frame_items = items.clone();
-        // the top-right cards (tray, settings, file panel) start below the
-        // notification card when notes are showing — they share its corner
+        // the top-right cards stack: the notification card, then the tray card,
+        // PC Settings and the file panel below it — they all share the corner
         let notes_bottom = if notifications.items.is_empty() {
             0
         } else {
             (64.0 + 24.0 + 64.0 * notifications.items.len() as f32 + 8.0) as i32
         };
+        let mut stack_y = notes_bottom.max(70);
+        let tray_top = stack_y;
+        if TRAY_OPEN.load(Ordering::SeqCst) {
+            let n = TRAY_ICONS.lock().map(|v| v.len()).unwrap_or(0).min(8);
+            stack_y = tray_top + if n > 0 { 16 + 40 * n as i32 } else { 56 } + 8;
+        }
+        let settings_h = 16 + 44 * SETTINGS_ROWS.len() as i32;
+        let settings_top = stack_y.max(120).min((height as i32 - settings_h - 8).max(120));
+        if SETTINGS_OPEN.load(Ordering::SeqCst) {
+            stack_y = settings_top + settings_h + 8;
+        }
+        let files_top = stack_y.max(120);
         // the row sets that flow into each other (the liquid merge): (start, count)
         let mut flow_row_sets: Vec<(usize, usize)> = Vec::new();
         // the hover highlight: one tween for whichever row the pointer is over
@@ -2697,16 +2710,16 @@ pub(crate) fn shell_main() {
             frame_items.push(atlas_text_item(
                 &glass_config,
                 [width as f32, height as f32],
-                [wx as f32 + 110.0, wy as f32 + 70.0 - 32.0],
-                [140.0, 35.0],
+                [wx as f32 + 110.0, wy as f32 + 34.0],
+                [140.0, 30.0],
                 28,
             ));
             if !WEATHER_TEXT.lock().map(|w| w.is_empty()).unwrap_or(true) {
                 frame_items.push(atlas_text_item(
                     &glass_config,
                     [width as f32, height as f32],
-                    [wx as f32 + 110.0, wy as f32 + 70.0 + 8.0],
-                    [140.0, 35.0],
+                    [wx as f32 + 110.0, wy as f32 + 70.0],
+                    [140.0, 30.0],
                     29,
                 ));
             }
@@ -2714,8 +2727,8 @@ pub(crate) fn shell_main() {
                 frame_items.push(atlas_text_item(
                     &glass_config,
                     [width as f32, height as f32],
-                    [wx as f32 + 110.0, wy as f32 + 70.0 + 44.0],
-                    [140.0, 35.0],
+                    [wx as f32 + 110.0, wy as f32 + 106.0],
+                    [140.0, 30.0],
                     38,
                 ));
             }
@@ -3124,7 +3137,7 @@ pub(crate) fn shell_main() {
                 if n > 0 {
                     let card_w = 300i32;
                     let card_h = 16 + 40 * n as i32;
-                    let card_rect = [width as i32 - card_w - 20, 70.max(notes_bottom), card_w, card_h];
+                    let card_rect = [width as i32 - card_w - 20, tray_top, card_w, card_h];
                     let mut card = GlassParams::from_config(
                         &glass_config,
                         [width as f32, height as f32],
@@ -3163,6 +3176,32 @@ pub(crate) fn shell_main() {
                             30 + i,
                         ));
                     }
+                } else {
+                    // no tray icons reported: say so instead of drawing nothing
+                    let card_w = 300i32;
+                    let card_h = 56i32;
+                    let card_rect = [width as i32 - card_w - 20, tray_top, card_w, card_h];
+                    let mut card = GlassParams::from_config(
+                        &glass_config,
+                        [width as f32, height as f32],
+                        [
+                            card_rect[0] as f32 + card_w as f32 / 2.0,
+                            card_rect[1] as f32 + card_h as f32 / 2.0,
+                        ],
+                        [card_w as f32, card_h as f32],
+                    );
+                    card.k[2] = 2.0; // the kit layer: a menu
+                    frame_items.push(card);
+                    frame_items.push(atlas_text_item(
+                        &glass_config,
+                        [width as f32, height as f32],
+                        [
+                            card_rect[0] as f32 + card_w as f32 / 2.0,
+                            card_rect[1] as f32 + card_h as f32 / 2.0,
+                        ],
+                        [240.0, 30.0],
+                        43,
+                    ));
                 }
             }
             fade_slide(&mut frame_items, tray_anim_start, tray_anim_a, tray_anim.eased(), 12.0);
@@ -3244,12 +3283,7 @@ pub(crate) fn shell_main() {
         if settings_anim_a > 0.01 {
             let settings_anim_start = frame_items.len();
             if SETTINGS_OPEN.load(Ordering::SeqCst) {
-                let card_rect = [
-                    width as i32 - 500,
-                    120.max(notes_bottom),
-                    440,
-                    16 + 44 * SETTINGS_ROWS.len() as i32,
-                ];
+                let card_rect = [width as i32 - 500, settings_top, 440, settings_h];
                 let mut card = GlassParams::from_config(
                     &glass_config,
                     [width as f32, height as f32],
@@ -3371,7 +3405,7 @@ pub(crate) fn shell_main() {
                     .cloned()
                     .unwrap_or_default();
                 let n = entries.len().min(10);
-                let card_rect = [width as i32 - 444, 120.max(notes_bottom), 420, 40 + 44 * n as i32];
+                let card_rect = [width as i32 - 444, files_top, 420, 40 + 44 * n as i32];
                 let card = GlassParams::from_config(
                     &glass_config,
                     [width as f32, height as f32],
