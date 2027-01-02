@@ -896,7 +896,7 @@ impl CrashBuf {
         let mut k = 16;
         while k > 0 {
             k -= 1;
-            d[k] = b"0123456789abcdef"[(v & 15) as usize];
+            d[k] = b"0123456789abcdef"[v & 15];
             v >>= 4;
         }
         self.put(&d);
@@ -5155,7 +5155,6 @@ fn shell_main() {
         }
         if CTRL_C.load(Ordering::SeqCst) {
             println!("[shell] Ctrl+C — leaving");
-            quit = true;
             break;
         }
         loop_trace += 1;
