@@ -156,15 +156,15 @@ fn crx_items(
             items.push(atlas_text_item(
                 &glass_config,
                 window,
-                [wx as f32 + 110.0, wy as f32 + 70.0 - 32.0],
-                [140.0, 35.0],
+                [wx as f32 + 84.0, wy as f32 + 34.0],
+                [120.0, 30.0],
                 28,
             ));
             items.push(atlas_text_item(
                 &glass_config,
                 window,
-                [wx as f32 + 110.0, wy as f32 + 70.0 + 8.0],
-                [140.0, 35.0],
+                [wx as f32 + 84.0, wy as f32 + 70.0],
+                [120.0, 30.0],
                 29,
             ));
         }
@@ -225,11 +225,12 @@ fn crx_items(
                 GlassParams::from_config(&glass_config, window, [cx, 34.0], [iw - 6.0, 24.0]);
             pill.i[0] = 1.0;
             items.push(pill);
+            let th = (iw - 10.0) / 4.0; // the SDF row is 4:1: keep the aspect
             items.push(atlas_text_item(
                 &glass_config,
                 window,
                 [cx, 34.0],
-                [iw - 10.0, 20.0],
+                [iw - 10.0, th],
                 39 + i,
             ));
         }
@@ -274,7 +275,7 @@ fn crx_items(
             items.push(atlas_text_item(
                 &glass_config,
                 window,
-                [card_rect[0] as f32 + 12.0 + 60.0, cy],
+                [card_rect[0] as f32 + 24.0 + 60.0, cy],
                 [120.0, 30.0],
                 1 + i,
             ));
@@ -306,8 +307,8 @@ fn crx_items(
             items.push(atlas_text_item(
                 &glass_config,
                 window,
-                [card_rect[0] as f32 + 12.0 + 70.0, cy],
-                [140.0, 35.0],
+                [card_rect[0] as f32 + 24.0 + 60.0, cy],
+                [120.0, 30.0],
                 7 + i,
             ));
         }
@@ -340,8 +341,8 @@ fn crx_items(
             items.push(atlas_text_item(
                 &glass_config,
                 window,
-                [card_rect[0] as f32 + 12.0 + 80.0, cy],
-                [160.0, 40.0],
+                [card_rect[0] as f32 + 24.0 + 44.0 + 10.0 + 60.0, cy],
+                [120.0, 30.0],
                 19 + i,
             ));
         }
@@ -384,7 +385,7 @@ fn crx_items(
             items.push(atlas_text_item(
                 &glass_config,
                 window,
-                [card_rect[0] as f32 + 12.0 + 80.0, cy],
+                [card_rect[0] as f32 + 24.0 + 24.0 + 10.0 + 60.0, cy],
                 [120.0, 30.0],
                 30 + i,
             ));
@@ -448,8 +449,8 @@ fn crx_items(
             items.push(atlas_text_item(
                 &glass_config,
                 window,
-                [card_rect[0] as f32 + 12.0 + 130.0, cy],
-                [240.0, 30.0],
+                [card_rect[0] as f32 + 24.0 + 60.0, cy],
+                [120.0, 30.0],
                 44 + i,
             ));
         }
@@ -2726,16 +2727,16 @@ pub(crate) fn shell_main() {
             frame_items.push(atlas_text_item(
                 &glass_config,
                 [width as f32, height as f32],
-                [wx as f32 + 110.0, wy as f32 + 34.0],
-                [140.0, 30.0],
+                [wx as f32 + 84.0, wy as f32 + 34.0],
+                [120.0, 30.0],
                 28,
             ));
             if !WEATHER_TEXT.lock().map(|w| w.is_empty()).unwrap_or(true) {
                 frame_items.push(atlas_text_item(
                     &glass_config,
                     [width as f32, height as f32],
-                    [wx as f32 + 110.0, wy as f32 + 70.0],
-                    [140.0, 30.0],
+                    [wx as f32 + 84.0, wy as f32 + 70.0],
+                    [120.0, 30.0],
                     29,
                 ));
             }
@@ -2743,8 +2744,8 @@ pub(crate) fn shell_main() {
                 frame_items.push(atlas_text_item(
                     &glass_config,
                     [width as f32, height as f32],
-                    [wx as f32 + 110.0, wy as f32 + 106.0],
-                    [140.0, 30.0],
+                    [wx as f32 + 84.0, wy as f32 + 106.0],
+                    [120.0, 30.0],
                     38,
                 ));
             }
@@ -2913,11 +2914,12 @@ pub(crate) fn shell_main() {
                 pill.i[0] = 1.0; // a pill
                 frame_items.push(pill);
                 // the label on the pill (atlas row 39 + the item's index)
+                let th = (w - 10.0) / 4.0; // the SDF row is 4:1: keep the aspect
                 frame_items.push(atlas_text_item(
                     &glass_config,
                     [width as f32, height as f32],
                     [cx, 34.0],
-                    [w - 10.0, 20.0],
+                    [w - 10.0, th],
                     39 + i,
                 ));
             }
@@ -3064,7 +3066,7 @@ pub(crate) fn shell_main() {
                         let mut chip = GlassParams::from_config(
                             &glass_config,
                             [width as f32, height as f32],
-                            [card_rect[0] as f32 + 34.0, cy],
+                            [card_rect[0] as f32 + 24.0 + 22.0, cy],
                             [44.0, 25.0],
                         );
                         chip.k[1] = (i + 1) as f32; // the thumbnail layer
@@ -3072,8 +3074,8 @@ pub(crate) fn shell_main() {
                         frame_items.push(atlas_text_item(
                             &glass_config,
                             [width as f32, height as f32],
-                            [card_rect[0] as f32 + 12.0 + 80.0, cy],
-                            [160.0, 40.0],
+                            [card_rect[0] as f32 + 24.0 + 44.0 + 10.0 + 60.0, cy],
+                            [120.0, 30.0],
                             19 + i,
                         ));
                     }
@@ -3179,7 +3181,7 @@ pub(crate) fn shell_main() {
                         let mut chip = GlassParams::from_config(
                             &glass_config,
                             [width as f32, height as f32],
-                            [card_rect[0] as f32 + 26.0, cy],
+                            [card_rect[0] as f32 + 24.0 + 12.0, cy],
                             [24.0, 24.0],
                         );
                         chip.k[1] = (i + 1) as f32; // the thumbnail layer
@@ -3187,7 +3189,7 @@ pub(crate) fn shell_main() {
                         frame_items.push(atlas_text_item(
                             &glass_config,
                             [width as f32, height as f32],
-                            [card_rect[0] as f32 + 12.0 + 76.0, cy],
+                            [card_rect[0] as f32 + 24.0 + 24.0 + 10.0 + 60.0, cy],
                             [120.0, 30.0],
                             30 + i,
                         ));
@@ -3212,10 +3214,10 @@ pub(crate) fn shell_main() {
                         &glass_config,
                         [width as f32, height as f32],
                         [
-                            card_rect[0] as f32 + card_w as f32 / 2.0,
+                            card_rect[0] as f32 + 24.0 + 60.0,
                             card_rect[1] as f32 + card_h as f32 / 2.0,
                         ],
-                        [240.0, 30.0],
+                        [120.0, 30.0],
                         43,
                     ));
                 }
@@ -3274,7 +3276,7 @@ pub(crate) fn shell_main() {
                     frame_items.push(atlas_text_item(
                         &glass_config,
                         [width as f32, height as f32],
-                        [card_rect[0] as f32 + 12.0 + 60.0, cy],
+                        [card_rect[0] as f32 + 24.0 + 60.0, cy],
                         [120.0, 30.0],
                         1 + i,
                     ));
@@ -3337,8 +3339,8 @@ pub(crate) fn shell_main() {
                     frame_items.push(atlas_text_item(
                         &glass_config,
                         [width as f32, height as f32],
-                        [card_rect[0] as f32 + 12.0 + 70.0, cy],
-                        [140.0, 35.0],
+                        [card_rect[0] as f32 + 24.0 + 60.0, cy],
+                        [120.0, 30.0],
                         7 + i,
                     ));
                 }
@@ -3445,8 +3447,8 @@ pub(crate) fn shell_main() {
                     frame_items.push(atlas_text_item(
                         &glass_config,
                         [width as f32, height as f32],
-                        [card_rect[0] as f32 + 12.0 + 130.0, cy],
-                        [240.0, 30.0],
+                        [card_rect[0] as f32 + 24.0 + 60.0, cy],
+                        [120.0, 30.0],
                         44 + i,
                     ));
                 }
@@ -3711,7 +3713,7 @@ pub(crate) fn shell_main() {
                 frame_items.push(atlas_text_item(
                     &glass_config,
                     [width as f32, height as f32],
-                    [card_rect[0] as f32 + 12.0 + 60.0, cy],
+                    [card_rect[0] as f32 + 24.0 + 60.0, cy],
                     [120.0, 30.0],
                     17 + i,
                 ));

@@ -81,6 +81,8 @@ impl TextAtlas {
 }
 
 /// A text item for one row of the atlas, centred at `centre`, `size` css px.
+/// The SDF row is 512 x 128, so `size` must keep its 4:1 aspect (width = 4 x
+/// height) or the glyphs stretch: every label box in the shell is 120 x 30.
 pub(crate) fn atlas_text_item(
     glass_config: &bilva::config::GlassParams,
     window: [f32; 2],
@@ -110,11 +112,16 @@ pub(crate) fn text_sdf(font_bytes: &[u8], text: &str, px: f32, w: usize, h: usiz
         Err(_) => return Vec::new(),
     };
     let scaled = font.as_scaled(px);
+    // the glyph block is centred in the row, so a text box centred on a row
+    // puts the label on the row's centre line
+    let ascent = scaled.ascent();
+    let descent = scaled.descent();
+    let baseline = ((h as f32 - (ascent - descent)) * 0.5).max(0.0) + ascent;
     let mut cov = vec![0u8; w * h];
     let mut pen = px * 0.1;
     for ch in text.chars() {
         let id = font.glyph_id(ch);
-        let glyph = id.with_scale_and_position(px, point(pen, px * 0.8));
+        let glyph = id.with_scale_and_position(px, point(pen, baseline));
         if let Some(outlined) = font.outline_glyph(glyph) {
             let b = outlined.px_bounds();
             outlined.draw(|x, y, c| {
