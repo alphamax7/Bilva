@@ -68,6 +68,20 @@ pub fn last_try() -> Option<String> {
     LAST.try_lock().ok().map(|l| l.clone())
 }
 
+/// Copy the last milestone into `out` without allocating (a crash handler
+/// must not touch the heap): returns the number of bytes written.
+pub fn last_into(out: &mut [u8]) -> usize {
+    match LAST.try_lock() {
+        Ok(l) => {
+            let b = l.as_bytes();
+            let n = b.len().min(out.len());
+            out[..n].copy_from_slice(&b[..n]);
+            n
+        }
+        Err(_) => 0,
+    }
+}
+
 /// The milestone counter so far (tests, diagnostics).
 pub fn lines_printed() -> u32 {
     LINES.load(Ordering::Relaxed).min(MAX_LINES)

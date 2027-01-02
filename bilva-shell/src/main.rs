@@ -830,6 +830,15 @@ extern "system" {
     ) -> *mut c_void;
     fn GetModuleHandleExW(flags: u32, addr: *const u16, module: *mut *mut c_void) -> i32;
     fn GetStdHandle(which: i32) -> *mut c_void;
+    fn CreateFileW(
+        name: *const u16,
+        access: u32,
+        share: u32,
+        security: *mut c_void,
+        disposition: u32,
+        flags: u32,
+        template: *mut c_void,
+    ) -> *mut c_void;
     fn WriteFile(
         handle: *mut c_void,
         buf: *const c_void,
@@ -837,22 +846,6 @@ extern "system" {
         written: *mut u32,
         overlapped: *mut c_void,
     ) -> i32;
-}
-
-/// Write a string straight to the console handles: no Rust stdout lock or
-/// allocation, so it still works from a crash handler.
-fn raw_write(s: &str) {
-    unsafe {
-        for which in [-11i32, -12i32] {
-            // STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
-            let h = GetStdHandle(which);
-            if h.is_null() || h == -1isize as *mut c_void {
-                continue;
-            }
-            let mut n: u32 = 0;
-            WriteFile(h, s.as_ptr() as *const c_void, s.len() as u32, &mut n, null_mut());
-        }
-    }
 }
 
 /// `EXCEPTION_RECORD` (winnt.h) — the fields the crash report reads.
@@ -872,23 +865,103 @@ struct ExceptionPointers {
     context: *mut c_void,
 }
 
+/// A fixed buffer for the crash line: no heap, no locks.
+struct CrashBuf {
+    b: [u8; 600],
+    n: usize,
+}
+
+impl CrashBuf {
+    fn put(&mut self, s: &[u8]) {
+        for &c in s {
+            if self.n < self.b.len() {
+                self.b[self.n] = c;
+                self.n += 1;
+            }
+        }
+    }
+    fn hex(&mut self, mut v: usize) {
+        let mut d = [0u8; 16];
+        let mut k = 16;
+        while k > 0 {
+            k -= 1;
+            d[k] = b"0123456789abcdef"[(v & 15) as usize];
+            v >>= 4;
+        }
+        self.put(&d);
+    }
+}
+
 unsafe extern "system" fn on_unhandled_exception(ep: *mut ExceptionPointers) -> i32 {
+    // Nothing here allocates or takes a lock: the crash may have taken the
+    // heap, the stdout lock or the milestone lock with it.
     if !ep.is_null() && !(*ep).record.is_null() {
         let rec = (*ep).record;
-        let code = (*rec).code;
+        let code = (*rec).code as usize;
         let addr = (*rec).address as usize;
+        let mut out = CrashBuf {
+            b: [0u8; 600],
+            n: 0,
+        };
+        out.put(b"[shell] CRASH code 0x");
+        out.hex(code);
+        out.put(b" at 0x");
+        out.hex(addr);
+        out.put(b" in ");
         // which module owns the faulting address: our exe or a Windows DLL
         let mut hmod: *mut c_void = null_mut();
-        let mut module = String::from("?");
         if GetModuleHandleExW(4, addr as *const u16, &mut hmod) != 0 && !hmod.is_null() {
-            let mut buf = [0u16; 260];
-            let n = GetModuleFileNameW(hmod, buf.as_mut_ptr(), 260) as usize;
-            module = String::from_utf16_lossy(&buf[..n.min(260)]);
+            let mut wbuf = [0u16; 260];
+            let wn = GetModuleFileNameW(hmod, wbuf.as_mut_ptr(), 260) as usize;
+            for &c in &wbuf[..wn.min(260)] {
+                let c = if c < 128 { c as u8 } else { b'?' };
+                out.put(&[c]);
+            }
+        } else {
+            out.put(b"?");
         }
-        let last = bilva::trace::last_try().unwrap_or_else(|| "<milestone lock held>".into());
-        raw_write(&format!(
-            "[shell] CRASH code {code:#x} at {addr:#x} in {module} — last milestone: {last}\n"
-        ));
+        out.put(b" - last milestone: ");
+        let mut mb = [0u8; 160];
+        let mn = bilva::trace::last_into(&mut mb);
+        if mn > 0 {
+            out.put(&mb[..mn]);
+        } else {
+            out.put(b"(none or locked)");
+        }
+        out.put(b"\n");
+
+        let line = &out.b[..out.n];
+        // the console, then a file next to the exe: whichever survives
+        for which in [-11i32, -12i32] {
+            let h = GetStdHandle(which);
+            if h.is_null() || h == -1isize as *mut c_void {
+                continue;
+            }
+            let mut wrote: u32 = 0;
+            WriteFile(
+                h,
+                line.as_ptr() as *const c_void,
+                line.len() as u32,
+                &mut wrote,
+                null_mut(),
+            );
+        }
+        let mut name = [0u16; 16];
+        for (i, c) in b"bilva-crash.txt".iter().enumerate() {
+            name[i] = *c as u16;
+        }
+        let f = CreateFileW(name.as_ptr(), 0x4000_0000, 1, null_mut(), 2, 0x80, null_mut());
+        if !f.is_null() && f != -1isize as *mut c_void {
+            let mut wrote: u32 = 0;
+            WriteFile(
+                f,
+                line.as_ptr() as *const c_void,
+                line.len() as u32,
+                &mut wrote,
+                null_mut(),
+            );
+            CloseHandle(f);
+        }
     }
     0 // EXCEPTION_CONTINUE_SEARCH: the process still dies as Windows expects
 }
