@@ -99,7 +99,11 @@ placeholder value.
   **Soak mode 2027-01-01:** `$env:BILVA_SOAK_MS` makes the shell toggle one
   surface per tick in rotation (start, settings, switcher, overview, lock,
   flyout, file panel, search, tray card, magnifier) — the run to leave going
-  for a day.
+  for a day. **2027-01-02:** the shell now handles `WM_DISPLAYCHANGE` (logs
+  the new size; the overlay keeps its size until restart) and the
+  `TaskbarCreated` message (`RegisterWindowMessageW`) — an Explorer restart
+  re-registers the menu bar app bar (`Explorer restarted — app bar
+  re-registered`). The day-long run itself is the user's.
 
 ---
 

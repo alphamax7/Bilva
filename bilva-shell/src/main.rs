@@ -621,6 +621,11 @@ const WTS_SESSION_UNLOCK: usize = 0x8;
 const WM_POWERBROADCAST: u32 = 0x0218;
 /// Set by the power broadcast: the loop turns it into a notification.
 static POWER_CHANGED: AtomicBool = AtomicBool::new(false);
+/// `WM_DISPLAYCHANGE`: a monitor was added, removed or resized.
+const WM_DISPLAYCHANGE: u32 = 0x007E;
+/// The `TaskbarCreated` message id (`RegisterWindowMessageW`) — Explorer
+/// restarted, so the app bar registration has to be redone.
+static TASKBAR_CREATED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
 /// A Windows GUID in its real memory layout (data1, data2, data3, data4) —
 /// the same shape the Windows tests use.
@@ -1733,6 +1738,7 @@ extern "system" {
     fn GetCursorPos(point: *mut Point) -> i32;
     fn SetCursorPos(x: i32, y: i32) -> i32;
     fn RegisterHotKey(hwnd: Hwnd, id: i32, modifiers: u32, vk: u32) -> i32;
+    fn RegisterWindowMessageW(name: *const u16) -> u32;
     fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> i32;
     fn PostQuitMessage(exit_code: i32);
     fn CreateMutexW(attrs: *mut c_void, owner: i32, name: *const u16) -> *mut c_void;
@@ -2278,6 +2284,22 @@ unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: i
             LOCK_OPEN.store(false, Ordering::SeqCst);
             println!("[shell] session unlocked");
         }
+        return 0;
+    }
+    if msg == WM_DISPLAYCHANGE {
+        // a monitor changed: the overlay keeps its size until the next start
+        let (w, h) = unsafe { (GetSystemMetrics(0), GetSystemMetrics(1)) };
+        println!("[shell] display changed ({w}x{h}) — the overlay keeps its size until restart");
+        return 0;
+    }
+    if msg != 0 && msg == TASKBAR_CREATED.load(Ordering::SeqCst) {
+        // Explorer restarted: the app bar registration is gone with it
+        let w = unsafe { GetSystemMetrics(0) };
+        let ok = register_appbar(hwnd, w, 56);
+        println!(
+            "[shell] Explorer restarted — app bar {}",
+            if ok { "re-registered" } else { "refused" }
+        );
         return 0;
     }
     if msg == WM_POWERBROADCAST && wparam == PBT_POWERSETTINGCHANGE {
@@ -4402,6 +4424,14 @@ fn main() {
         }
         std::thread::sleep(Duration::from_secs(15));
     });
+
+    // the TaskbarCreated message: Explorer restarting sends it, and the app
+    // bar has to be registered again
+    unsafe {
+        let name = wide("TaskbarCreated");
+        let id = RegisterWindowMessageW(name.as_ptr());
+        TASKBAR_CREATED.store(id, Ordering::SeqCst);
+    }
 
     // the menu bar as an app bar: the work area shrinks by its height
     if register_appbar(hwnd, width as i32, 56) {
