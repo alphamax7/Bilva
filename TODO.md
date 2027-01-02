@@ -392,8 +392,20 @@ counter (odd while the host writes; the shell skips a torn frame).
 
 Not done from the review: uploading only changed backdrop rectangles, copying
 only changed capture regions, publishing only when a shell is listening,
-reusing the wallpaper texture, the CI for the three app crates, splitting
-`main.rs`.
+reusing the wallpaper texture, the CI for the three app crates.
+
+**Split 2027-01-02:** `bilva-shell/src/main.rs` went 7,579 → 862 lines; the
+code moved to `win.rs` (Win32 structs + extern blocks, 512), `winrt.rs` (tray
+callback, GSMTC, notifications, 438), `atlas.rs` (TextAtlas, fit_px, text_sdf,
+137), `items.rs` (make_items, card_rows, notification_items, glass_rects,
+fade_slide, item_on_monitor, 256), `shots.rs` (screenshots, icons, crop,
+downscale, JPEG, mean, 394), `sources.rs` (wifi, weather, battery, volume,
+brightness, clock, foreground, menu bar text, 504), `wndprocs.rs` (every
+window procedure, element windows, app bar, state refresh, 1,110) and
+`shell.rs` (shell_main + crx_preview, 3,447). Each module starts with
+`use super::*;` (so the statics and constants stay in main.rs) and main.rs
+re-exports them with `use <mod>::*;`. `shell_main` itself is still one 3.3k
+line function — the next split (per-surface functions) is still open.
 
 ## From the BubuOS reverse-engineering (2027-01-01)
 
