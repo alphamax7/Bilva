@@ -833,8 +833,11 @@ unsafe extern "system" fn wndproc(
             0
         }
         WM_HOTKEY => {
-            // Ctrl+Alt+Shift+Q — the escape hatch
-            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            // Ctrl+Alt+Shift+Q — the escape hatch (only our own id: the shell
+            // has hotkeys of its own on this thread)
+            if wparam as i32 == HOTKEY_QUIT && !HOSTED.load(Ordering::SeqCst) {
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
             0
         }
         WM_CLOSE => {
@@ -842,7 +845,10 @@ unsafe extern "system" fn wndproc(
             0
         }
         WM_DESTROY => {
-            PostQuitMessage(0);
+            // a hosted host must not end the shell's message loop
+            if !HOSTED.load(Ordering::SeqCst) {
+                PostQuitMessage(0);
+            }
             0
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
@@ -857,12 +863,29 @@ unsafe extern "system" fn on_ctrl(_t: u32) -> BOOL {
     1
 }
 
+/// Hosted inside the shell: the wallpaper window must not end the shell's
+/// message loop (no `PostQuitMessage` on `WM_DESTROY`), and the shell owns the
+/// console handler and the escape hatch.
+static HOSTED: AtomicBool = AtomicBool::new(false);
+
 /// Host the wallpaper: measure the virtual screen, create the layered child of
 /// Progman (one window per monitor), register the timers and the escape hatch.
 /// Takes a `Renderer` the caller built — in the shell that is the glass's own
 /// device, so both layers share one adapter. Returns the main window, or 0 on
 /// failure.
 pub fn create(renderer: Renderer) -> isize {
+    create_with(renderer, false)
+}
+
+/// Like [`create`], but for a host inside the shell's own event loop: the
+/// wallpaper window never posts `WM_QUIT`, and the console handler and the
+/// escape-hatch hotkey are left to the shell.
+pub fn create_hosted(renderer: Renderer) -> isize {
+    create_with(renderer, true)
+}
+
+fn create_with(renderer: Renderer, hosted: bool) -> isize {
+    HOSTED.store(hosted, Ordering::SeqCst);
     // The window covers the whole virtual screen, so every monitor shows the
     // wallpaper (one window for now — one per monitor is still to do).
     let (screen_x, screen_y, screen_w, screen_h) = unsafe {
@@ -1071,14 +1094,17 @@ pub fn create(renderer: Renderer) -> isize {
         );
 
         MAIN_HWND.store(hwnd, Ordering::SeqCst);
-        SetConsoleCtrlHandler(Some(on_ctrl), 1);
-        // the escape hatch: Ctrl+Alt+Shift+Q quits
-        let hotkey_ok = RegisterHotKey(
-            hwnd,
-            HOTKEY_QUIT,
-            MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
-            VK_Q,
-        ) != 0;
+        if !hosted {
+            SetConsoleCtrlHandler(Some(on_ctrl), 1);
+        }
+        // the escape hatch: Ctrl+Alt+Shift+Q quits (the shell owns it when hosted)
+        let hotkey_ok = hosted
+            || RegisterHotKey(
+                hwnd,
+                HOTKEY_QUIT,
+                MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+                VK_Q,
+            ) != 0;
         if !hotkey_ok {
             eprintln!(
                 "[wallpaper] RegisterHotKey(Ctrl+Alt+Shift+Q) failed: {} — Ctrl+C still works",

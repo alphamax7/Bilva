@@ -4596,7 +4596,7 @@ fn main() {
             wgpu::TextureFormat::Rgba8Unorm,
         ) {
             Ok(r) => {
-                let whwnd = bilva_wallpaper::host::create(r);
+                let whwnd = bilva_wallpaper::host::create_hosted(r);
                 if whwnd != 0 {
                     println!("[shell] wallpaper hosted in the shell, window {whwnd:#x}");
                 } else {
