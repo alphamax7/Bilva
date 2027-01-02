@@ -209,9 +209,9 @@ turned back on without a reset) or run from source with `cargo run --release`.
   allows access), not the toast text yet.
   Not implemented: the actions of the natural-language commands (they are
   parsed and printed).
-- The glass is primary-monitor only (the wallpaper now has one window per
-  monitor); the two layers pick different adapters (Intel UHD for the glass,
-  RTX 3050 for the wallpaper).
+- The glass is primary-monitor only (the wallpaper has one window per
+  monitor); the two layers are two processes with two devices (same GPU
+  preference, see below).
 - All three crates are on **wgpu 31** now (the wallpaper moved off 0.19 —
   ascii_wave's version — so there is one API everywhere); the wallpaper and the
   glass pick the same adapter (both ask for `HighPerformance`; set
