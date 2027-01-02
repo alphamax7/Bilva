@@ -35,6 +35,7 @@ pub mod monitors;
 pub mod notifications;
 pub mod occlusion;
 pub mod overview;
+pub mod jpeg;
 pub mod pause;
 pub mod placement;
 pub mod quality;

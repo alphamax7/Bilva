@@ -134,9 +134,9 @@ cd bilva-shell && cargo run --release             # the glass shell over the des
 #     Ctrl+Alt+N       tray card: the tray icon names ITrayNotify reported
 #     Ctrl+Alt+M       start menu
 #     Ctrl+Alt+F       file panel (the current directory); Ctrl+Alt+B up, Ctrl+Alt+T new tab, Ctrl+Alt+Y next tab, Ctrl+Alt+K sort column
-#     Ctrl+Alt+Shift+S screenshot -> screenshot.ppm  (falls back to Ctrl+Alt+S, Ctrl+Alt+PrintScreen, Ctrl+Alt+Shift+P)
-#     Ctrl+Alt+A       area screenshot: drag a rectangle -> screenshot-area.ppm + clipboard
-#     Ctrl+Alt+W       foreground-window screenshot -> screenshot-window.ppm
+#     Ctrl+Alt+Shift+S screenshot -> screenshot.jpg  (falls back to Ctrl+Alt+S, Ctrl+Alt+PrintScreen, Ctrl+Alt+Shift+P)
+#     Ctrl+Alt+A       area screenshot: drag a rectangle -> screenshot-area.jpg + clipboard
+#     Ctrl+Alt+W       foreground-window screenshot -> screenshot-window.jpg
 #     click the notification card / the pill: dismiss a note / element click
 #     Ctrl+Alt+arrows  tile the foreground window into a 2x2 grid zone
 #     Ctrl+Alt+Shift+Q quit (the escape hatch; Ctrl+Alt+Shift+X if the wallpaper host took Q)

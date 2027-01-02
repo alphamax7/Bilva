@@ -2518,16 +2518,16 @@ fn crop_rgba(rgba: &[u8], width: u32, height: u32, rect: [i32; 4]) -> Option<Vec
 }
 
 /// Write an RGBA frame as a binary PPM (P6), the simplest image file there is.
-fn write_ppm(path: &str, rgba: &[u8], width: u32, height: u32) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut out = Vec::with_capacity(rgba.len() / 4 * 3 + 32);
-    out.extend_from_slice(format!("P6\n{width} {height}\n255\n").as_bytes());
-    for p in rgba.as_chunks::<4>().0 {
-        out.push(p[0]);
-        out.push(p[1]);
-        out.push(p[2]);
+/// Write RGBA pixels as a JPEG (the encoder lives in `bilva::jpeg`, no crates).
+fn write_jpeg(path: &str, rgba: &[u8], width: u32, height: u32) -> std::io::Result<()> {
+    let jpg = bilva::jpeg::encode_rgba(rgba, width as usize, height as usize, 88);
+    if jpg.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "nothing to encode",
+        ));
     }
-    std::fs::File::create(path)?.write_all(&out)
+    std::fs::write(path, jpg)
 }
 
 /// The mean brightness of an RGBA frame, to tell a real capture from black.
@@ -5203,17 +5203,17 @@ fn shell_main() {
                 let _ = c.grab(&mut backdrop, &avoid);
             }
             if backdrop.len() == (width * height * 4) as usize {
-                match write_ppm("screenshot.ppm", &backdrop, width, height) {
+                match write_jpeg("screenshot.jpg", &backdrop, width, height) {
                     Ok(()) => {
                         let clip = copy_to_clipboard(hwnd, &backdrop, width, height);
                         println!(
-                            "[shell] screenshot.ppm written ({width}x{height}), clipboard: {}",
+                            "[shell] screenshot.jpg written ({width}x{height}), clipboard: {}",
                             if clip { "yes" } else { "no" }
                         );
                         thumb_until = Some(std::time::Instant::now() + Duration::from_secs(4));
                         notifications.push(bilva::notifications::Notification {
                             app: "Bilva".into(),
-                            title: format!("screenshot.ppm {width}x{height}"),
+                            title: format!("screenshot.jpg {width}x{height}"),
                             lifetime: 8.0,
                             age: 0.0,
                         });
@@ -5245,11 +5245,11 @@ fn shell_main() {
                     Some(crop) => {
                         let cw = r[2].max(1) as u32;
                         let ch = r[3].max(1) as u32;
-                        match write_ppm("screenshot-area.ppm", &crop, cw, ch) {
+                        match write_jpeg("screenshot-area.jpg", &crop, cw, ch) {
                             Ok(()) => {
                                 let clip = copy_to_clipboard(hwnd, &crop, cw, ch);
                                 println!(
-                                    "[shell] screenshot-area.ppm written ({cw}x{ch}), clipboard: {}",
+                                    "[shell] screenshot-area.jpg written ({cw}x{ch}), clipboard: {}",
                                     if clip { "yes" } else { "no" }
                                 );
                                 thumb_until =
@@ -5293,9 +5293,9 @@ fn shell_main() {
                         Some(crop) => {
                             let cw = rect[2].max(1) as u32;
                             let ch = rect[3].max(1) as u32;
-                            match write_ppm("screenshot-window.ppm", &crop, cw, ch) {
+                            match write_jpeg("screenshot-window.jpg", &crop, cw, ch) {
                                 Ok(()) => {
-                                    println!("[shell] screenshot-window.ppm written ({cw}x{ch})");
+                                    println!("[shell] screenshot-window.jpg written ({cw}x{ch})");
                                     thumb_until =
                                         Some(std::time::Instant::now() + Duration::from_secs(4));
                                 }
@@ -7100,14 +7100,21 @@ mod tests {
     }
 
     #[test]
-    fn a_ppm_starts_with_the_p6_header() {
-        let path = std::env::temp_dir().join("bilva_test_frame.ppm");
+    fn a_screenshot_is_a_jpeg() {
+        let path = std::env::temp_dir().join("bilva_test_frame.jpg");
         let path_str = path.to_string_lossy().to_string();
-        let rgba = [255u8, 0, 0, 255, 0, 255, 0, 255]; // red, green
-        write_ppm(&path_str, &rgba, 2, 1).expect("write the ppm");
+        let mut rgba = vec![0u8; 16 * 16 * 4];
+        for (i, p) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            p[0] = (i * 7) as u8;
+            p[1] = (i * 3) as u8;
+            p[2] = 90;
+            p[3] = 255;
+        }
+        write_jpeg(&path_str, &rgba, 16, 16).expect("write the jpeg");
         let bytes = std::fs::read(&path).expect("read it back");
-        assert_eq!(&bytes[..11], b"P6\n2 1\n255\n");
-        assert_eq!(&bytes[11..], &[255, 0, 0, 0, 255, 0]);
+        assert_eq!(&bytes[..2], &[0xff, 0xd8], "SOI");
+        assert_eq!(&bytes[bytes.len() - 2..], &[0xff, 0xd9], "EOI");
+        assert!(bytes.len() > 200 && bytes.len() < 20000, "{} bytes", bytes.len());
         let _ = std::fs::remove_file(&path);
     }
 
