@@ -67,6 +67,71 @@ pub fn restore<'a>(
         .collect()
 }
 
+/// The bounding box of every monitor: the virtual screen.
+pub fn virtual_screen(monitors: &[Rect]) -> Rect {
+    match monitors {
+        [] => Rect {
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 0,
+        },
+        [first, rest @ ..] => {
+            let mut out = *first;
+            for m in rest {
+                let x0 = out.x.min(m.x);
+                let y0 = out.y.min(m.y);
+                let x1 = out.right().max(m.right());
+                let y1 = out.bottom().max(m.bottom());
+                out = Rect {
+                    x: x0,
+                    y: y0,
+                    w: x1 - x0,
+                    h: y1 - y0,
+                };
+            }
+            out
+        }
+    }
+}
+
+/// The overlay rectangle for each monitor: one per monitor, the monitor's own
+/// rectangle in virtual-screen pixels — a per-monitor overlay window covers
+/// exactly its monitor (today the glass overlay is the primary one only).
+pub fn overlay_rects(monitors: &[Rect]) -> Vec<Rect> {
+    monitors.to_vec()
+}
+
+/// A screen-space rect in the local pixels of one monitor (the coordinates a
+/// per-monitor swapchain draws in).
+pub fn to_local(monitor: Rect, rect: Rect) -> Rect {
+    Rect {
+        x: rect.x - monitor.x,
+        y: rect.y - monitor.y,
+        w: rect.w,
+        h: rect.h,
+    }
+}
+
+/// A monitor-local rect back to screen space.
+pub fn to_screen(monitor: Rect, local: Rect) -> Rect {
+    Rect {
+        x: local.x + monitor.x,
+        y: local.y + monitor.y,
+        w: local.w,
+        h: local.h,
+    }
+}
+
+/// Whether `rect` lies wholly inside `monitor` (an item that straddles two
+/// monitors is clipped per monitor, not drawn twice).
+pub fn contains(monitor: Rect, rect: Rect) -> bool {
+    rect.x >= monitor.x
+        && rect.y >= monitor.y
+        && rect.right() <= monitor.right()
+        && rect.bottom() <= monitor.bottom()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +197,31 @@ mod tests {
         let saved = vec![("\\\\.\\DISPLAY1".to_string(), r(0, 0, 1920, 1080))];
         let now = vec![("\\\\.\\DISPLAY1".to_string(), r(0, 0, 1920, 1080))];
         assert_eq!(restore(&saved, &now)[0].1, Some(r(0, 0, 1920, 1080)));
+    }
+
+    #[test]
+    fn the_virtual_screen_spans_every_monitor() {
+        let monitors = [r(0, 0, 1920, 1080), r(1920, 0, 2560, 1440)];
+        assert_eq!(virtual_screen(&monitors), r(0, 0, 4480, 1440));
+        // a monitor above the primary stretches the box upwards
+        let stacked = [r(0, 0, 1920, 1080), r(0, -1440, 2560, 1440)];
+        assert_eq!(virtual_screen(&stacked), r(0, -1440, 2560, 2520));
+        assert_eq!(virtual_screen(&[]), r(0, 0, 0, 0));
+    }
+
+    #[test]
+    fn one_overlay_per_monitor_and_local_coordinates_round_trip() {
+        let monitors = [r(0, 0, 1920, 1080), r(1920, 0, 2560, 1440)];
+        let overlays = overlay_rects(&monitors);
+        assert_eq!(overlays.len(), 2);
+        assert_eq!(overlays[1], r(1920, 0, 2560, 1440));
+        // an item on the second monitor in its local pixels
+        let item = r(2000, 100, 300, 80);
+        let local = to_local(monitors[1], item);
+        assert_eq!(local, r(80, 100, 300, 80));
+        assert_eq!(to_screen(monitors[1], local), item);
+        assert!(contains(monitors[1], item));
+        assert!(!contains(monitors[0], item));
     }
 
     #[test]

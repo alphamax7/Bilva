@@ -613,7 +613,10 @@ ever reaches the shell. Started on the shortest path it names.
      merge into one `GetMessageW` loop over both windows.
   4. **One overlay per monitor** — an overlay HWND + swapchain per monitor,
      the items laid out per monitor (today the overlay is the primary only;
-     the wallpaper host already makes one window per monitor).
+     the wallpaper host already makes one window per monitor). **Maths in
+     2027-01-02:** `bilva::monitors` gained `virtual_screen`, `overlay_rects`
+     (one rect per monitor), `to_local` / `to_screen` and `contains` (2
+     tests) — the shell side is the wiring.
   `BILVA_REFRESH_MS` already gives a live backdrop through Desktop Duplication
   with dirty-region uploads, so this item is about the architecture, not the
   picture.
