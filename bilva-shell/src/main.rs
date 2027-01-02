@@ -1613,7 +1613,6 @@ fn tray_icons() -> usize {
 /// The weather widget's line, refreshed every 10 minutes with a plain HTTP
 /// GET to wttr.in (`?format=j1`) over WinHTTP; empty until the first reply.
 static WEATHER_TEXT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-static WEATHER_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 /// One blocking GET to wttr.in, parsed by `bilva::weather`.
 fn fetch_weather() -> Option<String> {
@@ -4580,8 +4579,24 @@ fn shell_main() {
     }
 
     // the music widget: GSMTC on a worker thread (WinRT wants its own init and
-    // its async operations need a thread that is not the message pump)
-    std::thread::spawn(|| loop {
+    // its async operations need a thread that is not the message pump).
+    // The weather goes here too: the HTTP fetch blocks, and on the message
+    // pump it stopped the frame loop for the length of a request.
+    std::thread::spawn(|| {
+        let mut last_weather = std::time::Instant::now();
+        let mut weather_first = true;
+        loop {
+            if weather_first || last_weather.elapsed() >= Duration::from_secs(600) {
+                weather_first = false;
+                last_weather = std::time::Instant::now();
+                bilva::trace!("worker: weather fetch");
+                if let Some(line) = fetch_weather() {
+                    println!("[shell] weather: {line}");
+                    if let Ok(mut w) = WEATHER_TEXT.lock() {
+                        *w = line;
+                    }
+                }
+            }
         let line = now_playing().unwrap_or_default();
         if let Ok(mut m) = MUSIC_TEXT.lock() {
             if *m != line {
@@ -4600,7 +4615,8 @@ fn shell_main() {
                 println!("[shell] windows notifications: {n}");
             }
         }
-        std::thread::sleep(Duration::from_secs(15));
+            std::thread::sleep(Duration::from_secs(15));
+        }
     });
 
     // the TaskbarCreated message: Explorer restarting sends it, and the app
@@ -5181,24 +5197,8 @@ fn shell_main() {
         }
 
         // the weather: a 10-minute refresh, blocking on the poll only
-        bilva::trace!("loop {loop_trace}: weather");
-        if poll_due {
-            let due = WEATHER_UNTIL
-                .lock()
-                .map(|u| u.is_none_or(|t| std::time::Instant::now() >= t))
-                .unwrap_or(true);
-            if due {
-                if let Ok(mut u) = WEATHER_UNTIL.lock() {
-                    *u = Some(std::time::Instant::now() + Duration::from_secs(600));
-                }
-                if let Some(line) = fetch_weather() {
-                    println!("[shell] weather: {line}");
-                    if let Ok(mut w) = WEATHER_TEXT.lock() {
-                        *w = line;
-                    }
-                }
-            }
-        }
+        // the weather is fetched on the worker thread (WEATHER_TEXT); nothing
+        // blocking on the message pump
 
         // the Wi-Fi status: a cached 5 s refresh (WlanQueryInterface is slow)
         bilva::trace!("loop {loop_trace}: wifi");
