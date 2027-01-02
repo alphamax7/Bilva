@@ -3475,6 +3475,12 @@ fn build_version() -> String {
 }
 
 fn main() {
+    // a panic inside the window procedures aborts the process: print it on
+    // stdout too, so the console log shows what happened
+    std::panic::set_hook(Box::new(|info| {
+        println!("[shell] PANIC: {info}");
+    }));
+
     println!("[bilva] build {}", build_version());
     if std::env::args().any(|a| a == "--prefer-integrated") {
         prefer_integrated();

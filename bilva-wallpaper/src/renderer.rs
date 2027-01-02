@@ -103,6 +103,9 @@ impl Rng {
 // Many fields exist only to keep GPU resources alive for the lifetime of the
 // bind groups that reference them.
 #[allow(dead_code)]
+/// Frames rendered so far, for the first-three-frames trace.
+static TRACE_FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 pub struct Renderer {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -728,6 +731,11 @@ impl Renderer {
             prev: [px, py],
             flags: [has_mouse, has_prev],
         };
+        let n = TRACE_FRAMES.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let tr = n <= 3;
+        if tr {
+            println!("[wgpu] frame {n}: write globals");
+        }
         self.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
         self.prev_mouse = if has_mouse == 1 { Some((mx, my)) } else { None };
@@ -817,7 +825,13 @@ impl Renderer {
             pass.draw(0..3, 0..1);
         }
 
+        if tr {
+            println!("[wgpu] frame {n}: submit");
+        }
         self.queue.submit(Some(encoder.finish()));
+        if tr {
+            println!("[wgpu] frame {n}: submitted");
+        }
     }
 
     /// Copy the finished frame back to the CPU as RGBA8 (1920 * 1080 * 4).
