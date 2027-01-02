@@ -529,6 +529,9 @@ fn draw_frame(hwnd: HWND) {
         if first {
             println!("[wallpaper] first frame: render");
         }
+        if FRAMES.fetch_add(1, Ordering::SeqCst) == 1 {
+            println!("[wallpaper] frame 2: render");
+        }
 
         let mut point = POINT::default();
         unsafe {
@@ -606,6 +609,10 @@ fn paint(hwnd: HWND) {
         let hdc = BeginPaint(hwnd, &mut ps);
         let start = Instant::now();
 
+        let first_paint = !PAINTED.swap(true, Ordering::SeqCst);
+        if first_paint {
+            println!("[wallpaper] first paint: begin");
+        }
         STATE.with(|cell| {
             if let Some(host) = cell.borrow_mut().as_mut() {
                 // this window's slice of the virtual-screen frame: with one
@@ -638,10 +645,16 @@ fn paint(hwnd: HWND) {
                     SRCCOPY,
                 );
                 host.paint_ms += start.elapsed().as_secs_f64() * 1000.0;
+                if first_paint {
+                    println!("[wallpaper] first paint: stretched");
+                }
             }
         });
 
         EndPaint(hwnd, &ps);
+        if first_paint {
+            println!("[wallpaper] first paint: done");
+        }
     }
 }
 
@@ -883,6 +896,10 @@ unsafe extern "system" fn on_ctrl(_t: u32) -> BOOL {
 
 /// The first frame's step trace has been printed.
 static TRACED: AtomicBool = AtomicBool::new(false);
+/// How many frames draw_frame has started.
+static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// The first WM_PAINT has been traced.
+static PAINTED: AtomicBool = AtomicBool::new(false);
 
 /// Hosted inside the shell: the wallpaper window must not end the shell's
 /// message loop (no `PostQuitMessage` on `WM_DESTROY`), and the shell owns the
