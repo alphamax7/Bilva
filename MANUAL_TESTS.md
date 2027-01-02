@@ -134,3 +134,18 @@ Run from `E:\ti\Bilva` after `git pull` and `.\scripts\check.ps1`.
       is the chosen behaviour).
 - [ ] No console spam: with no `-Trace`, the log is startup lines + user
       actions + the 30-second fps line only.
+
+## 8. The README GIF (open TODO item)
+
+- [ ] Start the shell in the in-shell mode: `.\scripts\run.ps1` (the wallpaper
+      is hosted in the shell — the dock refracts the shoreline).
+- [ ] Open a few surfaces so the clip shows what the shell does: start menu
+      (`Ctrl+Alt+M`), quick search (`Alt+Space`), app switcher (`Ctrl+Alt+G`),
+      PC Settings (`Ctrl+Alt+P`), then close them.
+- [ ] Record 6–10 s of the desktop with the shell running: `Win+G` (Game Bar),
+      or ShareX / ScreenToGif for a direct GIF.
+- [ ] Keep it small: 1280×720, 12–15 fps, ~8 s, under ~5 MB.
+- [ ] Save it as `demo.gif` in the repository root and add, under the README
+      status block: `![Bilva — the glass shell over the live wallpaper](demo.gif)`
+- [ ] Check the GIF shows the dock bending the waves and at least one panel
+      opening (that is what the item asks for).
