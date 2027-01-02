@@ -165,6 +165,7 @@ async fn request_adapter(
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: surface,
             force_fallback_adapter: false,
+            apply_limit_buckets: false,
         })
         .await
         .map_err(|e| format!("no compatible GPU adapter found: {e}"))
@@ -194,23 +195,17 @@ impl Renderer {
             caps.formats, caps.alpha_modes, caps.present_modes
         );
 
-        let format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|f| !f.is_srgb())
-            .unwrap_or(caps.formats[0]);
-
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
-            width: width.max(1),
-            height: height.max(1),
-            present_mode: wgpu::PresentMode::Fifo,
-            alpha_mode: caps.alpha_modes[0],
-            color_space: wgpu::SurfaceColorSpace::Auto,
-            desired_maximum_frame_latency: 2,
-        };
+        // wgpu 31 has no `TextureFormat::is_srgb`: the default config fills the
+        // colour space and view formats, then a non-sRGB format is picked the
+        // same way the shell does (Bgra8Unorm when the surface offers it).
+        let mut config = surface
+            .get_default_config(&adapter, width.max(1), height.max(1))
+            .ok_or_else(|| "no default surface config".to_string())?;
+        if caps.formats.contains(&wgpu::TextureFormat::Bgra8Unorm) {
+            config.format = wgpu::TextureFormat::Bgra8Unorm;
+        }
+        config.present_mode = wgpu::PresentMode::Fifo;
+        let format = config.format;
 
         let renderer = Self::build(adapter, format).await?;
         surface.configure(&renderer.device, &config);
@@ -425,7 +420,7 @@ impl Renderer {
             address_mode_w: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
 
@@ -805,6 +800,7 @@ impl Renderer {
                 label: Some("composite"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.target_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
@@ -814,6 +810,7 @@ impl Renderer {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&self.pipe_composite);
             pass.set_bind_group(0, &self.bg_composite, &[]);
@@ -893,6 +890,7 @@ impl Renderer {
                 label: Some("blit"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
@@ -902,6 +900,7 @@ impl Renderer {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&self.pipe_blit);
             pass.set_bind_group(0, &self.bg_blit, &[]);
