@@ -268,12 +268,19 @@ Intel UHD, 1920x1080 at 125% scaling), not read in a document.
   polling) both work in the running shell.
 - `RegisterHotKey` is the shell's input for global actions (search, overview,
   flyout, start menu, file panel, screenshot, tiling, the escape hatch). A
-  hotkey that is already taken simply fails to register — `Ctrl+Alt+S` was
-  taken on the test machine, so the screenshot key falls back through a list.
-- The glass item list is rebuilt every frame from the state: panel, pill,
-  bubble, menu-bar pill, live clock text (SDF rebuilt on the minute), the
-  notification card, the widget card, the dock pills (magnified around the
-  pointer via `bilva::dock::layout`), and the toggled panels.
+  hotkey that is already taken simply fails to register — `Ctrl+Alt+S` is taken
+  on the test machine, so the screenshot key is `Ctrl+Alt+Shift+S` with
+  fallbacks.
+- The glass item list is rebuilt every frame from the state: the menu-bar pill
+  with its labelled status pills and the app icon, the widget card (date,
+  weather, music), the notification card, the dock pills with their app icons
+  (magnified around the pointer via `bilva::dock::layout`), and the toggled
+  panels. (The early demo panel, pill and speech bubble were removed
+  2027-01-02 — only the surfaces above are drawn.) The shell's state is one
+  `Shell` struct (`SHELL.<field>`) since the 2027-01-02 refactor, and its code
+  is split into `win`, `winrt`, `atlas`, `items`, `shots`, `sources`,
+  `wndprocs`, `shell` and `state` modules; `-crx` renders any of the surfaces
+  (or all of them in four config presets) to a JPEG without the shell.
 - Rounded corners on the foreground window come from DWM
   (`DWMWA_WINDOW_CORNER_PREFERENCE`), gated by `bilva::corners::should_round`;
   tiling snaps the foreground window with `SetWindowPos` to a
