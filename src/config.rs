@@ -215,43 +215,11 @@ fn parse_value(raw: &str, line: usize) -> Result<Value, ConfigError> {
 /// Write the config back out in the same `bilva.toml` format `parse` reads —
 /// the PC Settings surface edits the file with this.
 pub fn to_toml(config: &Config) -> String {
-    let g = &config.glass;
     let w = &config.wallpaper;
     let widgets: Vec<String> = config.widgets.iter().map(|s| format!("\"{s}\"")).collect();
     format!(
-        "[glass]\n\
-refraction_strength = {}\n\
-edge_thickness = {}\n\
-chromatic_aberration = {}\n\
-frosted_opacity = {}\n\
-grain_opacity = {}\n\
-corner_radius = {}\n\
-shadow_opacity = {}\n\
-shadow_softness = {}\n\
-opacity = {}\n\
-blur_radius = {}\n\
-tint = [{}, {}, {}]\n\
-\n\
-[wallpaper]\n\
-cols = {}\n\
-rows = {}\n\
-period = {}\n\
-\n\
-[widgets]\n\
-list = [{}]\n",
-        g.refraction_strength,
-        g.edge_thickness,
-        g.chromatic_aberration,
-        g.frosted_opacity,
-        g.grain_opacity,
-        g.corner_radius,
-        g.shadow_opacity,
-        g.shadow_softness,
-        g.opacity,
-        g.blur_radius,
-        g.tint[0],
-        g.tint[1],
-        g.tint[2],
+        "[glass]\n{}\n[wallpaper]\ncols = {}\nrows = {}\nperiod = {}\n\n[widgets]\nlist = [{}]\n",
+        glass_body(&config.glass),
         w.cols,
         w.rows,
         w.period,
@@ -265,18 +233,7 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
 
     for (index, raw_line) in text.lines().enumerate() {
         let line = index + 1;
-        // strip a comment that is not inside a string
-        let mut stripped = String::new();
-        let mut in_string = false;
-        for ch in raw_line.chars() {
-            if ch == '"' {
-                in_string = !in_string;
-            }
-            if ch == '#' && !in_string {
-                break;
-            }
-            stripped.push(ch);
-        }
+        let stripped = strip_comment(raw_line);
         let line_text = stripped.trim();
         if line_text.is_empty() {
             continue;
@@ -355,6 +312,399 @@ fn list(value: Value, line: usize) -> Result<Vec<String>, ConfigError> {
         Value::List(items) => Ok(items),
         _ => Err(err(line, "expected a list of strings")),
     }
+}
+
+// ---------------------------------------------------------------- themes
+
+/// The six surface roles a theme can restyle: the shapes the shell draws.
+pub const THEME_ROLES: [&str; 6] = ["panel", "row", "pill", "tile", "menubar", "flyout"];
+
+/// The theme schema this build reads.
+pub const THEME_SCHEMA: u32 = 1;
+
+/// Which edge the dock sits on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DockEdge {
+    Bottom,
+    Top,
+    Left,
+    Right,
+}
+
+impl DockEdge {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DockEdge::Bottom => "bottom",
+            DockEdge::Top => "top",
+            DockEdge::Left => "left",
+            DockEdge::Right => "right",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<DockEdge> {
+        match name {
+            "bottom" => Some(DockEdge::Bottom),
+            "top" => Some(DockEdge::Top),
+            "left" => Some(DockEdge::Left),
+            "right" => Some(DockEdge::Right),
+            _ => None,
+        }
+    }
+}
+
+/// How tightly the rows are stacked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Density {
+    Comfortable,
+    Compact,
+}
+
+impl Density {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Density::Comfortable => "comfortable",
+            Density::Compact => "compact",
+        }
+    }
+
+    /// The pitch of one list row, in px — `card_rows` reads this.
+    pub fn row_height(&self) -> f32 {
+        match self {
+            Density::Comfortable => 44.0,
+            Density::Compact => 36.0,
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Density> {
+        match name {
+            "comfortable" => Some(Density::Comfortable),
+            "compact" => Some(Density::Compact),
+            _ => None,
+        }
+    }
+}
+
+/// The layout half of a theme: where the dock sits, which widgets draw and
+/// in what order, and how tall a row is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayoutConfig {
+    pub dock: DockEdge,
+    pub widgets: Vec<String>,
+    pub density: Density,
+}
+
+impl Default for LayoutConfig {
+    fn default() -> Self {
+        Self {
+            dock: DockEdge::Bottom,
+            widgets: Vec::new(),
+            density: Density::Comfortable,
+        }
+    }
+}
+
+/// A theme file — `themes/<name>.toml`, read with the same parser as
+/// `bilva.toml`: flat keys, `#` comments, unknown keys ignored.
+///
+/// ```toml
+/// schema = 1
+/// name = "Midnight"
+///
+/// [tokens]
+/// radius.card = 12
+/// motion.normal_ms = 250
+///
+/// [glass]
+/// frosted_opacity = 0.62
+/// tint = [0.08, 0.09, 0.11]
+///
+/// [glass.panel]
+/// blur_radius = 22
+/// corner_radius = 20
+///
+/// [layout]
+/// dock = "bottom"
+/// widgets = ["clock", "calendar", "weather"]
+/// density = "comfortable"
+/// ```
+///
+/// A `[glass.<role>]` starts from the theme's `[glass]`, so a role names only
+/// what it changes. A role outside `THEME_ROLES` is ignored, like an unknown
+/// key.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Theme {
+    pub schema: u32,
+    pub name: String,
+    /// The theme's base glass; every role starts from it.
+    pub glass: GlassParams,
+    /// The resolved style of each role the file named, in file order.
+    pub surfaces: Vec<(String, GlassParams)>,
+    pub tokens: crate::tokens::Tokens,
+    pub layout: LayoutConfig,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            schema: THEME_SCHEMA,
+            name: String::from("default"),
+            glass: GlassParams::default(),
+            surfaces: Vec::new(),
+            tokens: crate::tokens::Tokens::default(),
+            layout: LayoutConfig::default(),
+        }
+    }
+}
+
+impl Theme {
+    /// The style a role draws with: its own `[glass.<role>]` if the theme
+    /// names one, else the theme's `[glass]`.
+    pub fn surface(&self, role: &str) -> &GlassParams {
+        match self.surfaces.iter().find(|(name, _)| name == role) {
+            Some((_, glass)) => glass,
+            None => &self.glass,
+        }
+    }
+}
+
+/// Strip a `#` comment that is not inside a quoted string.
+fn strip_comment(raw: &str) -> String {
+    let mut out = String::new();
+    let mut in_string = false;
+    for ch in raw.chars() {
+        if ch == '"' {
+            in_string = !in_string;
+        }
+        if ch == '#' && !in_string {
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn text_value(value: Value, line: usize) -> Result<String, ConfigError> {
+    match value {
+        Value::Text(s) => Ok(s),
+        _ => Err(err(line, "expected a quoted string")),
+    }
+}
+
+/// Set one `[glass]` key; `false` when the key is not a glass key.
+fn apply_glass(
+    g: &mut GlassParams,
+    key: &str,
+    value: Value,
+    line: usize,
+) -> Result<bool, ConfigError> {
+    match key {
+        "refraction_strength" => g.refraction_strength = number(value, line)?,
+        "edge_thickness" => g.edge_thickness = number(value, line)?,
+        "chromatic_aberration" => g.chromatic_aberration = number(value, line)?,
+        "frosted_opacity" => g.frosted_opacity = number(value, line)?,
+        "grain_opacity" => g.grain_opacity = number(value, line)?,
+        "corner_radius" => g.corner_radius = number(value, line)?,
+        "shadow_opacity" => g.shadow_opacity = number(value, line)?,
+        "shadow_softness" => g.shadow_softness = number(value, line)?,
+        "opacity" => g.opacity = number(value, line)?,
+        "blur_radius" => g.blur_radius = number(value, line)?,
+        "tint" => g.tint = colour(value, line)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Read a theme file. The `[glass.<role>]` sections resolve against the
+/// theme's own `[glass]`, so the lines are collected first and applied after.
+pub fn parse_theme(text: &str) -> Result<Theme, ConfigError> {
+    // every `section / key / value` with the line it came from
+    let mut lines: Vec<(String, String, Value, usize)> = Vec::new();
+    let mut section = String::new();
+    for (index, raw_line) in text.lines().enumerate() {
+        let line = index + 1;
+        let stripped = strip_comment(raw_line);
+        let line_text = stripped.trim();
+        if line_text.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line_text.strip_prefix('[') {
+            let name = rest
+                .strip_suffix(']')
+                .ok_or_else(|| err(line, "unterminated section header"))?;
+            section = name.trim().to_string();
+            continue;
+        }
+        let (key, value) = line_text
+            .split_once('=')
+            .ok_or_else(|| err(line, "expected key = value"))?;
+        lines.push((
+            section.clone(),
+            key.trim().to_string(),
+            parse_value(value, line)?,
+            line,
+        ));
+    }
+
+    let mut theme = Theme::default();
+
+    // top-level keys, before any section header
+    for (sec, key, value, line) in &lines {
+        if !sec.is_empty() {
+            continue;
+        }
+        match key.as_str() {
+            "schema" => {
+                let n = number(value.clone(), *line)?;
+                if n.fract() != 0.0 || n < 0.0 {
+                    return Err(err(*line, "schema must be a whole number"));
+                }
+                if n as u32 != THEME_SCHEMA {
+                    return Err(err(
+                        *line,
+                        &format!("theme schema {} is not {THEME_SCHEMA}", n as u32),
+                    ));
+                }
+                theme.schema = n as u32;
+            }
+            "name" => theme.name = text_value(value.clone(), *line)?,
+            _ => {}
+        }
+    }
+
+    // the base glass, then one resolved style per role
+    for (sec, key, value, line) in &lines {
+        if sec == "glass" {
+            apply_glass(&mut theme.glass, key, value.clone(), *line)?;
+        }
+    }
+    theme.glass.validate()?;
+
+    let mut surfaces: Vec<(String, GlassParams)> = Vec::new();
+    for (sec, key, value, line) in &lines {
+        let role = match sec.strip_prefix("glass.") {
+            Some(role) => role,
+            None => continue,
+        };
+        if !THEME_ROLES.contains(&role) {
+            continue; // an unknown role, like an unknown key
+        }
+        let index = match surfaces.iter().position(|(name, _)| name == role) {
+            Some(i) => i,
+            None => {
+                surfaces.push((role.to_string(), theme.glass.clone()));
+                surfaces.len() - 1
+            }
+        };
+        apply_glass(&mut surfaces[index].1, key, value.clone(), *line)?;
+    }
+    for (_, glass) in &surfaces {
+        glass.validate()?;
+    }
+    theme.surfaces = surfaces;
+
+    // [tokens] goes through the one token reader, so the keys stay in one place
+    let mut token_text = String::from("{\n");
+    for (sec, key, value, line) in &lines {
+        if sec == "tokens" {
+            let v = number(value.clone(), *line)?;
+            token_text.push_str(&format!("  \"{key}\": {v},\n"));
+        }
+    }
+    token_text.push('}');
+    theme.tokens = crate::tokens::Tokens::from_json(&token_text);
+
+    // [layout]
+    for (sec, key, value, line) in &lines {
+        if sec != "layout" {
+            continue;
+        }
+        match key.as_str() {
+            "dock" => {
+                let name = text_value(value.clone(), *line)?;
+                theme.layout.dock = DockEdge::from_name(&name)
+                    .ok_or_else(|| err(*line, "dock must be bottom, top, left or right"))?;
+            }
+            "widgets" => theme.layout.widgets = list(value.clone(), *line)?,
+            "density" => {
+                let name = text_value(value.clone(), *line)?;
+                theme.layout.density = Density::from_name(&name)
+                    .ok_or_else(|| err(*line, "density must be comfortable or compact"))?;
+            }
+            _ => {}
+        }
+    }
+
+    Ok(theme)
+}
+
+/// The `key = value` lines of one glass block, without its `[glass]` header.
+fn glass_body(g: &GlassParams) -> String {
+    format!(
+        "refraction_strength = {}\n\
+edge_thickness = {}\n\
+chromatic_aberration = {}\n\
+frosted_opacity = {}\n\
+grain_opacity = {}\n\
+corner_radius = {}\n\
+shadow_opacity = {}\n\
+shadow_softness = {}\n\
+opacity = {}\n\
+blur_radius = {}\n\
+tint = [{}, {}, {}]\n",
+        g.refraction_strength,
+        g.edge_thickness,
+        g.chromatic_aberration,
+        g.frosted_opacity,
+        g.grain_opacity,
+        g.corner_radius,
+        g.shadow_opacity,
+        g.shadow_softness,
+        g.opacity,
+        g.blur_radius,
+        g.tint[0],
+        g.tint[1],
+        g.tint[2],
+    )
+}
+
+/// Write a theme back out in the format `parse_theme` reads.
+pub fn theme_to_toml(theme: &Theme) -> String {
+    let mut out = format!(
+        "schema = {}\nname = \"{}\"\n\n[glass]\n",
+        theme.schema, theme.name
+    );
+    out.push_str(&glass_body(&theme.glass));
+
+    out.push_str("\n[tokens]\n");
+    for line in theme.tokens.to_json().lines() {
+        let entry = line.trim().trim_end_matches(',');
+        if let Some((key, value)) = entry.split_once(':') {
+            out.push_str(&format!(
+                "{} = {}\n",
+                key.trim().trim_matches('"'),
+                value.trim()
+            ));
+        }
+    }
+
+    for (role, glass) in &theme.surfaces {
+        out.push_str(&format!("\n[glass.{role}]\n"));
+        out.push_str(&glass_body(glass));
+    }
+
+    let widgets: Vec<String> = theme
+        .layout
+        .widgets
+        .iter()
+        .map(|s| format!("\"{s}\""))
+        .collect();
+    out.push_str(&format!(
+        "\n[layout]\ndock = \"{}\"\nwidgets = [{}]\ndensity = \"{}\"\n",
+        theme.layout.dock.as_str(),
+        widgets.join(", "),
+        theme.layout.density.as_str(),
+    ));
+    out
 }
 
 impl GlassParams {
@@ -516,5 +866,136 @@ mod tests {
         let text = to_toml(&c);
         let back = parse(&text).expect("to_toml output must parse");
         assert_eq!(back, c);
+    }
+
+    #[test]
+    fn a_theme_reads_its_sections() {
+        let theme = parse_theme(
+            r#"
+            schema = 1
+            name = "Midnight"
+
+            [tokens]
+            radius.card = 12
+            motion.normal_ms = 250
+
+            [glass]
+            frosted_opacity = 0.62
+            tint = [0.08, 0.09, 0.11]
+
+            [layout]
+            dock = "left"
+            widgets = ["clock", "weather"]
+            density = "compact"
+            "#,
+        )
+        .expect("theme");
+        assert_eq!(theme.schema, 1);
+        assert_eq!(theme.name, "Midnight");
+        assert_eq!(theme.glass.frosted_opacity, 0.62);
+        assert_eq!(theme.glass.tint, [0.08, 0.09, 0.11]);
+        assert_eq!(
+            theme.glass.corner_radius,
+            GlassParams::default().corner_radius
+        );
+        assert_eq!(theme.tokens.radius.card, 12.0);
+        assert_eq!(theme.tokens.motion.normal_ms, 250);
+        assert_eq!(theme.tokens.motion.fast_ms, 83); // untouched
+        assert_eq!(theme.layout.dock, DockEdge::Left);
+        assert_eq!(theme.layout.widgets, vec!["clock", "weather"]);
+        assert_eq!(theme.layout.density, Density::Compact);
+        assert_eq!(theme.layout.density.row_height(), 36.0);
+    }
+
+    #[test]
+    fn a_role_starts_from_the_theme_glass_and_names_only_its_changes() {
+        let theme = parse_theme(
+            r#"
+            [glass]
+            frosted_opacity = 0.62
+            corner_radius = 20
+
+            [glass.panel]
+            blur_radius = 22
+
+            [glass.row]
+            frosted_opacity = 0.10
+            "#,
+        )
+        .expect("theme");
+        let panel = theme.surface("panel");
+        assert_eq!(panel.blur_radius, 22.0);
+        assert_eq!(panel.frosted_opacity, 0.62); // inherited
+        assert_eq!(panel.corner_radius, 20.0); // inherited
+        let row = theme.surface("row");
+        assert_eq!(row.frosted_opacity, 0.10);
+        assert_eq!(row.corner_radius, 20.0);
+        // a role the theme does not name draws with the base glass
+        assert_eq!(theme.surface("tile"), &theme.glass);
+    }
+
+    #[test]
+    fn an_unknown_role_is_ignored() {
+        let theme =
+            parse_theme("[glass.panel]\nblur_radius = 8\n[glass.widget]\nblur_radius = 2\n")
+                .expect("theme");
+        assert_eq!(theme.surfaces.len(), 1);
+        assert_eq!(theme.surfaces[0].0, "panel");
+    }
+
+    #[test]
+    fn a_role_value_out_of_range_is_refused() {
+        let error = parse_theme("[glass.panel]\nblur_radius = 300\n").unwrap_err();
+        assert!(error.message.contains("blur_radius"));
+    }
+
+    #[test]
+    fn a_newer_schema_is_refused() {
+        let error = parse_theme("schema = 2\n").unwrap_err();
+        assert!(error.message.contains("schema 2"));
+        assert_eq!(error.line, 1);
+    }
+
+    #[test]
+    fn a_bad_dock_edge_or_density_is_an_error() {
+        assert!(parse_theme("[layout]\ndock = \"middle\"\n").is_err());
+        assert!(parse_theme("[layout]\ndensity = \"roomy\"\n").is_err());
+    }
+
+    #[test]
+    fn a_theme_round_trips_through_theme_to_toml() {
+        let theme = parse_theme(
+            r#"
+            schema = 1
+            name = "Midnight"
+
+            [tokens]
+            radius.card = 12
+            motion.normal_ms = 250
+
+            [glass]
+            frosted_opacity = 0.62
+
+            [glass.panel]
+            blur_radius = 22
+
+            [layout]
+            dock = "left"
+            widgets = ["clock"]
+            density = "compact"
+            "#,
+        )
+        .expect("theme");
+        let text = theme_to_toml(&theme);
+        let back = parse_theme(&text).expect("theme_to_toml output must parse");
+        assert_eq!(back, theme);
+    }
+
+    #[test]
+    fn the_six_roles_are_the_shells_surfaces() {
+        assert_eq!(
+            THEME_ROLES,
+            ["panel", "row", "pill", "tile", "menubar", "flyout"]
+        );
     }
 }
