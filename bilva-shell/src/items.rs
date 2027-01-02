@@ -74,6 +74,10 @@ pub(crate) fn glass_rects(items: &[GlassParams], margin: i32) -> Vec<(i32, i32, 
         .collect()
 }
 
+/// The note titles the text atlas carries (rows 15..=16): the card shows no
+/// more notes than it can label.
+pub(crate) const NOTE_ROWS: usize = 2;
+
 /// The notification panel: a glass card under the menu bar, one pill per
 /// notification (`bilva::notifications::Panel`).
 pub(crate) fn notification_items(
@@ -82,14 +86,14 @@ pub(crate) fn notification_items(
     height: f32,
     glass_config: &bilva::config::GlassParams,
 ) -> Vec<GlassParams> {
-    let n = panel.items.len();
+    let n = panel.items.len().min(NOTE_ROWS);
     if n == 0 {
         return Vec::new();
     }
     let row = 64.0;
     let card_w = 340.0;
     let card_h = 24.0 + row * n as f32;
-    let cx = width - 180.0;
+    let cx = width - 190.0;
     let cy = 44.0 + 20.0 + card_h / 2.0;
 
     let card = GlassParams::from_config(glass_config, [width, height], [cx, cy], [card_w, card_h]);

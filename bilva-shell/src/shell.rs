@@ -255,19 +255,20 @@ fn crx_items(
 
     // the start menu: a card with a row per app
     if want("start") {
-        let card_rect = [24, h as i32 - 560, 420, 520];
+        let start_h = 16 + 44 * APPS.len() as i32;
+        let card_rect = [24, h as i32 - 40 - start_h, 420, start_h];
         let mut card = GlassParams::from_config(
             &glass_config,
             window,
             [
-                card_rect[0] as f32 + 210.0,
-                card_rect[1] as f32 + 260.0,
+                card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
+                card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
             ],
-            [420.0, 520.0],
+            [card_rect[2] as f32, card_rect[3] as f32],
         );
         card.k[2] = 2.0; // the kit layer: a menu
         items.push(card);
-        items.extend(card_rows(card_rect, 8, &glass_config, window));
+        items.extend(card_rows(card_rect, APPS.len(), &glass_config, window));
         for i in 0..APPS.len().min(6) {
             let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
             items.push(atlas_text_item(
@@ -282,7 +283,7 @@ fn crx_items(
 
     // PC Settings: the eight glass numbers as rows
     if want("settings") {
-        let card_rect = [w as i32 - 500, 120, 440, 16 + 44 * SETTINGS_ROWS.len() as i32];
+        let card_rect = [w as i32 - 20 - 440, 120, 440, 16 + 44 * SETTINGS_ROWS.len() as i32];
         let mut card = GlassParams::from_config(
             &glass_config,
             window,
@@ -364,7 +365,7 @@ fn crx_items(
     if want("tray") {
         let n = 8usize;
         let card_w = 300i32;
-        let card_h = 16 + 40 * n as i32;
+        let card_h = 16 + 44 * n as i32;
         let card_rect = [w as i32 - card_w - 20, 70, card_w, card_h];
         let mut card = GlassParams::from_config(
             &glass_config,
@@ -379,7 +380,7 @@ fn crx_items(
         items.push(card);
         items.extend(card_rows(card_rect, n, &glass_config, window));
         for i in 0..n {
-            let cy = card_rect[1] as f32 + 16.0 + 40.0 * (i as f32 + 0.5);
+            let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
             items.push(atlas_text_item(
                 &glass_config,
                 window,
@@ -430,7 +431,7 @@ fn crx_items(
         let cur_dir = std::env::current_dir().unwrap_or_default();
         let entries = dir_entries(&cur_dir);
         let n = entries.len().min(10);
-        let card_rect = [w as i32 - 444, 120, 420, 40 + 44 * n as i32];
+        let card_rect = [w as i32 - 20 - 420, 120, 420, 40 + 44 * n as i32];
         let card = GlassParams::from_config(
             &glass_config,
             window,
@@ -1512,8 +1513,9 @@ pub(crate) fn shell_main() {
         println!("[shell] search input window {search_input:p}");
     }
 
-    // the start menu rows: eight element windows, hidden until the menu opens
-    let start_rect = [24, height as i32 - 560, 420, 520];
+    // the start menu rows: one element window per app, hidden until it opens
+    let start_h = 16 + 44 * APPS.len() as i32;
+    let start_rect = [24, height as i32 - 40 - start_h, 420, start_h];
     let mut start_elements: Vec<Hwnd> = Vec::new();
     if let Ok(mut list) = START_HWNDS.lock() {
         list.clear();
@@ -2455,7 +2457,7 @@ pub(crate) fn shell_main() {
                         want[7 + i] = label.to_string();
                     }
                 }
-                for (i, note) in notifications.items.iter().enumerate().take(2) {
+                for (i, note) in notifications.items.iter().enumerate().take(NOTE_ROWS) {
                     want[15 + i] = note.title.clone();
                 }
                 if DOCK_MENU.load(Ordering::SeqCst) != usize::MAX {
@@ -2486,8 +2488,10 @@ pub(crate) fn shell_main() {
                         for (i, text) in icons.iter().take(8).enumerate() {
                             want[30 + i] = text.clone();
                         }
+                        if icons.is_empty() {
+                            want[43] = "no tray icons".to_string();
+                        }
                     }
-                    want[43] = "no tray icons".to_string();
                 }
                 if FILES_OPEN.load(Ordering::SeqCst) {
                     // the file panel's rows: the cached listing's names (44..=53)
@@ -2616,8 +2620,7 @@ pub(crate) fn shell_main() {
             }
         }
         let start_clicked = START_CLICK.swap(usize::MAX, Ordering::SeqCst);
-        if start_clicked != usize::MAX {
-            let (name, exe) = APPS[start_clicked % APPS.len()];
+        if let Some(&(name, exe)) = APPS.get(start_clicked) {
             let ok = launch(exe);
             println!(
                 "[shell] start menu: {name} -> {exe} ({})",
@@ -2686,13 +2689,14 @@ pub(crate) fn shell_main() {
         let notes_bottom = if notifications.items.is_empty() {
             0
         } else {
-            (64.0 + 24.0 + 64.0 * notifications.items.len() as f32 + 8.0) as i32
+            let shown = notifications.items.len().min(NOTE_ROWS);
+            (64.0 + 24.0 + 64.0 * shown as f32 + 8.0) as i32
         };
         let mut stack_y = notes_bottom.max(70);
         let tray_top = stack_y;
         if TRAY_OPEN.load(Ordering::SeqCst) {
             let n = TRAY_ICONS.lock().map(|v| v.len()).unwrap_or(0).min(8);
-            stack_y = tray_top + if n > 0 { 16 + 40 * n as i32 } else { 56 } + 8;
+            stack_y = tray_top + if n > 0 { 16 + 44 * n as i32 } else { 56 } + 8;
         }
         let settings_h = 16 + 44 * SETTINGS_ROWS.len() as i32;
         let settings_top = stack_y.max(120).min((height as i32 - settings_h - 8).max(120));
@@ -3148,7 +3152,7 @@ pub(crate) fn shell_main() {
                 }
                 if n > 0 {
                     let card_w = 300i32;
-                    let card_h = 16 + 40 * n as i32;
+                    let card_h = 16 + 44 * n as i32;
                     let card_rect = [width as i32 - card_w - 20, tray_top, card_w, card_h];
                     let mut card = GlassParams::from_config(
                         &glass_config,
@@ -3170,7 +3174,7 @@ pub(crate) fn shell_main() {
                     ));
                     flow_row_sets.push((tray_rows_start, n));
                     for i in 0..n {
-                        let cy = card_rect[1] as f32 + 16.0 + 40.0 * (i as f32 + 0.5);
+                        let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
                         // the icon itself, a 24 px chip from the thumbnail array
                         let mut chip = GlassParams::from_config(
                             &glass_config,
@@ -3229,7 +3233,8 @@ pub(crate) fn shell_main() {
             let start_anim_start = frame_items.len();
             if START_OPEN.load(Ordering::SeqCst) {
                 // the start menu: a card with a row per app
-                let card_rect = [24, height as i32 - 560, 420, 520];
+                let start_h = 16 + 44 * APPS.len() as i32;
+                let card_rect = [24, height as i32 - 40 - start_h, 420, start_h];
                 let mut card = GlassParams::from_config(
                     &glass_config,
                     [width as f32, height as f32],
@@ -3244,11 +3249,11 @@ pub(crate) fn shell_main() {
                 let start_rows_start = frame_items.len();
                 frame_items.extend(card_rows(
                     card_rect,
-                    8,
+                    APPS.len(),
                     &glass_config,
                     [width as f32, height as f32],
                 ));
-                flow_row_sets.push((start_rows_start, 8));
+                flow_row_sets.push((start_rows_start, APPS.len()));
                 // the hover highlight: the row under the pointer lights up
                 let hovered = START_HOVER.load(Ordering::SeqCst);
                 if hovered < APPS.len() {
@@ -3295,7 +3300,7 @@ pub(crate) fn shell_main() {
         if settings_anim_a > 0.01 {
             let settings_anim_start = frame_items.len();
             if SETTINGS_OPEN.load(Ordering::SeqCst) {
-                let card_rect = [width as i32 - 500, settings_top, 440, settings_h];
+                let card_rect = [width as i32 - 20 - 440, settings_top, 440, settings_h];
                 let mut card = GlassParams::from_config(
                     &glass_config,
                     [width as f32, height as f32],
@@ -3417,7 +3422,7 @@ pub(crate) fn shell_main() {
                     .cloned()
                     .unwrap_or_default();
                 let n = entries.len().min(10);
-                let card_rect = [width as i32 - 444, files_top, 420, 40 + 44 * n as i32];
+                let card_rect = [width as i32 - 20 - 420, files_top, 420, 40 + 44 * n as i32];
                 let card = GlassParams::from_config(
                     &glass_config,
                     [width as f32, height as f32],
@@ -3555,7 +3560,7 @@ pub(crate) fn shell_main() {
             let mut pull_item = GlassParams::from_config(
                 &glass_config,
                 [width as f32, height as f32],
-                [width as f32 - 180.0, 64.0 + card_h / 2.0],
+                [width as f32 - 190.0, 64.0 + card_h / 2.0],
                 [card_w, card_h],
             );
             pull_item.i[0] = 7.0; // the pull shape (PSPull)
