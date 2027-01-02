@@ -177,6 +177,12 @@ It builds both binaries in release mode if they are missing, starts
 `scripts\release.ps1` packs the same two binaries into `bilva-release.zip`
 with the SHA-256 printed.
 
+**The binaries are unsigned** (no code-signing certificate — see
+[`DISTRIBUTION.md`](DISTRIBUTION.md) §4). SmartScreen may show *Windows
+protected your PC* → *More info* → *Run anyway*, and **Smart App Control** on
+Windows 11 blocks unsigned executables outright: turn it off (it cannot be
+turned back on without a reset) or run from source with `cargo run --release`.
+
 ## Known limits
 
 - The glass refracts a **captured** desktop, not the live one: the backdrop is
