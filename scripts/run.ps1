@@ -22,13 +22,15 @@ $env:BILVA_BUILD = "$build"
 $wallpaper = Join-Path $root "bilva-wallpaper\target\release\bilva-wallpaper.exe"
 $shell = Join-Path $root "bilva-shell\target\release\bilva-shell.exe"
 
-if (-not (Test-Path $wallpaper)) {
+# always build: cargo is incremental (seconds when nothing changed), and an
+# existing exe from an older commit is a stale binary — that trap has bitten
+Write-Host "building bilva-shell (release)..."
+Push-Location (Join-Path $root "bilva-shell"); cargo build --release; $code = $LASTEXITCODE; Pop-Location
+if ($code -ne 0) { Write-Host "bilva-shell build failed"; exit $code }
+if (-not $InShell) {
     Write-Host "building bilva-wallpaper (release)..."
-    Push-Location (Join-Path $root "bilva-wallpaper"); cargo build --release --bin bilva-wallpaper; Pop-Location
-}
-if (-not (Test-Path $shell)) {
-    Write-Host "building bilva-shell (release)..."
-    Push-Location (Join-Path $root "bilva-shell"); cargo build --release; Pop-Location
+    Push-Location (Join-Path $root "bilva-wallpaper"); cargo build --release --bin bilva-wallpaper; $code = $LASTEXITCODE; Pop-Location
+    if ($code -ne 0) { Write-Host "bilva-wallpaper build failed"; exit $code }
 }
 
 if ($InShell) {
