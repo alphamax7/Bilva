@@ -472,11 +472,15 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
 - [x] **Process move rects before dirty rects**: `bilva-shell/src/capture.rs`
   calls `GetFrameMoveRects` (slot 10) first and copies each block with
   `bilva::capture::apply_move` (3 tests), then the dirty rects.
-- [ ] **Overview previews from Windows Graphics Capture, lazily** — a preview
-  per tile from its own texture (texture array or per-tile bind group), taken
-  only for tiles on screen (`FINDINGS/windows-capture.md`; Seelen UI's issue
-  #2168 is the warning against `PrintWindow` on every window).
-- [ ] **Tray via `ITrayNotify`** — `tray_icons()` in the shell: `CoInitializeEx`,
+- [x] **Overview previews: `PrintWindow`, not Windows Graphics Capture** —
+  decided 2027-01-02: the thumbnail array (binding 6) already exists and
+  `PrintWindow(PW_RENDERFULLCONTENT)` into a 32-bpp DIB fills it on open for
+  the overview tiles, the app switcher chips and the tray card icons; a WGC
+  session per window would add a second capture API and its own
+  `AccessLost`/recreate loop for the same picture (Seelen UI's issue #2168 —
+  `PrintWindow` on every window — is why the captures happen **once on open**,
+  never per frame).
+- [x] **Tray via `ITrayNotify`** — `tray_icons()` in the shell: `CoInitializeEx`,
   `CoCreateInstance` of `TrayNotify` `{25DEAD04-…}` for `ITrayNotify`
   `{D133CE13-…}`, a static `INotificationCB` (QueryInterface/AddRef/Release/
   Notify) whose `Notify` reads `NOTIFYITEM.icon_text`, `RegisterCallback`
@@ -489,8 +493,10 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   other. **And the icons 2027-01-01:** the callback keeps each `HICON`
   (`TRAY_HICONS`), and opening the card draws it into a 32×32 DIB with
   `DrawIconEx(DI_NORMAL)` → RGBA → the thumbnail array, so each row has a 24 px
-  icon chip (`tray card: N icon(s) drawn`). **Left:** the pinned system-icon
-  GUIDs and `ShellServiceObject` (only when running as the shell).
+  icon chip (`tray card: N icon(s) drawn`). **Not done on purpose:** the
+  pinned system-icon GUIDs and `ShellServiceObject` — both are for a shell
+  that *replaces* the taskbar/tray; Bilva only reads the icons, so the
+  callbacks (`Notify` events) are enough.
 - [x] **`SHAppBarMessage`** — `ABM_NEW`/`QUERYPOS`/`SETPOS`/`REMOVE` with the
   `APPBARDATA` struct (the v3 callback is not needed: no auto-hide).
   **Was:** the `APPBARMSGDATAV3` callback and
