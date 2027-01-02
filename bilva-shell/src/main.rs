@@ -1272,6 +1272,146 @@ fn now_playing() -> Option<String> {
     }
 }
 
+// ---- the Windows notifications: UserNotificationListener (WinRT) ----------
+//
+// Windows.UI.Notifications.Management.UserNotificationListener: statics
+// FF6123CF-4386-4AA3-B73D-B804E5B63B23 (get_Current, slot 6), listener
+// 62553E41-8A06-4CEF-8215-6033A5BE4B03 (RequestAccessAsync 6, GetAccessStatus
+// 7, GetNotificationsAsync 10). IVectorView<T>: get_Size slot 8.
+// GetAccessStatus: 0 unspecified, 1 allowed, 2 denied.
+
+/// How many Windows notifications the listener reported, and a flag for the
+/// loop to turn a change into a note.
+static WINDOWS_NOTIFS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(usize::MAX);
+static WINDOWS_NOTIFS_CHANGED: AtomicBool = AtomicBool::new(false);
+
+/// The number of toast notifications in the action centre, or None when the
+/// listener is not allowed.
+fn windows_notification_count() -> Option<usize> {
+    const IID_LISTENER_STATICS: Guid = Guid {
+        data1: 0xff61_23cf,
+        data2: 0x4386,
+        data3: 0x4aa3,
+        data4: [0xb7, 0x3d, 0xb8, 0x04, 0xe5, 0xb6, 0x3b, 0x23],
+    };
+    const IID_LISTENER: Guid = Guid {
+        data1: 0x6255_3e41,
+        data2: 0x8a06,
+        data3: 0x4cef,
+        data4: [0x82, 0x15, 0x60, 0x33, 0xa5, 0xbe, 0x4b, 0x03],
+    };
+    const IID_ASYNC_INFO: Guid = Guid {
+        data1: 0x0000_0036,
+        data2: 0x0000,
+        data3: 0x0000,
+        data4: [0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+    };
+    unsafe fn hstring(s: &str) -> Option<*mut c_void> {
+        let w: Vec<u16> = s.encode_utf16().collect();
+        let mut out: *mut c_void = null_mut();
+        if WindowsCreateString(w.as_ptr(), w.len() as u32, &mut out) < 0 {
+            None
+        } else {
+            Some(out)
+        }
+    }
+    unsafe fn release(p: *mut c_void) {
+        if p.is_null() {
+            return;
+        }
+        let vt = *(p as *const *const usize);
+        let r: unsafe extern "system" fn(*mut c_void) -> u32 = std::mem::transmute(*vt.add(2));
+        r(p);
+    }
+    unsafe fn wait_async(op: *mut c_void) -> Option<*mut c_void> {
+        if op.is_null() {
+            return None;
+        }
+        let vt = *(op as *const *const usize);
+        let qi: unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*vt.add(0));
+        let mut info: *mut c_void = null_mut();
+        if qi(op, &IID_ASYNC_INFO, &mut info) < 0 || info.is_null() {
+            return None;
+        }
+        let ivt = *(info as *const *const usize);
+        let get_status: unsafe extern "system" fn(*mut c_void, *mut i32) -> i32 =
+            std::mem::transmute(*ivt.add(7));
+        let mut status = 0i32;
+        for _ in 0..2000 {
+            if get_status(info, &mut status) < 0 || status != 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        release(info);
+        if status != 1 {
+            return None;
+        }
+        let get_results: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*vt.add(8));
+        let mut out: *mut c_void = null_mut();
+        if get_results(op, &mut out) < 0 {
+            return None;
+        }
+        Some(out)
+    }
+    unsafe {
+        let class =
+            hstring("Windows.UI.Notifications.Management.UserNotificationListener")?;
+        let mut statics: *mut c_void = null_mut();
+        let hr = RoGetActivationFactory(class, &IID_LISTENER_STATICS, &mut statics);
+        WindowsDeleteString(class);
+        if hr < 0 || statics.is_null() {
+            return None;
+        }
+        let svt = *(statics as *const *const usize);
+        let get_current: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*svt.add(6));
+        let mut listener: *mut c_void = null_mut();
+        let hr = get_current(statics, &mut listener);
+        release(statics);
+        if hr < 0 || listener.is_null() {
+            return None;
+        }
+        let lvt = *(listener as *const *const usize);
+        let get_access: unsafe extern "system" fn(*mut c_void, *mut i32) -> i32 =
+            std::mem::transmute(*lvt.add(7));
+        let mut access = 0i32;
+        get_access(listener, &mut access);
+        if access != 1 {
+            // ask once: the consent dialog is the user's to answer
+            let request: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+                std::mem::transmute(*lvt.add(6));
+            let mut op: *mut c_void = null_mut();
+            if request(listener, &mut op) >= 0 {
+                release(op);
+            }
+            release(listener);
+            return None;
+        }
+        let get_list: unsafe extern "system" fn(*mut c_void, i32, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*lvt.add(10));
+        let mut op: *mut c_void = null_mut();
+        let hr = get_list(listener, 1, &mut op); // NotificationKinds::Toast = 1
+        release(listener);
+        if hr < 0 {
+            return None;
+        }
+        let list = wait_async(op);
+        release(op);
+        let list = list?;
+        let vvt = *(list as *const *const usize);
+        let get_size: unsafe extern "system" fn(*mut c_void, *mut u32) -> i32 =
+            std::mem::transmute(*vvt.add(8));
+        let mut size: u32 = 0;
+        get_size(list, &mut size);
+        release(list);
+        Some(size as usize)
+    }
+}
+
 /// Draw an HICON into a 32x32 DIB and scale it to the 512x288 thumbnail a
 /// tray chip samples (`DrawIconEx` with `DI_NORMAL`).
 fn icon_rgba(hicon: isize) -> Option<Vec<u8>> {
@@ -4238,6 +4378,13 @@ fn main() {
                 }
             }
         }
+        let count = windows_notification_count();
+        if let Some(n) = count {
+            if WINDOWS_NOTIFS.swap(n, Ordering::SeqCst) != n {
+                WINDOWS_NOTIFS_CHANGED.store(true, Ordering::SeqCst);
+                println!("[shell] windows notifications: {n}");
+            }
+        }
         std::thread::sleep(Duration::from_secs(15));
     });
 
@@ -4399,6 +4546,16 @@ fn main() {
         }
 
         // a click on the notification card dismisses the newest note
+        if WINDOWS_NOTIFS_CHANGED.swap(false, Ordering::SeqCst) {
+            let n = WINDOWS_NOTIFS.load(Ordering::SeqCst);
+            notifications.push(bilva::notifications::Notification {
+                app: "Windows".into(),
+                title: format!("{n} notification(s) in the action centre"),
+                lifetime: 8.0,
+                age: 0.0,
+            });
+            sync_notify_element(notify_el, width as i32, notifications.items.len());
+        }
         if POWER_CHANGED.swap(false, Ordering::SeqCst) {
             notifications.push(bilva::notifications::Notification {
                 app: "Bilva".into(),

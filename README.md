@@ -204,7 +204,9 @@ turned back on without a reset) or run from source with `cargo run --release`.
   tray card with each icon (`DrawIconEx` → a 24 px chip) and its name.
   The widget card shows the date, the weather and, when something is playing,
   `Title - Artist` (GSMTC on a worker thread); the flyout has a volume bar and
-  a brightness bar.
+  a brightness bar. The notification panel carries Bilva's own events and the
+  Windows action-centre count (`UserNotificationListener`, after the user
+  allows access), not the toast text yet.
   Not implemented: the actions of the natural-language commands (they are
   parsed and printed).
 - The glass is primary-monitor only (the wallpaper now has one window per

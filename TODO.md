@@ -562,9 +562,15 @@ ever reaches the shell. Started on the shortest path it names.
   is `bilva::filesearch`. **The tray 2027-01-01:** `tray_icons()` via
   `ITrayNotify` (see the tray item), the menu-bar names and the tray card with
   icons. **Media 2027-01-02:** GSMTC `now_playing()` on a worker thread (see
-  the surfaces item). **Left:** notifications via `UserNotificationListener` —
-  it needs the user's consent (`RequestAccessAsync`) and a WinRT listener with
-  an event handler, so the panel still shows only Bilva's own events.
+  the surfaces item). **Notifications 2027-01-02:** `UserNotificationListener`
+  on the same worker thread: statics `FF6123CF-…` → `get_Current` (slot 6) →
+  listener `62553E41-…`: `GetAccessStatus` (7), `RequestAccessAsync` (6) when
+  not allowed (the consent dialog is the user's), `GetNotificationsAsync(1)`
+  (10, `NotificationKinds::Toast`) → `IVectorView.get_Size` (8); a change is
+  logged (`windows notifications: N`) and becomes a note
+  (`Windows: N notification(s) in the action centre`). The panel still shows
+  no per-app text: the toast XML (Visual → binding → text) needs the
+  NotificationVisual interfaces, not wired yet.
 - [x] **A right-click menu on the dock icon**: a glass card above the icon with
   two rows ("Close windows" — posts `WM_CLOSE` to every window of the app from
   the state store; "Hide from dock" — removes it from `DOCK_ORDER`, the dock
