@@ -4,7 +4,9 @@
 #   .\scripts\run.ps1
 #   .\scripts\run.ps1 -Separate   two processes: bilva-wallpaper and the shell
 #   .\scripts\run.ps1 -Trace      milestone trace lines ([trace] ...) in the log
-param([switch]$Separate, [switch]$Trace)
+#   .\scripts\run.ps1 -Static     no wallpaper host at all: the shell over the
+#                                  static desktop wallpaper (image.webp)
+param([switch]$Separate, [switch]$Trace, [switch]$Static)
 if ($Trace) { $env:BILVA_TRACE = "1" }
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -33,6 +35,14 @@ if ($Separate) {
     Write-Host "building bilva-wallpaper (release)..."
     Push-Location (Join-Path $root "bilva-wallpaper"); cargo build --release --bin bilva-wallpaper; $code = $LASTEXITCODE; Pop-Location
     if ($code -ne 0) { Write-Host "bilva-wallpaper build failed"; exit $code }
+}
+
+if ($Static) {
+    # no wallpaper host: the shell draws over the desktop's own wallpaper
+    $env:BILVA_WALLPAPER_IN_SHELL = "0"
+    Write-Host "starting the glass shell over the static wallpaper (Ctrl+C to stop)..."
+    & $shell
+    exit $LASTEXITCODE
 }
 
 if (-not $Separate) {
