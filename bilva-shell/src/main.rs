@@ -1660,15 +1660,18 @@ fn fetch_weather() -> Option<String> {
         fn WinHttpCloseHandle(handle: *mut c_void) -> i32;
     }
     unsafe {
+        bilva::trace!("weather: WinHttpOpen");
         let session = WinHttpOpen(wide("Bilva/0.1").as_ptr(), 0, null(), null(), 0);
         if session.is_null() {
             return None;
         }
+        bilva::trace!("weather: WinHttpConnect");
         let connect = WinHttpConnect(session, wide("wttr.in").as_ptr(), 80, 0);
         if connect.is_null() {
             WinHttpCloseHandle(session);
             return None;
         }
+        bilva::trace!("weather: WinHttpOpenRequest");
         let request = WinHttpOpenRequest(
             connect,
             wide("GET").as_ptr(),
@@ -1679,10 +1682,12 @@ fn fetch_weather() -> Option<String> {
             0,
         );
         let mut out = None;
+        bilva::trace!("weather: WinHttpSendRequest");
         if !request.is_null()
             && WinHttpSendRequest(request, null(), 0, null_mut(), 0, 0, 0) != 0
             && WinHttpReceiveResponse(request, null_mut()) != 0
         {
+            bilva::trace!("weather: reading the body");
             let mut body: Vec<u8> = Vec::new();
             loop {
                 let mut buf = [0u8; 4096];
@@ -1702,14 +1707,18 @@ fn fetch_weather() -> Option<String> {
                     break;
                 }
             }
+            bilva::trace!("weather: read {} bytes, parsing", body.len());
             let text = String::from_utf8_lossy(&body);
             out = bilva::weather::parse_wttr(&text).map(|w| w.line());
+            bilva::trace!("weather: parsed");
         }
+        bilva::trace!("weather: closing the handles");
         if !request.is_null() {
             WinHttpCloseHandle(request);
         }
         WinHttpCloseHandle(connect);
         WinHttpCloseHandle(session);
+        bilva::trace!("weather: done");
         out
     }
 }
