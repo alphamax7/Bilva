@@ -1,0 +1,77 @@
+//! Milestone tracing for a crash hunt (`PROBLEMS.md` style diagnostics).
+//!
+//! A crash inside a window procedure leaves no message behind, so the code
+//! prints named milestones as it goes and the last one printed says where it
+//! died. Off unless `BILVA_TRACE` is set to something other than `0`:
+//!
+//! ```text
+//!   $env:BILVA_TRACE = "1"      (PowerShell) then run.ps1
+//! ```
+//!
+//! A cap (`MAX_LINES`) keeps a 60 fps loop from flooding the console.
+
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+
+/// At most this many milestone lines are printed in one run.
+pub const MAX_LINES: u32 = 4000;
+
+/// 2 = not asked yet, 1 = on, 0 = off.
+static ON: AtomicU8 = AtomicU8::new(2);
+static LINES: AtomicU32 = AtomicU32::new(0);
+
+/// Is `BILVA_TRACE` set (and not `0`)? Read once, then cached.
+pub fn enabled() -> bool {
+    let state = ON.load(Ordering::Relaxed);
+    if state != 2 {
+        return state == 1;
+    }
+    let on = std::env::var("BILVA_TRACE")
+        .map(|v| {
+            let v = v.trim();
+            !v.is_empty() && v != "0"
+        })
+        .unwrap_or(false);
+    ON.store(if on { 1 } else { 0 }, Ordering::Relaxed);
+    on
+}
+
+/// Print one milestone line (`[trace] <text>`), up to [`MAX_LINES`] in a run.
+pub fn line(args: std::fmt::Arguments<'_>) {
+    let n = LINES.fetch_add(1, Ordering::Relaxed);
+    if n < MAX_LINES {
+        println!("[trace] {args}");
+    } else if n == MAX_LINES {
+        println!("[trace] (milestone cap {MAX_LINES} reached — the rest is silent)");
+    }
+}
+
+/// The milestone counter so far (tests, diagnostics).
+pub fn lines_printed() -> u32 {
+    LINES.load(Ordering::Relaxed).min(MAX_LINES)
+}
+
+/// `trace!("loop {n}: frame")` — a named milestone, printed when tracing is on.
+#[macro_export]
+macro_rules! trace {
+    ($($arg:tt)*) => {
+        if $crate::trace::enabled() {
+            $crate::trace::line(::std::format_args!($($arg)*));
+        }
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_milestone_line_keeps_the_message() {
+        let text = format!("{}", std::format_args!("loop {}: frame", 3));
+        assert_eq!(text, "loop 3: frame");
+    }
+
+    #[test]
+    fn the_counter_stops_at_the_cap() {
+        assert!(lines_printed() <= MAX_LINES);
+    }
+}

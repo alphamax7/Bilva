@@ -3,7 +3,9 @@
 # device (one event loop, one adapter). Run from the repository root:
 #   .\scripts\run.ps1
 #   .\scripts\run.ps1 -Separate   two processes: bilva-wallpaper and the shell
-param([switch]$Separate)
+#   .\scripts\run.ps1 -Trace      milestone trace lines ([trace] ...) in the log
+param([switch]$Separate, [switch]$Trace)
+if ($Trace) { $env:BILVA_TRACE = "1" }
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 

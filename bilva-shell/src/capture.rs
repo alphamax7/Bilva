@@ -371,6 +371,7 @@ impl Capture {
         out: &mut Vec<u8>,
         avoid: &[(i32, i32, i32, i32)],
     ) -> Option<(u32, u32)> {
+        bilva::trace!("capture: grab");
         // after a failed reopen the duplication is null: try again, never deref it
         if self.duplication.is_null() {
             self.reopen();

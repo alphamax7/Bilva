@@ -48,6 +48,7 @@ pub mod slot;
 pub mod startmenu;
 pub mod state;
 pub mod text;
+pub mod trace;
 pub mod tiling;
 pub mod tokens;
 pub mod weather;

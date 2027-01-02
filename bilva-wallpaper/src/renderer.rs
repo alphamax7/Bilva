@@ -836,6 +836,7 @@ impl Renderer {
 
     /// Copy the finished frame back to the CPU as RGBA8 (1920 * 1080 * 4).
     pub fn read_pixels(&mut self) -> Vec<u8> {
+        bilva::trace!("renderer: read_pixels");
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

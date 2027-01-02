@@ -570,6 +570,7 @@ impl GlassRenderer {
     /// Upload only a sub-rectangle of the backdrop (the cached-acrylic dirty
     /// patch): `rgba` is `w × h` RGBA pixels for the rect at (x, y).
     pub fn update_backdrop_region(&mut self, x: u32, y: u32, w: u32, h: u32, rgba: &[u8]) {
+        bilva::trace!("glass: update_backdrop_region {x},{y} {w}x{h}");
         if w == 0 || h == 0 || x + w > self.width || y + h > self.height {
             return;
         }
@@ -606,6 +607,7 @@ impl GlassRenderer {
     }
 
     pub fn set_backdrop(&mut self, rgba: &[u8]) {
+        bilva::trace!("glass: set_backdrop {} bytes", rgba.len());
         assert_eq!(rgba.len(), (self.width * self.height * 4) as usize);
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -632,6 +634,7 @@ impl GlassRenderer {
     /// with `u.k.x > 0.5` refract this texture instead of the captured
     /// desktop — no capture involved.
     pub fn set_wallpaper(&mut self, rgba: &[u8], width: u32, height: u32) {
+        bilva::trace!("glass: set_wallpaper {width}x{height} ({} bytes)", rgba.len());
         assert_eq!(rgba.len(), (width * height * 4) as usize);
         assert!(width > 0 && height > 0);
         // same size: reuse the texture and just write into it
@@ -738,6 +741,7 @@ impl GlassRenderer {
     /// Upload one overview thumbnail (layer 0..8, 512x288, RGBA). An item
     /// with `u.k.y = layer + 1` shows it instead of the backdrop.
     pub fn set_thumbnail(&mut self, layer: u32, w: u32, h: u32, rgba: &[u8]) {
+        bilva::trace!("glass: set_thumbnail layer {layer} {w}x{h}");
         if layer >= 8 || w == 0 || h == 0 || w > 512 || h > 288 {
             return;
         }
@@ -917,6 +921,7 @@ impl GlassRenderer {
         flows: Option<&[FlowParams]>,
         clear: bool,
     ) {
+        bilva::trace!("glass: draw_items_flow_to {} items", items.len());
         let screen = [self.width, self.height];
         let mut cleared = !clear;
         if flows.is_none() {

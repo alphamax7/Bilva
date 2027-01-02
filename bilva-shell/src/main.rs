@@ -4752,6 +4752,7 @@ fn main() {
                 break;
             }
         };
+        bilva::trace!("loop {loop_trace}: frame acquired");
         // No per-frame capture: the overlay is visible now, and an excluded
         // window blacks out its area in the capture. The backdrop stays the
         // one taken before the glass appeared.
@@ -5157,6 +5158,7 @@ fn main() {
         }
 
         // the weather: a 10-minute refresh, blocking on the poll only
+        bilva::trace!("loop {loop_trace}: weather");
         if poll_due {
             let due = WEATHER_UNTIL
                 .lock()
@@ -5176,6 +5178,7 @@ fn main() {
         }
 
         // the Wi-Fi status: a cached 5 s refresh (WlanQueryInterface is slow)
+        bilva::trace!("loop {loop_trace}: wifi");
         if poll_due {
             let due = WIFI_UNTIL
                 .lock()
@@ -5317,6 +5320,7 @@ fn main() {
         }
 
         // the dock magnifies around the pointer
+        bilva::trace!("loop {loop_trace}: dock");
         let mut pointer = Point { x: 0, y: 0 };
         unsafe { GetCursorPos(&mut pointer) };
         // Spike H: the live wallpaper from the host, and the dock refracts it.
@@ -5342,6 +5346,7 @@ fn main() {
         }
 
         // the start menu rows follow the panel's visibility
+        bilva::trace!("loop {loop_trace}: start rows");
         let start_open = START_OPEN.load(Ordering::SeqCst);
         if start_open != start_rows_shown {
             start_rows_shown = start_open;
@@ -5434,6 +5439,7 @@ fn main() {
         hover_anim.set(if any_hover { 1.0 } else { 0.0 });
         let hover_a = hover_anim.step(frame_dt);
         // the calendar widget: today's date on the widget card (atlas row 28)
+        bilva::trace!("loop {loop_trace}: calendar");
         {
             let (wx, wy) = bilva::widgets::snap(
                 widget_pos[0],
@@ -5647,6 +5653,7 @@ fn main() {
             let flyout_anim_start = frame_items.len();
             if FLYOUT_OPEN.load(Ordering::SeqCst) {
                 // the volume flyout: placed above the tray icon (bottom right)
+        bilva::trace!("loop {loop_trace}: volume flyout");
                 let tray = [width as i32 - 60, height as i32 - 40, 24, 24];
                 let r =
                     bilva::flyouts::place_above(tray, [320, 90], [width as i32, height as i32], 8);
@@ -5692,6 +5699,7 @@ fn main() {
         }
 
         // the app switcher: the state store's windows, a click brings one to
+        bilva::trace!("loop {loop_trace}: app switcher");
         // the front
         switch_anim.set(if SWITCH_OPEN.load(Ordering::SeqCst) {
             1.0
@@ -5853,6 +5861,7 @@ fn main() {
         }
 
         // the tray card: the icon texts ITrayNotify reported, one row each
+        bilva::trace!("loop {loop_trace}: tray card");
         tray_anim.set(if TRAY_OPEN.load(Ordering::SeqCst) {
             1.0
         } else {
@@ -5924,6 +5933,7 @@ fn main() {
         }
 
         // the lock screen: a full-screen card with the clock
+        bilva::trace!("loop {loop_trace}: lock screen");
         lock_anim.set(if LOCK_OPEN.load(Ordering::SeqCst) {
             1.0
         } else {
@@ -6530,6 +6540,7 @@ fn main() {
         }
 
         if performance_mode {
+        bilva::trace!("loop {loop_trace}: performance mode");
             // u.k.w = 1: the shader's 8-tap performance path
             for p in frame_items.iter_mut() {
                 p.k[3] = 1.0;

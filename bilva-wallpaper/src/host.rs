@@ -49,6 +49,7 @@ const MAP_NAME: &str = "Local\\BilvaWallpaper";
 static MAP_VIEW: AtomicIsize = AtomicIsize::new(0);
 
 fn publish_frame(frame: &[u8]) {
+    bilva::trace!("host: publish {} bytes", frame.len());
     unsafe {
         let mut view = MAP_VIEW.load(Ordering::SeqCst) as *mut c_void;
         if view.is_null() {
