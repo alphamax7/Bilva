@@ -3490,6 +3490,20 @@ fn main() {
         println!("[shell] PANIC: {info}");
     }));
 
+    // The shell's frame is huge (one function, the whole frontend) and the
+    // wallpaper host adds Win32 calls under it when it runs in this process.
+    // On the default 1 MB main-thread stack that ended in 0xC0000409 (a
+    // stack-cookie fastfail) inside whatever Win32 call came next, so the
+    // work runs on a thread with a 16 MB stack.
+    let shell = std::thread::Builder::new()
+        .name("bilva-shell".into())
+        .stack_size(16 * 1024 * 1024)
+        .spawn(shell_main)
+        .expect("spawn the shell thread");
+    let _ = shell.join();
+}
+
+fn shell_main() {
     println!("[bilva] build {}", build_version());
     if std::env::args().any(|a| a == "--prefer-integrated") {
         prefer_integrated();
