@@ -217,7 +217,7 @@ pub(crate) fn round_foreground(own: &[Hwnd]) {
             // a non-elevated shell cannot touch an elevated window: skip it
             // and say so once (the policy for elevated windows)
             if hr != 0 {
-                let last = ROUND_REFUSED.swap(fg as isize, Ordering::SeqCst);
+                let last = SHELL.round_refused.swap(fg as isize, Ordering::SeqCst);
                 if last != fg as isize {
                     println!(
                         "[shell] rounded corners refused for {fg:p} (elevated window?) — skipped"
@@ -276,14 +276,14 @@ pub(crate) fn menu_bar_text(title: &str, menus: &[String], clock: &str) -> Strin
 /// The menu bar's status labels (atlas rows 39..=42): tray, wifi, battery,
 /// clock. The drawing block and the atlas block both use these.
 pub(crate) fn tray_status_label() -> String {
-    match TRAY_ICONS.lock() {
+    match SHELL.tray_icons.lock() {
         Ok(icons) if !icons.is_empty() => icons[0].chars().take(8).collect(),
         _ => "tray 0".into(),
     }
 }
 
 pub(crate) fn wifi_status_label() -> String {
-    match WIFI_CACHE.lock().ok().and_then(|c| c.clone()) {
+    match SHELL.wifi_cache.lock().ok().and_then(|c| c.clone()) {
         Some((ssid, _)) => ssid.chars().take(12).collect::<String>(),
         None if online() => "wifi".into(),
         None => "offline".into(),
@@ -326,7 +326,7 @@ pub(crate) fn foreground_icon(hwnd: Hwnd) -> isize {
 /// The foreground window's title (the menu bar shows it next to the clock).
 pub(crate) fn foreground_title() -> String {
     // read from the state store, which the window events keep fresh
-    if let Ok(guard) = STATE.lock() {
+    if let Ok(guard) = SHELL.state.lock() {
         if let Some(st) = guard.as_ref() {
             let t = st.focused_title();
             if !t.is_empty() {

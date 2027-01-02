@@ -368,7 +368,7 @@ pub(crate) fn grab_for_screenshot(
     hwnd: Hwnd,
     avoid_if_visible: &[(i32, i32, i32, i32)],
 ) {
-    let was_excluded = OVERLAY_EXCLUDED.load(Ordering::SeqCst);
+    let was_excluded = SHELL.overlay_excluded.load(Ordering::SeqCst);
     if was_excluded {
         unsafe { SetWindowDisplayAffinity(hwnd, 0) }; // WDA_NONE: visible to the capture
         std::thread::sleep(Duration::from_millis(60));

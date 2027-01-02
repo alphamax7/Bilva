@@ -163,7 +163,7 @@ pub(crate) fn dir_entries(dir: &std::path::Path) -> Vec<bilva::filemanager::Entr
                 .collect()
         })
         .unwrap_or_default();
-    let key = match FILE_SORT.load(Ordering::SeqCst) {
+    let key = match SHELL.file_sort.load(Ordering::SeqCst) {
         1 => bilva::filemanager::SortKey::Size,
         2 => bilva::filemanager::SortKey::Kind,
         _ => bilva::filemanager::SortKey::Name,

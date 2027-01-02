@@ -24,6 +24,9 @@ use bilva_glass::{FlowParams, GlassParams, GlassRenderer};
 mod capture;
 use capture::Capture;
 
+mod state;
+use state::SHELL;
+
 mod atlas;
 mod items;
 mod shell;
@@ -41,7 +44,6 @@ use sources::*;
 use win::*;
 use winrt::*;
 use wndprocs::*;
-
 
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_EX_TOPMOST: u32 = 0x0000_0008;
@@ -70,10 +72,6 @@ const VK_P: u32 = 0x50;
 const VK_SNAPSHOT: u32 = 0x2C;
 const MOD_SHIFT: u32 = 0x0004;
 
-/// Ctrl+Alt+S asks for a screenshot of the last captured desktop.
-static SCREENSHOT_REQUESTED: AtomicBool = AtomicBool::new(false);
-/// Ctrl+Alt+W asks for a screenshot of just the foreground window.
-static WINDOW_SHOT_REQUESTED: AtomicBool = AtomicBool::new(false);
 const HOTKEY_SHOT_WINDOW: i32 = 9;
 const VK_W: u32 = 0x57;
 /// Ctrl+Alt+B: go up one directory in the file panel.
@@ -104,12 +102,6 @@ const VK_T: u32 = 0x54;
 const VK_Y: u32 = 0x59;
 const VK_K: u32 = 0x4B;
 
-/// The file panel's sort column.
-static FILE_SORT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// The file panel's tabs (directories) and which one is shown.
-static FILE_TABS: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
-static FILE_TAB: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_CAPTURECHANGED: u32 = 0x0215;
@@ -119,21 +111,10 @@ const WM_CAPTURECHANGED: u32 = 0x0215;
 /// instead (the ModernFlyouts idea — a WinEvent hook, PROBLEMS.md §9).
 const EVENT_OBJECT_SHOW: u32 = 0x8002;
 const WINEVENT_OUTOFCONTEXT: u32 = 0x0000;
-static OSD_HOOK: AtomicIsize = AtomicIsize::new(0);
-
-
-/// The area-selection drag: where it started, the rectangle so far, and the
-/// rectangle to save when the button is released.
-static SELECT_START: std::sync::Mutex<Option<[i32; 2]>> = std::sync::Mutex::new(None);
-static SELECT_RECT: std::sync::Mutex<Option<[i32; 4]>> = std::sync::Mutex::new(None);
-static SELECT_DONE: AtomicBool = AtomicBool::new(false);
-static SELECTOR_HWND: AtomicIsize = AtomicIsize::new(0);
-
 
 /// Ctrl+Alt+O toggles the window overview.
 const HOTKEY_OVERVIEW: i32 = 4;
 const VK_O: u32 = 0x4F;
-static OVERVIEW_OPEN: AtomicBool = AtomicBool::new(false);
 
 /// Ctrl+Alt+V flyout, Ctrl+Alt+M start menu, Ctrl+Alt+F file panel,
 /// Ctrl+Alt+Shift+Q the escape hatch (PROBLEMS.md §12: always quits).
@@ -149,14 +130,6 @@ const VK_X: u32 = 0x58;
 const WM_CLOSE: u32 = 0x0010;
 const WM_DESTROY: u32 = 0x0002;
 const WM_QUIT: u32 = 0x0012;
-static FLYOUT_OPEN: AtomicBool = AtomicBool::new(false);
-/// When the OSD-triggered flyout closes by itself.
-static FLYOUT_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-static START_OPEN: AtomicBool = AtomicBool::new(false);
-static FILES_OPEN: AtomicBool = AtomicBool::new(false);
-
-/// Alt+Space toggles the quick search panel.
-static SEARCH_OPEN: AtomicBool = AtomicBool::new(false);
 
 const SW_HIDE: i32 = 0;
 const SW_SHOWNOACTIVATE: i32 = 4;
@@ -168,25 +141,18 @@ const SWP_NOMOVE: u32 = 0x0002;
 const SWP_NOACTIVATE: u32 = 0x0010;
 const PM_REMOVE: u32 = 0x0001;
 
-
 const ABM_NEW: u32 = 0;
 const ABM_REMOVE: u32 = 1;
 const ABM_QUERYPOS: u32 = 2;
 const ABM_SETPOS: u32 = 3;
 const ABE_TOP: u32 = 1;
 
-
 const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
 const WTS_SESSION_LOCK: usize = 0x7;
 const WTS_SESSION_UNLOCK: usize = 0x8;
 const WM_POWERBROADCAST: u32 = 0x0218;
-/// Set by the power broadcast: the loop turns it into a notification.
-static POWER_CHANGED: AtomicBool = AtomicBool::new(false);
 /// `WM_DISPLAYCHANGE`: a monitor was added, removed or resized.
 const WM_DISPLAYCHANGE: u32 = 0x007E;
-/// The `TaskbarCreated` message id (`RegisterWindowMessageW`) — Explorer
-/// restarted, so the app bar registration has to be redone.
-static TASKBAR_CREATED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 const PBT_POWERSETTINGCHANGE: usize = 0x8013;
 
 /// GUID_ACDC_POWER_SOURCE {5d3e9a59-e9d5-4b00-a6bd-ff34ff516548}
@@ -196,7 +162,6 @@ const GUID_ACDC_POWER_SOURCE: Guid = Guid {
     data3: 0x4b00,
     data4: [0xa6, 0xbd, 0xff, 0x34, 0xff, 0x51, 0x65, 0x48],
 };
-
 
 unsafe extern "system" fn on_unhandled_exception(ep: *mut ExceptionPointers) -> i32 {
     // the shell hides the taskbar while it runs: a crash must not leave the
@@ -284,18 +249,14 @@ unsafe extern "system" fn on_unhandled_exception(ep: *mut ExceptionPointers) -> 
     0 // EXCEPTION_CONTINUE_SEARCH: the process still dies as Windows expects
 }
 
-/// Set by the console handler on Ctrl+C: the loop leaves through its cleanup.
-static CTRL_C: AtomicBool = AtomicBool::new(false);
-
 unsafe extern "system" fn on_console_ctrl(kind: u32) -> i32 {
     // 0 = CTRL_C_EVENT, 1 = CTRL_BREAK_EVENT
     if kind == 0 || kind == 1 {
-        CTRL_C.store(true, Ordering::SeqCst);
+        SHELL.ctrl_c.store(true, Ordering::SeqCst);
         return 1;
     }
     0
 }
-
 
 /// The apps the dock and the start menu launch.
 const APPS: [(&str, &str); 6] = [
@@ -313,9 +274,7 @@ const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
 const DWMWA_CLOAKED: u32 = 14;
 const DWMWCP_ROUND: u32 = 2;
 
-
 const MF_BYPOSITION: u32 = 0x0400;
-
 
 /// The text atlas: `TEXT_ROWS` rows of 512x128 SDF, one row per label.
 /// Row 0 is the menu-bar text, 1..=6 the start menu, 7..=14 the settings,
@@ -323,11 +282,6 @@ const MF_BYPOSITION: u32 = 0x0400;
 /// 27 the lock screen clock, 28 the date, 29 the weather, 30..=37 the tray
 /// card, 38 the music line, 39..=42 the status labels, 44..=53 the file panel.
 const TEXT_ROWS: usize = 54;
-
-
-/// The foreground window whose icon is in thumbnail layer 8 (0 = none yet).
-static MENU_ICON_HWND: AtomicIsize = AtomicIsize::new(0);
-
 
 unsafe impl Sync for NotifyCb {}
 static NOTIFY_CB_VTBL: NotifyCbVtbl = NotifyCbVtbl {
@@ -339,29 +293,6 @@ static NOTIFY_CB_VTBL: NotifyCbVtbl = NotifyCbVtbl {
 static NOTIFY_CB: NotifyCb = NotifyCb {
     vtbl: &NOTIFY_CB_VTBL,
 };
-
-/// The tray icon texts collected from the callback.
-static TRAY_ICONS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-/// The tray icons' HICONs, in the same order as `TRAY_ICONS`.
-static TRAY_HICONS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
-
-
-/// The now-playing line the widget shows ("Title - Artist"), empty when
-/// nothing is playing.
-static MUSIC_TEXT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-
-
-/// How many Windows notifications the listener reported, and a flag for the
-/// loop to turn a change into a note.
-static WINDOWS_NOTIFS: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
-static WINDOWS_NOTIFS_CHANGED: AtomicBool = AtomicBool::new(false);
-
-
-/// The weather widget's line, refreshed every 10 minutes with a plain HTTP
-/// GET to wttr.in (`?format=j1`) over WinHTTP; empty until the first reply.
-static WEATHER_TEXT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-
 
 /// Everything's DLL search (the Flow Launcher path): the SDK exports are
 /// loaded by name, so no DLL is needed at build time and a machine without
@@ -461,7 +392,6 @@ fn everything_search(query: &str, limit: usize) -> Option<Vec<String>> {
     }
 }
 
-
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -474,82 +404,23 @@ unsafe extern "system" fn collect_window(hwnd: Hwnd, lparam: isize) -> i32 {
     1
 }
 
-
-/// A click on the notification card dismisses the newest note.
-static NOTIFY_CLICKED: AtomicBool = AtomicBool::new(false);
-
 /// Spike H: the live wallpaper frame shared by the wallpaper host
 /// (`Local\BilvaWallpaper`: 16-byte header + RGBA pixels).
 const WALLPAPER_MAP: &str = "Local\\BilvaWallpaper";
-static WALLPAPER_VIEW: AtomicIsize = AtomicIsize::new(0);
-static WALLPAPER_COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-
-/// The directory the file panel shows (the process cwd is never changed).
-/// The shell's view of the desktop, fed by window events (bilva::state).
-static STATE: std::sync::Mutex<Option<bilva::state::ShellState>> = std::sync::Mutex::new(None);
-/// A window event arrived: the state needs a refresh.
-static STATE_DIRTY: AtomicBool = AtomicBool::new(true);
-/// The overlay handle, for the event callback to post to.
-static SHELL_HWND: AtomicIsize = AtomicIsize::new(0);
 const WM_APP_STATE: u32 = 0x8001;
 const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
 const EVENT_OBJECT_CREATE: u32 = 0x8000;
 const EVENT_OBJECT_DESTROY: u32 = 0x8001;
 const EVENT_OBJECT_NAMECHANGE: u32 = 0x800C;
 
-
-/// The window whose corner request was last refused (log once per window).
-static ROUND_REFUSED: AtomicIsize = AtomicIsize::new(0);
-
-/// Set by the pause rule (full-screen app, lock screen).
-static PAUSED: AtomicBool = AtomicBool::new(false);
-/// The windows were hidden by the pause rule.
-static HIDDEN_FOR_PAUSE: AtomicBool = AtomicBool::new(false);
-
-static FILE_DIR: std::sync::Mutex<std::path::PathBuf> =
-    std::sync::Mutex::new(std::path::PathBuf::new());
-
-/// What has been typed in the quick search.
-static SEARCH_QUERY: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-/// The search input window (it takes the keyboard focus while search is open).
-static SEARCH_HWND: AtomicIsize = AtomicIsize::new(0);
 const WM_CHAR: u32 = 0x0102;
 const WM_KEYDOWN: u32 = 0x0100;
 const VK_RETURN: usize = 0x0D;
 const VK_ESCAPE: usize = 0x1B;
 const VK_DOWN_KEY: usize = 0x28;
 const VK_UP_KEY: usize = 0x26;
-/// The selected row of the search results (arrow keys move it, Enter opens it).
-static SEARCH_SEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-
-/// The Wi-Fi status, cached: the WlanQueryInterface call takes ~200 ms, so it
-/// is cached for 5 s (the poll itself runs every 500 ms), never read per frame.
-static WIFI_CACHE: std::sync::Mutex<Option<(String, u32)>> = std::sync::Mutex::new(None);
-static WIFI_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-
-/// The app switcher (Ctrl+Alt+Tab): a card listing the open windows from the
-/// state store; a click brings the window to the front.
-static SWITCH_OPEN: AtomicBool = AtomicBool::new(false);
-static SWITCH_CLICK: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
-static SWITCH_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
-/// The window handles shown in the switcher, in row order.
-static SWITCH_LIST: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
-/// The lock screen (Ctrl+Alt+L): a full-screen card with the clock.
-static LOCK_OPEN: AtomicBool = AtomicBool::new(false);
-/// The magnifier (Ctrl+Alt+Z): a lens that follows the pointer (shape 5).
-static LOUPE_OPEN: AtomicBool = AtomicBool::new(false);
-/// The tray card (Ctrl+Alt+N): the tray icon texts as rows.
-static TRAY_OPEN: AtomicBool = AtomicBool::new(false);
-
-
-/// PC Settings: the surface that edits `bilva.toml` from inside the app.
-static SETTINGS_OPEN: AtomicBool = AtomicBool::new(false);
-static SETTINGS_CLICK: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
-static SETTINGS_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
 /// The eight glass numbers the settings rows change, in row order.
 const SETTINGS_ROWS: [&str; 8] = [
     "Refraction",
@@ -562,75 +433,10 @@ const SETTINGS_ROWS: [&str; 8] = [
     "Softness",
 ];
 
-/// The settings row under the pointer, or MAX.
-static SETTINGS_HOVER: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
-/// The settings row right-clicked: put that number back to its default.
-static SETTINGS_RCLICK: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
-/// The switcher row under the pointer, or MAX.
-static SWITCH_HOVER: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
-
-
-/// The start menu row element windows and the index clicked.
-static START_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
-static START_CLICK: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
-
-/// The start menu row the pointer is over (a hover highlight), or MAX.
-static START_HOVER: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
-/// The start menu row the arrow keys have selected (a focused window is not
-/// needed: the loop polls `GetAsyncKeyState` while the menu is open).
-static START_SEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-/// The start menu row right-clicked: hide that app from the dock.
-static START_RCLICK: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
-/// The settings row the arrow keys have selected, and the switcher row.
-static SETTINGS_SEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-static SWITCH_SEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-
 const TME_LEAVE: u32 = 0x0000_0002;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
-
-/// The dock's press/drag state and the display order of the apps.
-static DOCK_PRESSED: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
-static DOCK_DRAG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
-static DOCK_DRAG_START: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
-static DOCK_ORDER: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
-
-/// The dock's right-click menu: the slot it is open for, the row clicked and
-/// the two row windows.
-static DOCK_MENU: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
-static DOCK_MENU_CLICK: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
-static DOCK_MENU_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
-/// When the menu closes by itself (a few seconds without a click).
-static DOCK_MENU_UNTIL: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 const DOCK_MENU_ROWS: [&str; 2] = ["Close windows", "Hide from dock"];
-
-/// The dock menu row under the pointer, or MAX.
-static DOCK_MENU_HOVER: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(usize::MAX);
-
-
-/// The dock element windows, in dock order, and the index clicked.
-static DOCK_HWNDS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
-static DOCK_CLICK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
-
-
-/// The notification bubble's pull: the pointer drags it down and the panel
-/// melts out of it (BubuOS's PSPull). 0 = not pulling.
-static NOTIFY_PULL: AtomicI32 = AtomicI32::new(0);
-/// Right-click on the bubble: dismiss all of them.
-static NOTIFY_DISMISS_ALL: AtomicBool = AtomicBool::new(false);
-static NOTIFY_PULL_START: AtomicI32 = AtomicI32::new(0);
-
 
 /// WDA_EXCLUDEFROMCAPTURE — measured 2027-01-01 on this machine: an excluded
 /// window (layered or a DComp swap chain) leaves the **desktop** in the
@@ -638,13 +444,7 @@ static NOTIFY_PULL_START: AtomicI32 = AtomicI32::new(0);
 /// and the backdrop stays live behind it.
 const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
 
-/// Did the overlay accept `WDA_EXCLUDEFROMCAPTURE`? If not, the refresh skips
-/// the glass rectangles instead (the old behaviour).
-static OVERLAY_EXCLUDED: AtomicBool = AtomicBool::new(false);
-
-
 const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
-
 
 fn main() {
     // a panic inside the window procedures aborts the process: print it on
@@ -717,7 +517,6 @@ fn main() {
     }
     println!("[shell] exit code {code}");
 }
-
 
 #[cfg(test)]
 mod tests {

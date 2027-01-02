@@ -64,10 +64,10 @@ pub(crate) unsafe extern "system" fn cb_notify(_this: *mut NotifyCb, _event: u32
     if text.is_empty() {
         return;
     }
-    if let Ok(mut v) = TRAY_ICONS.lock() {
+    if let Ok(mut v) = SHELL.tray_icons.lock() {
         if !v.contains(&text) {
             v.push(text);
-            if let Ok(mut h) = TRAY_HICONS.lock() {
+            if let Ok(mut h) = SHELL.tray_hicons.lock() {
                 h.push((*item).h_icon as isize);
             }
         }
@@ -379,7 +379,7 @@ pub(crate) fn windows_notification_count() -> Option<usize> {
 }
 
 /// Ask Explorer for the tray icons through ITrayNotify; returns how many were
-/// collected (the texts are in `TRAY_ICONS`).
+/// collected (the texts are in `SHELL.tray_icons`).
 pub(crate) fn tray_icons() -> usize {
     #[link(name = "ole32")]
     extern "system" {
@@ -434,5 +434,5 @@ pub(crate) fn tray_icons() -> usize {
         }
         release(obj);
     }
-    TRAY_ICONS.lock().map(|v| v.len()).unwrap_or(0)
+    SHELL.tray_icons.lock().map(|v| v.len()).unwrap_or(0)
 }

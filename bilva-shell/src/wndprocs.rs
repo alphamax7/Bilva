@@ -33,8 +33,8 @@ pub(crate) unsafe extern "system" fn osd_hook(
         return;
     }
     ShowWindowAsync(hwnd, SW_HIDE);
-    FLYOUT_OPEN.store(true, Ordering::SeqCst);
-    if let Ok(mut until) = FLYOUT_UNTIL.lock() {
+    SHELL.flyout_open.store(true, Ordering::SeqCst);
+    if let Ok(mut until) = SHELL.flyout_until.lock() {
         *until = Some(std::time::Instant::now() + Duration::from_secs(3));
     }
     println!("[shell] system OSD \"{title}\" replaced by the glass flyout");
@@ -76,18 +76,18 @@ pub(crate) unsafe extern "system" fn selector_wndproc(
     lparam: isize,
 ) -> isize {
     if msg == WM_LBUTTONDOWN {
-        if let Ok(mut st) = SELECT_START.lock() {
+        if let Ok(mut st) = SHELL.select_start.lock() {
             *st = Some(mouse_xy(lparam));
         }
         SetCapture(hwnd);
         return 0;
     }
     if msg == WM_MOUSEMOVE {
-        if let Ok(st) = SELECT_START.lock() {
+        if let Ok(st) = SHELL.select_start.lock() {
             if let Some(a) = *st {
                 let b = mouse_xy(lparam);
                 let screen = [GetSystemMetrics(0), GetSystemMetrics(1)];
-                if let Ok(mut r) = SELECT_RECT.lock() {
+                if let Ok(mut r) = SHELL.select_rect.lock() {
                     *r = bilva::screenshots::drag_rect(a, b, screen);
                 }
             }
@@ -95,14 +95,14 @@ pub(crate) unsafe extern "system" fn selector_wndproc(
         return 0;
     }
     if msg == WM_LBUTTONUP {
-        if let Ok(mut st) = SELECT_START.lock() {
+        if let Ok(mut st) = SHELL.select_start.lock() {
             if let Some(a) = *st {
                 let b = mouse_xy(lparam);
                 let screen = [GetSystemMetrics(0), GetSystemMetrics(1)];
-                if let Ok(mut r) = SELECT_RECT.lock() {
+                if let Ok(mut r) = SHELL.select_rect.lock() {
                     *r = bilva::screenshots::drag_rect(a, b, screen);
                 }
-                SELECT_DONE.store(true, Ordering::SeqCst);
+                SHELL.select_done.store(true, Ordering::SeqCst);
             }
             *st = None;
         }
@@ -111,7 +111,7 @@ pub(crate) unsafe extern "system" fn selector_wndproc(
         return 0;
     }
     if msg == WM_CAPTURECHANGED {
-        if let Ok(mut st) = SELECT_START.lock() {
+        if let Ok(mut st) = SHELL.select_start.lock() {
             *st = None;
         }
         return 0;
@@ -172,16 +172,16 @@ pub(crate) fn launch(exe: &str) -> bool {
 
 pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
     if msg == WM_APP_STATE {
-        STATE_DIRTY.store(true, Ordering::SeqCst);
+        SHELL.state_dirty.store(true, Ordering::SeqCst);
         return 0;
     }
     if msg == WM_WTSSESSION_CHANGE {
         // the session locked or unlocked: the lock screen surface follows it
         if wparam == WTS_SESSION_LOCK {
-            LOCK_OPEN.store(true, Ordering::SeqCst);
+            SHELL.lock_open.store(true, Ordering::SeqCst);
             println!("[shell] session locked");
         } else if wparam == WTS_SESSION_UNLOCK {
-            LOCK_OPEN.store(false, Ordering::SeqCst);
+            SHELL.lock_open.store(false, Ordering::SeqCst);
             println!("[shell] session unlocked");
         }
         return 0;
@@ -192,7 +192,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize
         println!("[shell] display changed ({w}x{h}) — the overlay keeps its size until restart");
         return 0;
     }
-    if msg != 0 && msg == TASKBAR_CREATED.load(Ordering::SeqCst) {
+    if msg != 0 && msg == SHELL.taskbar_created.load(Ordering::SeqCst) {
         // Explorer restarted: the app bar registration is gone with it
         let w = unsafe { GetSystemMetrics(0) };
         let ok = register_appbar(hwnd, w, 56);
@@ -204,7 +204,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize
     }
     if msg == WM_POWERBROADCAST && wparam == PBT_POWERSETTINGCHANGE {
         // AC / battery changed: the battery pill is read fresh next frame
-        POWER_CHANGED.store(true, Ordering::SeqCst);
+        SHELL.power_changed.store(true, Ordering::SeqCst);
         println!("[shell] power source changed");
         return 0;
     }
@@ -232,8 +232,8 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_FLYOUT as usize {
-        let open = !FLYOUT_OPEN.load(Ordering::SeqCst);
-        FLYOUT_OPEN.store(open, Ordering::SeqCst);
+        let open = !SHELL.flyout_open.load(Ordering::SeqCst);
+        SHELL.flyout_open.store(open, Ordering::SeqCst);
         println!(
             "[shell] volume flyout {} (volume {}, brightness {})",
             if open { "open" } else { "closed" },
@@ -247,9 +247,9 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_SWITCH as usize {
-        let open = !SWITCH_OPEN.load(Ordering::SeqCst);
-        SWITCH_OPEN.store(open, Ordering::SeqCst);
-        SWITCH_SEL.store(0, Ordering::SeqCst); // the keyboard starts at the top
+        let open = !SHELL.switch_open.load(Ordering::SeqCst);
+        SHELL.switch_open.store(open, Ordering::SeqCst);
+        SHELL.switch_sel.store(0, Ordering::SeqCst); // the keyboard starts at the top
         println!(
             "[shell] app switcher {}",
             if open { "open" } else { "closed" }
@@ -257,20 +257,20 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_TRAY as usize {
-        let open = !TRAY_OPEN.load(Ordering::SeqCst);
-        TRAY_OPEN.store(open, Ordering::SeqCst);
+        let open = !SHELL.tray_open.load(Ordering::SeqCst);
+        SHELL.tray_open.store(open, Ordering::SeqCst);
         println!("[shell] tray card {}", if open { "open" } else { "closed" });
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_LOUPE as usize {
-        let open = !LOUPE_OPEN.load(Ordering::SeqCst);
-        LOUPE_OPEN.store(open, Ordering::SeqCst);
+        let open = !SHELL.loupe_open.load(Ordering::SeqCst);
+        SHELL.loupe_open.store(open, Ordering::SeqCst);
         println!("[shell] magnifier {}", if open { "on" } else { "off" });
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_LOCK as usize {
-        let open = !LOCK_OPEN.load(Ordering::SeqCst);
-        LOCK_OPEN.store(open, Ordering::SeqCst);
+        let open = !SHELL.lock_open.load(Ordering::SeqCst);
+        SHELL.lock_open.store(open, Ordering::SeqCst);
         println!(
             "[shell] lock screen {}",
             if open { "open" } else { "closed" }
@@ -278,17 +278,17 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_SETTINGS as usize {
-        let open = !SETTINGS_OPEN.load(Ordering::SeqCst);
-        SETTINGS_OPEN.store(open, Ordering::SeqCst);
-        SETTINGS_SEL.store(0, Ordering::SeqCst); // the keyboard starts at the top
+        let open = !SHELL.settings_open.load(Ordering::SeqCst);
+        SHELL.settings_open.store(open, Ordering::SeqCst);
+        SHELL.settings_sel.store(0, Ordering::SeqCst); // the keyboard starts at the top
         println!("[shell] settings {}", if open { "open" } else { "closed" });
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_START as usize {
-        let open = !START_OPEN.load(Ordering::SeqCst);
-        START_OPEN.store(open, Ordering::SeqCst);
-        START_HOVER.store(usize::MAX, Ordering::SeqCst); // no stale hover on reopen
-        START_SEL.store(0, Ordering::SeqCst); // the keyboard starts at the top
+        let open = !SHELL.start_open.load(Ordering::SeqCst);
+        SHELL.start_open.store(open, Ordering::SeqCst);
+        SHELL.start_hover.store(usize::MAX, Ordering::SeqCst); // no stale hover on reopen
+        SHELL.start_sel.store(0, Ordering::SeqCst); // the keyboard starts at the top
         println!(
             "[shell] start menu {}",
             if open { "open" } else { "closed" }
@@ -296,8 +296,8 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_FILES as usize {
-        let open = !FILES_OPEN.load(Ordering::SeqCst);
-        FILES_OPEN.store(open, Ordering::SeqCst);
+        let open = !SHELL.files_open.load(Ordering::SeqCst);
+        SHELL.files_open.store(open, Ordering::SeqCst);
         println!(
             "[shell] file panel {}",
             if open { "open" } else { "closed" }
@@ -305,14 +305,14 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_OVERVIEW as usize {
-        let open = !OVERVIEW_OPEN.load(Ordering::SeqCst);
-        OVERVIEW_OPEN.store(open, Ordering::SeqCst);
+        let open = !SHELL.overview_open.load(Ordering::SeqCst);
+        SHELL.overview_open.store(open, Ordering::SeqCst);
         println!("[shell] overview {}", if open { "open" } else { "closed" });
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_SORT as usize {
-        let next = (FILE_SORT.load(Ordering::SeqCst) + 1) % 3;
-        FILE_SORT.store(next, Ordering::SeqCst);
+        let next = (SHELL.file_sort.load(Ordering::SeqCst) + 1) % 3;
+        SHELL.file_sort.store(next, Ordering::SeqCst);
         let name = match next {
             0 => "name",
             1 => "size",
@@ -322,20 +322,20 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_TAB_NEW as usize {
-        if let Ok(mut tabs) = FILE_TABS.lock() {
-            let here = FILE_DIR.lock().map(|d| d.clone()).unwrap_or_default();
+        if let Ok(mut tabs) = SHELL.file_tabs.lock() {
+            let here = SHELL.file_dir.lock().map(|d| d.clone()).unwrap_or_default();
             tabs.push(here);
-            FILE_TAB.store(tabs.len() - 1, Ordering::SeqCst);
+            SHELL.file_tab.store(tabs.len() - 1, Ordering::SeqCst);
             println!("[shell] file panel tab {} of {}", tabs.len(), tabs.len());
         }
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_TAB_NEXT as usize {
-        if let Ok(tabs) = FILE_TABS.lock() {
+        if let Ok(tabs) = SHELL.file_tabs.lock() {
             if !tabs.is_empty() {
-                let next = (FILE_TAB.load(Ordering::SeqCst) + 1) % tabs.len();
-                FILE_TAB.store(next, Ordering::SeqCst);
-                if let Ok(mut d) = FILE_DIR.lock() {
+                let next = (SHELL.file_tab.load(Ordering::SeqCst) + 1) % tabs.len();
+                SHELL.file_tab.store(next, Ordering::SeqCst);
+                if let Ok(mut d) = SHELL.file_dir.lock() {
                     *d = tabs[next].clone();
                     println!(
                         "[shell] file panel tab {}/{}: {}",
@@ -349,12 +349,12 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_SHOT_AREA as usize {
-        let sel = SELECTOR_HWND.load(Ordering::SeqCst) as Hwnd;
+        let sel = SHELL.selector_hwnd.load(Ordering::SeqCst) as Hwnd;
         if !sel.is_null() {
-            if let Ok(mut r) = SELECT_RECT.lock() {
+            if let Ok(mut r) = SHELL.select_rect.lock() {
                 *r = None;
             }
-            SELECT_DONE.store(false, Ordering::SeqCst);
+            SHELL.select_done.store(false, Ordering::SeqCst);
             ShowWindow(sel, SW_SHOWNOACTIVATE);
             SetForegroundWindow(sel);
             println!("[shell] area screenshot: drag a rectangle");
@@ -363,7 +363,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_DIR_UP as usize {
         // the panel has its own directory: the process cwd is left alone
-        if let Ok(mut d) = FILE_DIR.lock() {
+        if let Ok(mut d) = SHELL.file_dir.lock() {
             if let Some(parent) = d.parent().map(|p| p.to_path_buf()) {
                 *d = parent;
                 println!("[shell] file panel: {}", d.display());
@@ -372,22 +372,22 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_SHOT_WINDOW as usize {
-        WINDOW_SHOT_REQUESTED.store(true, Ordering::SeqCst);
+        SHELL.window_shot_requested.store(true, Ordering::SeqCst);
         println!("[shell] window screenshot requested");
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_SHOT as usize {
-        SCREENSHOT_REQUESTED.store(true, Ordering::SeqCst);
+        SHELL.screenshot_requested.store(true, Ordering::SeqCst);
         println!("[shell] screenshot requested");
         return 0;
     }
     if msg == WM_HOTKEY && wparam == HOTKEY_SEARCH as usize {
-        let open = !SEARCH_OPEN.load(Ordering::SeqCst);
-        SEARCH_OPEN.store(open, Ordering::SeqCst);
-        let input = SEARCH_HWND.load(Ordering::SeqCst) as Hwnd;
+        let open = !SHELL.search_open.load(Ordering::SeqCst);
+        SHELL.search_open.store(open, Ordering::SeqCst);
+        let input = SHELL.search_hwnd.load(Ordering::SeqCst) as Hwnd;
         if !input.is_null() {
             if open {
-                if let Ok(mut q) = SEARCH_QUERY.lock() {
+                if let Ok(mut q) = SHELL.search_query.lock() {
                     q.clear();
                 }
                 ShowWindow(input, SW_SHOWNOACTIVATE);
@@ -408,7 +408,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize
 /// Open the shared wallpaper frame; returns the view or null when the host is
 /// not running.
 pub(crate) fn open_wallpaper() -> *mut u8 {
-    let existing = WALLPAPER_VIEW.load(Ordering::SeqCst);
+    let existing = SHELL.wallpaper_view.load(Ordering::SeqCst);
     if existing != 0 {
         return existing as *mut u8;
     }
@@ -422,7 +422,7 @@ pub(crate) fn open_wallpaper() -> *mut u8 {
         if view.is_null() {
             return null_mut();
         }
-        WALLPAPER_VIEW.store(view as isize, Ordering::SeqCst);
+        SHELL.wallpaper_view.store(view as isize, Ordering::SeqCst);
         view as *mut u8
     }
 }
@@ -441,7 +441,7 @@ pub(crate) fn read_wallpaper() -> Option<(Vec<u8>, u32, u32)> {
         }
         // sequence counter: odd means the host is mid-write — skip that frame
         let seq = *hdr.add(2);
-        if seq % 2 == 1 || seq == WALLPAPER_COUNTER.load(Ordering::SeqCst) {
+        if seq % 2 == 1 || seq == SHELL.wallpaper_counter.load(Ordering::SeqCst) {
             return None;
         }
         let src = view.add(16);
@@ -451,7 +451,7 @@ pub(crate) fn read_wallpaper() -> Option<(Vec<u8>, u32, u32)> {
         if *hdr.add(2) != seq {
             return None; // torn: the host wrote while we copied
         }
-        WALLPAPER_COUNTER.store(seq, Ordering::SeqCst);
+        SHELL.wallpaper_counter.store(seq, Ordering::SeqCst);
         Some((rgba, w, h))
     }
 }
@@ -517,7 +517,7 @@ pub(crate) fn refresh_state() {
             });
         }
         let fg = GetForegroundWindow();
-        if let Ok(mut guard) = STATE.lock() {
+        if let Ok(mut guard) = SHELL.state.lock() {
             let st = guard.get_or_insert_with(bilva::state::ShellState::new);
             st.set_windows(windows);
             st.focus(fg as isize);
@@ -535,8 +535,8 @@ pub(crate) unsafe extern "system" fn state_hook(
     _thread: u32,
     _time: u32,
 ) {
-    STATE_DIRTY.store(true, Ordering::SeqCst);
-    let shell = SHELL_HWND.load(Ordering::SeqCst) as Hwnd;
+    SHELL.state_dirty.store(true, Ordering::SeqCst);
+    let shell = SHELL.shell_hwnd.load(Ordering::SeqCst) as Hwnd;
     if !shell.is_null() {
         PostMessageW(shell, WM_APP_STATE, 0, 0);
     }
@@ -549,13 +549,13 @@ pub(crate) unsafe extern "system" fn search_wndproc(
     lparam: isize,
 ) -> isize {
     if msg == WM_CHAR {
-        if let Ok(mut q) = SEARCH_QUERY.lock() {
+        if let Ok(mut q) = SHELL.search_query.lock() {
             if wparam == 8 {
                 q.pop();
             } else if (32..127).contains(&wparam) && q.len() < 40 {
                 q.push(wparam as u8 as char);
             }
-            SEARCH_SEL.store(0, Ordering::SeqCst); // a new query starts at the top
+            SHELL.search_sel.store(0, Ordering::SeqCst); // a new query starts at the top
             println!("[shell] search: \"{}\"", *q);
         }
         return 0;
@@ -563,28 +563,28 @@ pub(crate) unsafe extern "system" fn search_wndproc(
     if msg == WM_KEYDOWN {
         if wparam == VK_DOWN_KEY || wparam == VK_UP_KEY {
             // the arrow keys move the selection down and up the results
-            let query = SEARCH_QUERY.lock().map(|q| q.clone()).unwrap_or_default();
+            let query = SHELL.search_query.lock().map(|q| q.clone()).unwrap_or_default();
             let n = ranked_apps(&query).len();
             if n > 0 {
-                let sel = SEARCH_SEL.load(Ordering::SeqCst);
+                let sel = SHELL.search_sel.load(Ordering::SeqCst);
                 let sel = if wparam == VK_DOWN_KEY {
                     (sel + 1).min(n - 1)
                 } else {
                     sel.saturating_sub(1)
                 };
-                SEARCH_SEL.store(sel, Ordering::SeqCst);
+                SHELL.search_sel.store(sel, Ordering::SeqCst);
                 println!("[shell] search: selection {}/{}", sel + 1, n);
             }
             return 0;
         }
         if wparam == VK_ESCAPE {
-            SEARCH_OPEN.store(false, Ordering::SeqCst);
+            SHELL.search_open.store(false, Ordering::SeqCst);
             ShowWindowAsync(hwnd, SW_HIDE);
             return 0;
         }
         if wparam == VK_RETURN {
             // a natural-language command first ("volume 40", "timer 10 minutes")
-            let query = SEARCH_QUERY.lock().map(|q| q.clone()).unwrap_or_default();
+            let query = SHELL.search_query.lock().map(|q| q.clone()).unwrap_or_default();
             if let Some(cmd) = bilva::commands::parse(&query) {
                 println!("[shell] command: {cmd:?}");
                 return 0;
@@ -596,7 +596,7 @@ pub(crate) unsafe extern "system" fn search_wndproc(
                 .first()
                 .and_then(|n| bilva::search::score(&query, n))
                 .unwrap_or(0);
-            let sel = SEARCH_SEL
+            let sel = SHELL.search_sel
                 .load(Ordering::SeqCst)
                 .min(ranked.len().saturating_sub(1));
             let chosen = ranked.get(sel).copied().or(ranked.first().copied());
@@ -653,13 +653,13 @@ pub(crate) unsafe extern "system" fn switch_row_wndproc(
     wparam: usize,
     lparam: isize,
 ) -> isize {
-    if row_hover(hwnd, msg, &SWITCH_HWNDS, &SWITCH_HOVER) {
+    if row_hover(hwnd, msg, &SHELL.switch_hwnds, &SHELL.switch_hover) {
         return 0;
     }
     if msg == WM_LBUTTONDOWN {
-        if let Ok(list) = SWITCH_HWNDS.lock() {
+        if let Ok(list) = SHELL.switch_hwnds.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
-                SWITCH_CLICK.store(i, Ordering::SeqCst);
+                SHELL.switch_click.store(i, Ordering::SeqCst);
             }
         }
         return 0;
@@ -709,21 +709,21 @@ pub(crate) unsafe extern "system" fn settings_row_wndproc(
     wparam: usize,
     lparam: isize,
 ) -> isize {
-    if row_hover(hwnd, msg, &SETTINGS_HWNDS, &SETTINGS_HOVER) {
+    if row_hover(hwnd, msg, &SHELL.settings_hwnds, &SHELL.settings_hover) {
         return 0;
     }
     if msg == WM_RBUTTONDOWN {
-        if let Ok(list) = SETTINGS_HWNDS.lock() {
+        if let Ok(list) = SHELL.settings_hwnds.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
-                SETTINGS_RCLICK.store(i, Ordering::SeqCst);
+                SHELL.settings_rclick.store(i, Ordering::SeqCst);
             }
         }
         return 0;
     }
     if msg == WM_LBUTTONDOWN {
-        if let Ok(list) = SETTINGS_HWNDS.lock() {
+        if let Ok(list) = SHELL.settings_hwnds.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
-                SETTINGS_CLICK.store(i, Ordering::SeqCst);
+                SHELL.settings_click.store(i, Ordering::SeqCst);
             }
         }
         return 0;
@@ -806,9 +806,9 @@ pub(crate) unsafe extern "system" fn start_row_wndproc(
     lparam: isize,
 ) -> isize {
     if msg == WM_MOUSEMOVE {
-        if let Ok(list) = START_HWNDS.lock() {
+        if let Ok(list) = SHELL.start_hwnds.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
-                START_HOVER.store(i, Ordering::SeqCst);
+                SHELL.start_hover.store(i, Ordering::SeqCst);
             }
         }
         // ask for a WM_MOUSELEAVE so the highlight goes when the pointer does
@@ -822,27 +822,27 @@ pub(crate) unsafe extern "system" fn start_row_wndproc(
         return 0;
     }
     if msg == WM_MOUSELEAVE {
-        if let Ok(list) = START_HWNDS.lock() {
+        if let Ok(list) = SHELL.start_hwnds.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
-                if START_HOVER.load(Ordering::SeqCst) == i {
-                    START_HOVER.store(usize::MAX, Ordering::SeqCst);
+                if SHELL.start_hover.load(Ordering::SeqCst) == i {
+                    SHELL.start_hover.store(usize::MAX, Ordering::SeqCst);
                 }
             }
         }
         return 0;
     }
     if msg == WM_RBUTTONDOWN {
-        if let Ok(list) = START_HWNDS.lock() {
+        if let Ok(list) = SHELL.start_hwnds.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
-                START_RCLICK.store(i, Ordering::SeqCst);
+                SHELL.start_rclick.store(i, Ordering::SeqCst);
             }
         }
         return 0;
     }
     if msg == WM_LBUTTONDOWN {
-        if let Ok(list) = START_HWNDS.lock() {
+        if let Ok(list) = SHELL.start_hwnds.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
-                START_CLICK.store(i, Ordering::SeqCst);
+                SHELL.start_click.store(i, Ordering::SeqCst);
             }
         }
         return 0;
@@ -856,13 +856,13 @@ pub(crate) unsafe extern "system" fn dock_menu_wndproc(
     wparam: usize,
     lparam: isize,
 ) -> isize {
-    if row_hover(hwnd, msg, &DOCK_MENU_HWNDS, &DOCK_MENU_HOVER) {
+    if row_hover(hwnd, msg, &SHELL.dock_menu_hwnds, &SHELL.dock_menu_hover) {
         return 0;
     }
     if msg == WM_LBUTTONDOWN {
-        if let Ok(list) = DOCK_MENU_HWNDS.lock() {
+        if let Ok(list) = SHELL.dock_menu_hwnds.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
-                DOCK_MENU_CLICK.store(i, Ordering::SeqCst);
+                SHELL.dock_menu_click.store(i, Ordering::SeqCst);
             }
         }
         return 0;
@@ -877,24 +877,24 @@ pub(crate) unsafe extern "system" fn dock_wndproc(
     lparam: isize,
 ) -> isize {
     if msg == WM_LBUTTONDOWN {
-        if let Ok(list) = DOCK_HWNDS.lock() {
+        if let Ok(list) = SHELL.dock_hwnds.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
-                DOCK_PRESSED.store(i, Ordering::SeqCst);
-                DOCK_DRAG.store(i, Ordering::SeqCst);
-                DOCK_DRAG_START.store(i, Ordering::SeqCst);
+                SHELL.dock_pressed.store(i, Ordering::SeqCst);
+                SHELL.dock_drag.store(i, Ordering::SeqCst);
+                SHELL.dock_drag_start.store(i, Ordering::SeqCst);
                 SetCapture(hwnd);
             }
         }
         return 0;
     }
     if msg == WM_MOUSEMOVE {
-        let from = DOCK_DRAG.load(Ordering::SeqCst);
+        let from = SHELL.dock_drag.load(Ordering::SeqCst);
         if from != usize::MAX {
             // the pointer's x decides which slot the dragged icon is over
             let mut pt = Point { x: 0, y: 0 };
             GetCursorPos(&mut pt);
             let screen_w = GetSystemMetrics(0) as f32;
-            if let Ok(mut order) = DOCK_ORDER.lock() {
+            if let Ok(mut order) = SHELL.dock_order.lock() {
                 let n = order.len();
                 if n > 1 {
                     // the resting layout: 64 px icons with an 8 px gap
@@ -905,7 +905,7 @@ pub(crate) unsafe extern "system" fn dock_wndproc(
                     if to != from {
                         let moved = order.remove(from);
                         order.insert(to, moved);
-                        DOCK_DRAG.store(to, Ordering::SeqCst);
+                        SHELL.dock_drag.store(to, Ordering::SeqCst);
                         println!("[shell] dock: moved to slot {to}");
                     }
                 }
@@ -914,24 +914,24 @@ pub(crate) unsafe extern "system" fn dock_wndproc(
         return 0;
     }
     if msg == WM_LBUTTONUP {
-        let start = DOCK_DRAG_START.swap(usize::MAX, Ordering::SeqCst);
-        let now = DOCK_DRAG.swap(usize::MAX, Ordering::SeqCst);
-        DOCK_PRESSED.store(usize::MAX, Ordering::SeqCst);
+        let start = SHELL.dock_drag_start.swap(usize::MAX, Ordering::SeqCst);
+        let now = SHELL.dock_drag.swap(usize::MAX, Ordering::SeqCst);
+        SHELL.dock_pressed.store(usize::MAX, Ordering::SeqCst);
         ReleaseCapture();
         if start != usize::MAX && now == start {
             // no drag: a click launches the app
-            DOCK_CLICK.store(start, Ordering::SeqCst);
+            SHELL.dock_click.store(start, Ordering::SeqCst);
         }
         return 0;
     }
     if msg == WM_RBUTTONDOWN {
-        if let Ok(list) = DOCK_HWNDS.lock() {
+        if let Ok(list) = SHELL.dock_hwnds.lock() {
             if let Some(i) = list.iter().position(|&h| h == hwnd as isize) {
-                DOCK_MENU.store(i, Ordering::SeqCst);
-                if let Ok(mut until) = DOCK_MENU_UNTIL.lock() {
+                SHELL.dock_menu.store(i, Ordering::SeqCst);
+                if let Ok(mut until) = SHELL.dock_menu_until.lock() {
                     *until = Some(std::time::Instant::now() + Duration::from_secs(5));
                 }
-                let app = DOCK_ORDER
+                let app = SHELL.dock_order
                     .lock()
                     .ok()
                     .and_then(|o| o.get(i).copied())
@@ -953,30 +953,30 @@ pub(crate) unsafe extern "system" fn notify_wndproc(
 ) -> isize {
     let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
     if msg == WM_RBUTTONDOWN {
-        NOTIFY_DISMISS_ALL.store(true, Ordering::SeqCst);
+        SHELL.notify_dismiss_all.store(true, Ordering::SeqCst);
         return 0;
     }
     if msg == WM_LBUTTONDOWN {
-        NOTIFY_PULL_START.store(y, Ordering::SeqCst);
-        NOTIFY_PULL.store(0, Ordering::SeqCst);
+        SHELL.notify_pull_start.store(y, Ordering::SeqCst);
+        SHELL.notify_pull.store(0, Ordering::SeqCst);
         SetCapture(hwnd); // the drag keeps coming when the pointer leaves the bubble
         return 0;
     }
     if msg == WM_MOUSEMOVE && (wparam & 0x0001) != 0 {
         // MK_LBUTTON: the pull distance is how far down the pointer went
-        let start = NOTIFY_PULL_START.load(Ordering::SeqCst);
-        NOTIFY_PULL.store((y - start).clamp(0, 220), Ordering::SeqCst);
+        let start = SHELL.notify_pull_start.load(Ordering::SeqCst);
+        SHELL.notify_pull.store((y - start).clamp(0, 220), Ordering::SeqCst);
         return 0;
     }
     if msg == WM_LBUTTONUP {
         ReleaseCapture();
-        let pull = NOTIFY_PULL.load(Ordering::SeqCst);
-        NOTIFY_PULL.store(0, Ordering::SeqCst);
+        let pull = SHELL.notify_pull.load(Ordering::SeqCst);
+        SHELL.notify_pull.store(0, Ordering::SeqCst);
         if pull > 40 {
-            NOTIFY_CLICKED.store(true, Ordering::SeqCst);
+            SHELL.notify_clicked.store(true, Ordering::SeqCst);
             println!("[shell] notification pulled open ({pull} px)");
         } else {
-            NOTIFY_CLICKED.store(true, Ordering::SeqCst);
+            SHELL.notify_clicked.store(true, Ordering::SeqCst);
             println!("[shell] notification clicked");
         }
         return 0;
@@ -993,12 +993,12 @@ pub(crate) unsafe extern "system" fn element_wndproc(
     lparam: isize,
 ) -> isize {
     if msg == WM_LBUTTONDOWN {
-        let open = !SEARCH_OPEN.load(Ordering::SeqCst);
-        SEARCH_OPEN.store(open, Ordering::SeqCst);
-        let input = SEARCH_HWND.load(Ordering::SeqCst) as Hwnd;
+        let open = !SHELL.search_open.load(Ordering::SeqCst);
+        SHELL.search_open.store(open, Ordering::SeqCst);
+        let input = SHELL.search_hwnd.load(Ordering::SeqCst) as Hwnd;
         if !input.is_null() {
             if open {
-                if let Ok(mut q) = SEARCH_QUERY.lock() {
+                if let Ok(mut q) = SHELL.search_query.lock() {
                     q.clear();
                 }
                 ShowWindow(input, SW_SHOWNOACTIVATE);

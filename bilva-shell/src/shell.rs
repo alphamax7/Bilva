@@ -970,7 +970,7 @@ pub(crate) fn shell_main() {
         } else {
             (0..APPS.len()).collect()
         };
-        if let Ok(mut o) = DOCK_ORDER.lock() {
+        if let Ok(mut o) = SHELL.dock_order.lock() {
             *o = order;
         }
     }
@@ -987,7 +987,7 @@ pub(crate) fn shell_main() {
     let dock_elements: Vec<Hwnd> = {
         let resting = bilva::dock::layout(&dock, None, 120.0, 1.6, 8.0);
         let mut v = Vec::new();
-        if let Ok(mut list) = DOCK_HWNDS.lock() {
+        if let Ok(mut list) = SHELL.dock_hwnds.lock() {
             list.clear();
         }
         for (i, &(cx, _)) in resting.iter().enumerate() {
@@ -996,7 +996,7 @@ pub(crate) fn shell_main() {
             let y = height as i32 - 80 - size / 2;
             let h = create_element_with("BilvaDock", "Bilva Dock", dock_wndproc, x, y, size, size);
             if !h.is_null() {
-                if let Ok(mut list) = DOCK_HWNDS.lock() {
+                if let Ok(mut list) = SHELL.dock_hwnds.lock() {
                     list.push(h as isize);
                 }
             }
@@ -1376,7 +1376,7 @@ pub(crate) fn shell_main() {
                 rows.push(h);
             }
         }
-        if let Ok(mut list) = DOCK_MENU_HWNDS.lock() {
+        if let Ok(mut list) = SHELL.dock_menu_hwnds.lock() {
             *list = rows.iter().map(|h| *h as isize).collect();
         }
         println!("[shell] dock menu: {} row window(s)", rows.len());
@@ -1400,7 +1400,7 @@ pub(crate) fn shell_main() {
                 rows.push(h);
             }
         }
-        if let Ok(mut list) = SETTINGS_HWNDS.lock() {
+        if let Ok(mut list) = SHELL.settings_hwnds.lock() {
             *list = rows.iter().map(|h| *h as isize).collect();
         }
         println!("[shell] settings: {} row window(s)", rows.len());
@@ -1424,7 +1424,7 @@ pub(crate) fn shell_main() {
                 rows.push(h);
             }
         }
-        if let Ok(mut list) = SWITCH_HWNDS.lock() {
+        if let Ok(mut list) = SHELL.switch_hwnds.lock() {
             *list = rows.iter().map(|h| *h as isize).collect();
         }
         println!("[shell] app switcher: {} row window(s)", rows.len());
@@ -1487,14 +1487,14 @@ pub(crate) fn shell_main() {
     let mut dir_cache: DirCache = None;
     // the file panel starts in the directory the shell was started from
     let file_dir: std::path::PathBuf = std::env::current_dir().unwrap_or_default();
-    if let Ok(mut d) = FILE_DIR.lock() {
+    if let Ok(mut d) = SHELL.file_dir.lock() {
         *d = file_dir.clone();
     }
-    if let Ok(mut tabs) = FILE_TABS.lock() {
+    if let Ok(mut tabs) = SHELL.file_tabs.lock() {
         tabs.clear();
         tabs.push(file_dir.clone());
     }
-    FILE_TAB.store(0, Ordering::SeqCst);
+    SHELL.file_tab.store(0, Ordering::SeqCst);
     // the item list of the last drawn frame (the refresh skips these rects)
     let mut last_items: Vec<GlassParams> = Vec::new();
 
@@ -1510,7 +1510,7 @@ pub(crate) fn shell_main() {
         640,
         44,
     );
-    SEARCH_HWND.store(search_input as isize, Ordering::SeqCst);
+    SHELL.search_hwnd.store(search_input as isize, Ordering::SeqCst);
     if !search_input.is_null() {
         unsafe { ShowWindow(search_input, SW_HIDE) };
         println!("[shell] search input window {search_input:p}");
@@ -1520,7 +1520,7 @@ pub(crate) fn shell_main() {
     let start_h = 16 + 44 * APPS.len() as i32;
     let start_rect = [24, height as i32 - 40 - start_h, 420, start_h];
     let mut start_elements: Vec<Hwnd> = Vec::new();
-    if let Ok(mut list) = START_HWNDS.lock() {
+    if let Ok(mut list) = SHELL.start_hwnds.lock() {
         list.clear();
     }
     for i in 0..APPS.len() {
@@ -1536,7 +1536,7 @@ pub(crate) fn shell_main() {
         );
         if !h.is_null() {
             unsafe { ShowWindow(h, SW_HIDE) };
-            if let Ok(mut list) = START_HWNDS.lock() {
+            if let Ok(mut list) = SHELL.start_hwnds.lock() {
                 list.push(h as isize);
             }
         }
@@ -1557,7 +1557,7 @@ pub(crate) fn shell_main() {
         width as i32,
         height as i32,
     );
-    SELECTOR_HWND.store(selector as isize, Ordering::SeqCst);
+    SHELL.selector_hwnd.store(selector as isize, Ordering::SeqCst);
     if !selector.is_null() {
         unsafe { ShowWindow(selector, SW_HIDE) };
         println!("[shell] area selector window {selector:p}");
@@ -1575,7 +1575,7 @@ pub(crate) fn shell_main() {
             WINEVENT_OUTOFCONTEXT,
         )
     };
-    OSD_HOOK.store(osd, Ordering::SeqCst);
+    SHELL.osd_hook.store(osd, Ordering::SeqCst);
     println!(
         "[shell] OSD hook: {}",
         if osd != 0 {
@@ -1587,7 +1587,7 @@ pub(crate) fn shell_main() {
 
     // the window events that keep the state fresh: focus, create, destroy,
     // name change — the shell no longer waits for the 500 ms poll
-    SHELL_HWND.store(hwnd as isize, Ordering::SeqCst);
+    SHELL.shell_hwnd.store(hwnd as isize, Ordering::SeqCst);
     let state_hooks = unsafe {
         [
             SetWinEventHook(
@@ -1637,7 +1637,7 @@ pub(crate) fn shell_main() {
     // the overlay itself is excluded from the capture (measured: the desktop
     // stays behind an excluded window, nonblack 0.998)
     let excluded = unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) };
-    OVERLAY_EXCLUDED.store(excluded != 0, Ordering::SeqCst);
+    SHELL.overlay_excluded.store(excluded != 0, Ordering::SeqCst);
     println!(
         "[shell] overlay excluded from the capture: {}",
         if excluded != 0 {
@@ -1664,7 +1664,7 @@ pub(crate) fn shell_main() {
         if !saved.is_empty() {
             refresh_state();
             let screen = [0, 0, width as i32, height as i32];
-            let windows: Vec<(isize, String)> = STATE
+            let windows: Vec<(isize, String)> = SHELL.state
                 .lock()
                 .ok()
                 .and_then(|g| {
@@ -1714,7 +1714,7 @@ pub(crate) fn shell_main() {
     // first, then EnableAutoTray(false) → (true)
     let tray_count = tray_icons();
     println!("[shell] tray: {tray_count} icon(s)");
-    if let Ok(icons) = TRAY_ICONS.lock() {
+    if let Ok(icons) = SHELL.tray_icons.lock() {
         if !icons.is_empty() {
             println!("[shell] tray: {}", icons.join(", "));
         }
@@ -1734,7 +1734,7 @@ pub(crate) fn shell_main() {
                 bilva::trace!("worker: weather fetch");
                 if let Some(line) = fetch_weather() {
                     println!("[shell] weather: {line}");
-                    if let Ok(mut w) = WEATHER_TEXT.lock() {
+                    if let Ok(mut w) = SHELL.weather_text.lock() {
                         *w = line;
                     }
                 }
@@ -1742,7 +1742,7 @@ pub(crate) fn shell_main() {
         bilva::trace!("worker: now_playing");
         let line = now_playing().unwrap_or_default();
         bilva::trace!("worker: now_playing done");
-        if let Ok(mut m) = MUSIC_TEXT.lock() {
+        if let Ok(mut m) = SHELL.music_text.lock() {
             if *m != line {
                 *m = line.clone();
                 if line.is_empty() {
@@ -1756,8 +1756,8 @@ pub(crate) fn shell_main() {
         let count = windows_notification_count();
         bilva::trace!("worker: notification count done");
         if let Some(n) = count {
-            if WINDOWS_NOTIFS.swap(n, Ordering::SeqCst) != n {
-                WINDOWS_NOTIFS_CHANGED.store(true, Ordering::SeqCst);
+            if SHELL.windows_notifs.swap(n, Ordering::SeqCst) != n {
+                SHELL.windows_notifs_changed.store(true, Ordering::SeqCst);
                 println!("[shell] windows notifications: {n}");
             }
         }
@@ -1770,7 +1770,7 @@ pub(crate) fn shell_main() {
     unsafe {
         let name = wide("TaskbarCreated");
         let id = RegisterWindowMessageW(name.as_ptr());
-        TASKBAR_CREATED.store(id, Ordering::SeqCst);
+        SHELL.taskbar_created.store(id, Ordering::SeqCst);
     }
 
     // the wallpaper in this process (one event loop, one adapter, one device):
@@ -1840,7 +1840,7 @@ pub(crate) fn shell_main() {
         if quit {
             break;
         }
-        if CTRL_C.load(Ordering::SeqCst) {
+        if SHELL.ctrl_c.load(Ordering::SeqCst) {
             println!("[shell] Ctrl+C — leaving");
             break;
         }
@@ -1856,7 +1856,7 @@ pub(crate) fn shell_main() {
         last_frame = std::time::Instant::now();
 
         // the window events set the flag: rebuild the state when they do
-        if STATE_DIRTY.swap(false, Ordering::SeqCst) {
+        if SHELL.state_dirty.swap(false, Ordering::SeqCst) {
             refresh_state();
         }
 
@@ -1895,7 +1895,7 @@ pub(crate) fn shell_main() {
                 // excluded from the capture → nothing to skip, the backdrop is
                 // live behind the glass; if the exclusion was refused, fall
                 // back to skipping the glass rects
-                let avoid: Vec<(i32, i32, i32, i32)> = if OVERLAY_EXCLUDED.load(Ordering::SeqCst) {
+                let avoid: Vec<(i32, i32, i32, i32)> = if SHELL.overlay_excluded.load(Ordering::SeqCst) {
                     Vec::new()
                 } else {
                     glass_rects(&last_items, 70)
@@ -1956,12 +1956,12 @@ pub(crate) fn shell_main() {
                 && bilva::pause::NotificationState::from_raw(raw)
                     .map(|st| bilva::pause::should_pause(st, bilva::pause::PauseRules::default()))
                     .unwrap_or(false);
-            PAUSED.store(paused, Ordering::SeqCst);
+            SHELL.paused.store(paused, Ordering::SeqCst);
         }
-        if PAUSED.load(Ordering::SeqCst) {
+        if SHELL.paused.load(Ordering::SeqCst) {
             // hide every Bilva window too: nothing of the shell may sit over
             // a full-screen app or the lock screen
-            if !HIDDEN_FOR_PAUSE.swap(true, Ordering::SeqCst) {
+            if !SHELL.hidden_for_pause.swap(true, Ordering::SeqCst) {
                 println!("[shell] paused: a full-screen app or the lock screen is in front — hidden");
                 unsafe {
                     // step aside first (BubuOS's HWND_NOTOPMOST), then hide
@@ -1987,7 +1987,7 @@ pub(crate) fn shell_main() {
                     }
                     // the settings, app switcher and dock menu rows are element
                     // windows too: they must not stay over the full-screen app
-                    for list in [&SETTINGS_HWNDS, &SWITCH_HWNDS, &DOCK_MENU_HWNDS] {
+                    for list in [&SHELL.settings_hwnds, &SHELL.switch_hwnds, &SHELL.dock_menu_hwnds] {
                         if let Ok(hs) = list.lock() {
                             for h in hs.iter() {
                                 if *h != 0 {
@@ -2001,7 +2001,7 @@ pub(crate) fn shell_main() {
             std::thread::sleep(Duration::from_millis(250));
             continue;
         }
-        if HIDDEN_FOR_PAUSE.swap(false, Ordering::SeqCst) {
+        if SHELL.hidden_for_pause.swap(false, Ordering::SeqCst) {
             println!("[shell] resumed: drawing again");
             // back to normal: show the overlay, the dock and whatever is open
             unsafe {
@@ -2022,16 +2022,16 @@ pub(crate) fn shell_main() {
                 if !notifications.items.is_empty() {
                     sync_notify_element(notify_el, width as i32, notifications.items.len());
                 }
-                if SEARCH_OPEN.load(Ordering::SeqCst) {
+                if SHELL.search_open.load(Ordering::SeqCst) {
                     ShowWindow(search_input, SW_SHOWNOACTIVATE);
                 }
-                if START_OPEN.load(Ordering::SeqCst) {
+                if SHELL.start_open.load(Ordering::SeqCst) {
                     for h in &start_elements {
                         ShowWindow(*h, SW_SHOWNOACTIVATE);
                     }
                 }
-                if SETTINGS_OPEN.load(Ordering::SeqCst) {
-                    if let Ok(hs) = SETTINGS_HWNDS.lock() {
+                if SHELL.settings_open.load(Ordering::SeqCst) {
+                    if let Ok(hs) = SHELL.settings_hwnds.lock() {
                         for h in hs.iter() {
                             if *h != 0 {
                                 ShowWindow(*h as Hwnd, SW_SHOWNOACTIVATE);
@@ -2039,8 +2039,8 @@ pub(crate) fn shell_main() {
                         }
                     }
                 }
-                if SWITCH_OPEN.load(Ordering::SeqCst) {
-                    if let Ok(hs) = SWITCH_HWNDS.lock() {
+                if SHELL.switch_open.load(Ordering::SeqCst) {
+                    if let Ok(hs) = SHELL.switch_hwnds.lock() {
                         for h in hs.iter() {
                             if *h != 0 {
                                 ShowWindow(*h as Hwnd, SW_SHOWNOACTIVATE);
@@ -2048,8 +2048,8 @@ pub(crate) fn shell_main() {
                         }
                     }
                 }
-                if DOCK_MENU.load(Ordering::SeqCst) != usize::MAX {
-                    if let Ok(hs) = DOCK_MENU_HWNDS.lock() {
+                if SHELL.dock_menu.load(Ordering::SeqCst) != usize::MAX {
+                    if let Ok(hs) = SHELL.dock_menu_hwnds.lock() {
                         for h in hs.iter() {
                             if *h != 0 {
                                 ShowWindow(*h as Hwnd, SW_SHOWNOACTIVATE);
@@ -2102,8 +2102,8 @@ pub(crate) fn shell_main() {
         }
 
         // a click on the notification card dismisses the newest note
-        if WINDOWS_NOTIFS_CHANGED.swap(false, Ordering::SeqCst) {
-            let n = WINDOWS_NOTIFS.load(Ordering::SeqCst);
+        if SHELL.windows_notifs_changed.swap(false, Ordering::SeqCst) {
+            let n = SHELL.windows_notifs.load(Ordering::SeqCst);
             notifications.push(bilva::notifications::Notification {
                 app: "Windows".into(),
                 title: format!("{n} notification(s) in the action centre"),
@@ -2112,7 +2112,7 @@ pub(crate) fn shell_main() {
             });
             sync_notify_element(notify_el, width as i32, notifications.items.len());
         }
-        if POWER_CHANGED.swap(false, Ordering::SeqCst) {
+        if SHELL.power_changed.swap(false, Ordering::SeqCst) {
             notifications.push(bilva::notifications::Notification {
                 app: "Bilva".into(),
                 title: "power source changed".into(),
@@ -2121,13 +2121,13 @@ pub(crate) fn shell_main() {
             });
             sync_notify_element(notify_el, width as i32, notifications.items.len());
         }
-        if NOTIFY_DISMISS_ALL.swap(false, Ordering::SeqCst) {
+        if SHELL.notify_dismiss_all.swap(false, Ordering::SeqCst) {
             let n = notifications.items.len();
             notifications.items.clear();
             println!("[shell] notification: all dismissed ({n})");
             sync_notify_element(notify_el, width as i32, notifications.items.len());
         }
-        if NOTIFY_CLICKED.swap(false, Ordering::SeqCst) && !notifications.items.is_empty() {
+        if SHELL.notify_clicked.swap(false, Ordering::SeqCst) && !notifications.items.is_empty() {
             notifications.dismiss(0);
             println!(
                 "[shell] notification dismissed ({} left)",
@@ -2137,7 +2137,7 @@ pub(crate) fn shell_main() {
         }
 
         // screenshot: Ctrl+Alt+S wrote the last captured desktop to a PPM
-        if SCREENSHOT_REQUESTED.swap(false, Ordering::SeqCst) {
+        if SHELL.screenshot_requested.swap(false, Ordering::SeqCst) {
             // take a fresh frame first: with refresh off the backdrop would be
             // the desktop as it was when the shell started
             // the glass is in the picture: the capture exclusion is lifted
@@ -2173,12 +2173,12 @@ pub(crate) fn shell_main() {
         }
 
         // the area drag finished: save that rectangle
-        if SELECT_DONE.swap(false, Ordering::SeqCst) {
+        if SHELL.select_done.swap(false, Ordering::SeqCst) {
             // the glass is in the picture: the capture exclusion is lifted
             // for the shot and put back afterwards
             let avoid = glass_rects(&last_items, 70);
             grab_for_screenshot(&mut capture, &mut backdrop, hwnd, &avoid);
-            let rect = SELECT_RECT.lock().ok().and_then(|r| *r);
+            let rect = SHELL.select_rect.lock().ok().and_then(|r| *r);
             if let Some(r) = rect {
                 match crop_rgba(&backdrop, width, height, r) {
                     Some(crop) => {
@@ -2200,13 +2200,13 @@ pub(crate) fn shell_main() {
                     None => println!("[shell] area screenshot: empty rectangle"),
                 }
             }
-            if let Ok(mut r) = SELECT_RECT.lock() {
+            if let Ok(mut r) = SHELL.select_rect.lock() {
                 *r = None;
             }
         }
 
         // Ctrl+Alt+W: crop the foreground window out of the backdrop
-        if WINDOW_SHOT_REQUESTED.swap(false, Ordering::SeqCst) {
+        if SHELL.window_shot_requested.swap(false, Ordering::SeqCst) {
             // the glass is in the picture: the capture exclusion is lifted
             // for the shot and put back afterwards
             let avoid = glass_rects(&last_items, 70);
@@ -2244,76 +2244,76 @@ pub(crate) fn shell_main() {
 
         // the start menu's keyboard: up/down move the selection, Enter opens
         // it, Esc closes — polled because the overlay has no focused window
-        if START_OPEN.load(Ordering::SeqCst) {
+        if SHELL.start_open.load(Ordering::SeqCst) {
             unsafe {
                 let pressed = |vk: usize| -> bool {
                     GetAsyncKeyState(vk as i32) & 0x0001 != 0
                 };
                 let n = APPS.len();
                 if pressed(VK_DOWN_KEY) {
-                    let sel = (START_SEL.load(Ordering::SeqCst) + 1).min(n - 1);
-                    START_SEL.store(sel, Ordering::SeqCst);
+                    let sel = (SHELL.start_sel.load(Ordering::SeqCst) + 1).min(n - 1);
+                    SHELL.start_sel.store(sel, Ordering::SeqCst);
                     println!("[shell] start menu: selection {}/{}", sel + 1, n);
                 }
                 if pressed(VK_UP_KEY) {
-                    let sel = START_SEL.load(Ordering::SeqCst).saturating_sub(1);
-                    START_SEL.store(sel, Ordering::SeqCst);
+                    let sel = SHELL.start_sel.load(Ordering::SeqCst).saturating_sub(1);
+                    SHELL.start_sel.store(sel, Ordering::SeqCst);
                     println!("[shell] start menu: selection {}/{}", sel + 1, n);
                 }
                 if pressed(VK_RETURN) {
-                    let sel = START_SEL.load(Ordering::SeqCst).min(n - 1);
+                    let sel = SHELL.start_sel.load(Ordering::SeqCst).min(n - 1);
                     let (name, exe) = APPS[sel];
                     let ok = launch(exe);
                     println!(
                         "[shell] start menu: {name} -> {exe} ({})",
                         if ok { "launched" } else { "failed" }
                     );
-                    START_OPEN.store(false, Ordering::SeqCst);
+                    SHELL.start_open.store(false, Ordering::SeqCst);
                 }
                 if pressed(VK_ESCAPE) {
-                    START_OPEN.store(false, Ordering::SeqCst);
+                    SHELL.start_open.store(false, Ordering::SeqCst);
                 }
             }
         }
-        if SETTINGS_OPEN.load(Ordering::SeqCst) {
+        if SHELL.settings_open.load(Ordering::SeqCst) {
             unsafe {
                 let pressed = |vk: usize| -> bool { GetAsyncKeyState(vk as i32) & 0x0001 != 0 };
                 let n = SETTINGS_ROWS.len();
                 if pressed(VK_DOWN_KEY) {
-                    let sel = (SETTINGS_SEL.load(Ordering::SeqCst) + 1).min(n - 1);
-                    SETTINGS_SEL.store(sel, Ordering::SeqCst);
+                    let sel = (SHELL.settings_sel.load(Ordering::SeqCst) + 1).min(n - 1);
+                    SHELL.settings_sel.store(sel, Ordering::SeqCst);
                 }
                 if pressed(VK_UP_KEY) {
-                    let sel = SETTINGS_SEL.load(Ordering::SeqCst).saturating_sub(1);
-                    SETTINGS_SEL.store(sel, Ordering::SeqCst);
+                    let sel = SHELL.settings_sel.load(Ordering::SeqCst).saturating_sub(1);
+                    SHELL.settings_sel.store(sel, Ordering::SeqCst);
                 }
                 if pressed(VK_RETURN) {
-                    let sel = SETTINGS_SEL.load(Ordering::SeqCst).min(n - 1);
+                    let sel = SHELL.settings_sel.load(Ordering::SeqCst).min(n - 1);
                     let line = settings_step(&mut glass_config, sel);
                     println!("[shell] settings: {line}");
                     save_config(&glass_config);
                 }
                 if pressed(VK_ESCAPE) {
-                    SETTINGS_OPEN.store(false, Ordering::SeqCst);
+                    SHELL.settings_open.store(false, Ordering::SeqCst);
                 }
             }
         }
-        if SWITCH_OPEN.load(Ordering::SeqCst) {
+        if SHELL.switch_open.load(Ordering::SeqCst) {
             unsafe {
                 let pressed = |vk: usize| -> bool { GetAsyncKeyState(vk as i32) & 0x0001 != 0 };
-                let n = SWITCH_LIST.lock().map(|l| l.len()).unwrap_or(0);
+                let n = SHELL.switch_list.lock().map(|l| l.len()).unwrap_or(0);
                 if n > 0 {
                     if pressed(VK_DOWN_KEY) {
-                        let sel = (SWITCH_SEL.load(Ordering::SeqCst) + 1).min(n - 1);
-                        SWITCH_SEL.store(sel, Ordering::SeqCst);
+                        let sel = (SHELL.switch_sel.load(Ordering::SeqCst) + 1).min(n - 1);
+                        SHELL.switch_sel.store(sel, Ordering::SeqCst);
                     }
                     if pressed(VK_UP_KEY) {
-                        let sel = SWITCH_SEL.load(Ordering::SeqCst).saturating_sub(1);
-                        SWITCH_SEL.store(sel, Ordering::SeqCst);
+                        let sel = SHELL.switch_sel.load(Ordering::SeqCst).saturating_sub(1);
+                        SHELL.switch_sel.store(sel, Ordering::SeqCst);
                     }
                     if pressed(VK_RETURN) {
-                        let sel = SWITCH_SEL.load(Ordering::SeqCst).min(n - 1);
-                        if let Ok(list) = SWITCH_LIST.lock() {
+                        let sel = SHELL.switch_sel.load(Ordering::SeqCst).min(n - 1);
+                        if let Ok(list) = SHELL.switch_list.lock() {
                             if let Some(hwnd) = list.get(sel).copied() {
                                 if hwnd != 0 {
                                     SetForegroundWindow(hwnd as Hwnd);
@@ -2321,10 +2321,10 @@ pub(crate) fn shell_main() {
                                 }
                             }
                         }
-                        SWITCH_OPEN.store(false, Ordering::SeqCst);
+                        SHELL.switch_open.store(false, Ordering::SeqCst);
                     }
                     if pressed(VK_ESCAPE) {
-                        SWITCH_OPEN.store(false, Ordering::SeqCst);
+                        SHELL.switch_open.store(false, Ordering::SeqCst);
                     }
                 }
             }
@@ -2335,53 +2335,53 @@ pub(crate) fn shell_main() {
             soak_next = std::time::Instant::now() + Duration::from_millis(soak_ms);
             let name = match soak_step % 10 {
                 0 => {
-                    let o = !START_OPEN.load(Ordering::SeqCst);
-                    START_OPEN.store(o, Ordering::SeqCst);
+                    let o = !SHELL.start_open.load(Ordering::SeqCst);
+                    SHELL.start_open.store(o, Ordering::SeqCst);
                     "start menu"
                 }
                 1 => {
-                    let o = !SETTINGS_OPEN.load(Ordering::SeqCst);
-                    SETTINGS_OPEN.store(o, Ordering::SeqCst);
+                    let o = !SHELL.settings_open.load(Ordering::SeqCst);
+                    SHELL.settings_open.store(o, Ordering::SeqCst);
                     "settings"
                 }
                 2 => {
-                    let o = !SWITCH_OPEN.load(Ordering::SeqCst);
-                    SWITCH_OPEN.store(o, Ordering::SeqCst);
+                    let o = !SHELL.switch_open.load(Ordering::SeqCst);
+                    SHELL.switch_open.store(o, Ordering::SeqCst);
                     "app switcher"
                 }
                 3 => {
-                    let o = !OVERVIEW_OPEN.load(Ordering::SeqCst);
-                    OVERVIEW_OPEN.store(o, Ordering::SeqCst);
+                    let o = !SHELL.overview_open.load(Ordering::SeqCst);
+                    SHELL.overview_open.store(o, Ordering::SeqCst);
                     "overview"
                 }
                 4 => {
-                    let o = !LOCK_OPEN.load(Ordering::SeqCst);
-                    LOCK_OPEN.store(o, Ordering::SeqCst);
+                    let o = !SHELL.lock_open.load(Ordering::SeqCst);
+                    SHELL.lock_open.store(o, Ordering::SeqCst);
                     "lock screen"
                 }
                 5 => {
-                    let o = !FLYOUT_OPEN.load(Ordering::SeqCst);
-                    FLYOUT_OPEN.store(o, Ordering::SeqCst);
+                    let o = !SHELL.flyout_open.load(Ordering::SeqCst);
+                    SHELL.flyout_open.store(o, Ordering::SeqCst);
                     "flyout"
                 }
                 6 => {
-                    let o = !FILES_OPEN.load(Ordering::SeqCst);
-                    FILES_OPEN.store(o, Ordering::SeqCst);
+                    let o = !SHELL.files_open.load(Ordering::SeqCst);
+                    SHELL.files_open.store(o, Ordering::SeqCst);
                     "file panel"
                 }
                 7 => {
-                    let o = !SEARCH_OPEN.load(Ordering::SeqCst);
-                    SEARCH_OPEN.store(o, Ordering::SeqCst);
+                    let o = !SHELL.search_open.load(Ordering::SeqCst);
+                    SHELL.search_open.store(o, Ordering::SeqCst);
                     "search"
                 }
                 8 => {
-                    let o = !TRAY_OPEN.load(Ordering::SeqCst);
-                    TRAY_OPEN.store(o, Ordering::SeqCst);
+                    let o = !SHELL.tray_open.load(Ordering::SeqCst);
+                    SHELL.tray_open.store(o, Ordering::SeqCst);
                     "tray card"
                 }
                 _ => {
-                    let o = !LOUPE_OPEN.load(Ordering::SeqCst);
-                    LOUPE_OPEN.store(o, Ordering::SeqCst);
+                    let o = !SHELL.loupe_open.load(Ordering::SeqCst);
+                    SHELL.loupe_open.store(o, Ordering::SeqCst);
                     "magnifier"
                 }
             };
@@ -2390,22 +2390,22 @@ pub(crate) fn shell_main() {
         }
 
         // the weather: a 10-minute refresh, blocking on the poll only
-        // the weather is fetched on the worker thread (WEATHER_TEXT); nothing
+        // the weather is fetched on the worker thread (SHELL.weather_text); nothing
         // blocking on the message pump
 
         // the Wi-Fi status: a cached 5 s refresh (WlanQueryInterface is slow)
         bilva::trace!("loop {loop_trace}: wifi");
         if poll_due {
-            let due = WIFI_UNTIL
+            let due = SHELL.wifi_until
                 .lock()
                 .map(|u| u.is_none_or(|t| std::time::Instant::now() >= t))
                 .unwrap_or(true);
             if due {
                 let w = wifi_status();
-                if let Ok(mut c) = WIFI_CACHE.lock() {
+                if let Ok(mut c) = SHELL.wifi_cache.lock() {
                     *c = w;
                 }
-                if let Ok(mut u) = WIFI_UNTIL.lock() {
+                if let Ok(mut u) = SHELL.wifi_until.lock() {
                     *u = Some(std::time::Instant::now() + Duration::from_secs(5));
                 }
             }
@@ -2413,11 +2413,11 @@ pub(crate) fn shell_main() {
 
         // the OSD-triggered flyout closes after a few seconds
         if poll_due {
-            if let Ok(mut until) = FLYOUT_UNTIL.lock() {
+            if let Ok(mut until) = SHELL.flyout_until.lock() {
                 if let Some(t) = *until {
                     if std::time::Instant::now() >= t {
                         *until = None;
-                        FLYOUT_OPEN.store(false, Ordering::SeqCst);
+                        SHELL.flyout_open.store(false, Ordering::SeqCst);
                         println!("[shell] volume flyout closed");
                     }
                 }
@@ -2450,12 +2450,12 @@ pub(crate) fn shell_main() {
                 }
                 let mut want: Vec<String> = vec![String::new(); TEXT_ROWS];
                 want[0] = menu_text.clone();
-                if START_OPEN.load(Ordering::SeqCst) {
+                if SHELL.start_open.load(Ordering::SeqCst) {
                     for (i, (name, _)) in APPS.iter().enumerate().take(6) {
                         want[1 + i] = name.to_string();
                     }
                 }
-                if SETTINGS_OPEN.load(Ordering::SeqCst) {
+                if SHELL.settings_open.load(Ordering::SeqCst) {
                     for (i, label) in SETTINGS_ROWS.iter().enumerate() {
                         want[7 + i] = label.to_string();
                     }
@@ -2463,12 +2463,12 @@ pub(crate) fn shell_main() {
                 for (i, note) in notifications.items.iter().enumerate().take(NOTE_ROWS) {
                     want[15 + i] = note.title.clone();
                 }
-                if DOCK_MENU.load(Ordering::SeqCst) != usize::MAX {
+                if SHELL.dock_menu.load(Ordering::SeqCst) != usize::MAX {
                     want[17] = DOCK_MENU_ROWS[0].to_string();
                     want[18] = DOCK_MENU_ROWS[1].to_string();
                 }
-                if SWITCH_OPEN.load(Ordering::SeqCst) {
-                    if let Ok(g) = STATE.lock() {
+                if SHELL.switch_open.load(Ordering::SeqCst) {
+                    if let Ok(g) = SHELL.state.lock() {
                         if let Some(st) = g.as_ref() {
                             for (i, w) in st.windows.iter().take(8).enumerate() {
                                 want[19 + i] = w.title.clone();
@@ -2476,18 +2476,18 @@ pub(crate) fn shell_main() {
                         }
                     }
                 }
-                if LOCK_OPEN.load(Ordering::SeqCst) {
+                if SHELL.lock_open.load(Ordering::SeqCst) {
                     want[27] = clock_text.clone();
                 }
                 want[28] = local_date_text();
-                want[29] = WEATHER_TEXT.lock().map(|w| w.clone()).unwrap_or_default();
-                want[38] = MUSIC_TEXT.lock().map(|m| m.clone()).unwrap_or_default();
+                want[29] = SHELL.weather_text.lock().map(|w| w.clone()).unwrap_or_default();
+                want[38] = SHELL.music_text.lock().map(|m| m.clone()).unwrap_or_default();
                 want[39] = tray_status_label();
                 want[40] = wifi_status_label();
                 want[41] = battery_status_label();
                 want[42] = clock_text.clone();
-                if TRAY_OPEN.load(Ordering::SeqCst) {
-                    if let Ok(icons) = TRAY_ICONS.lock() {
+                if SHELL.tray_open.load(Ordering::SeqCst) {
+                    if let Ok(icons) = SHELL.tray_icons.lock() {
                         for (i, text) in icons.iter().take(8).enumerate() {
                             want[30 + i] = text.clone();
                         }
@@ -2496,10 +2496,10 @@ pub(crate) fn shell_main() {
                         }
                     }
                 }
-                if FILES_OPEN.load(Ordering::SeqCst) {
+                if SHELL.files_open.load(Ordering::SeqCst) {
                     // the file panel's rows: the cached listing's names (44..=53)
-                    let cur_dir = FILE_DIR.lock().map(|d| d.clone()).unwrap_or_default();
-                    let sort_key = FILE_SORT.load(Ordering::SeqCst);
+                    let cur_dir = SHELL.file_dir.lock().map(|d| d.clone()).unwrap_or_default();
+                    let sort_key = SHELL.file_sort.load(Ordering::SeqCst);
                     let stale = match &dir_cache {
                         Some((d, k, t, _)) => {
                             *d != cur_dir || *k != sort_key || t.elapsed() >= Duration::from_secs(2)
@@ -2531,8 +2531,8 @@ pub(crate) fn shell_main() {
         // layer 8, uploaded when the foreground changes
         if poll_due {
             let fg = unsafe { GetForegroundWindow() };
-            if fg as isize != MENU_ICON_HWND.load(Ordering::SeqCst) {
-                MENU_ICON_HWND.store(fg as isize, Ordering::SeqCst);
+            if fg as isize != SHELL.menu_icon_hwnd.load(Ordering::SeqCst) {
+                SHELL.menu_icon_hwnd.store(fg as isize, Ordering::SeqCst);
                 let hicon = foreground_icon(fg);
                 if hicon != 0 {
                     if let Some(rgba) = icon_rgba(hicon) {
@@ -2602,7 +2602,7 @@ pub(crate) fn shell_main() {
 
         // the start menu rows follow the panel's visibility
         bilva::trace!("loop {loop_trace}: start rows");
-        let start_open = START_OPEN.load(Ordering::SeqCst);
+        let start_open = SHELL.start_open.load(Ordering::SeqCst);
         if start_open != start_rows_shown {
             start_rows_shown = start_open;
             for h in &start_elements {
@@ -2620,7 +2620,7 @@ pub(crate) fn shell_main() {
                 }
             }
         }
-        let start_clicked = START_CLICK.swap(usize::MAX, Ordering::SeqCst);
+        let start_clicked = SHELL.start_click.swap(usize::MAX, Ordering::SeqCst);
         if let Some(&(name, exe)) = APPS.get(start_clicked) {
             let ok = launch(exe);
             println!(
@@ -2630,8 +2630,8 @@ pub(crate) fn shell_main() {
         }
 
         // the dock: magnified pills, with the element windows following.
-        // A drag reorders DOCK_ORDER, so the dock list is rebuilt when it moves
-        let order_now: Vec<usize> = DOCK_ORDER.lock().map(|o| o.clone()).unwrap_or_default();
+        // A drag reorders SHELL.dock_order, so the dock list is rebuilt when it moves
+        let order_now: Vec<usize> = SHELL.dock_order.lock().map(|o| o.clone()).unwrap_or_default();
         if order_now != dock_order_seen {
             dock_order_seen = order_now.clone();
             for (slot, &app) in order_now.iter().enumerate() {
@@ -2685,7 +2685,7 @@ pub(crate) fn shell_main() {
         }
 
         // a click on a dock icon launches its app
-        let clicked = DOCK_CLICK.swap(usize::MAX, Ordering::SeqCst);
+        let clicked = SHELL.dock_click.swap(usize::MAX, Ordering::SeqCst);
         if clicked != usize::MAX && clicked < dock_exe.len() {
             let exe = dock_exe[clicked];
             let ok = launch(exe);
@@ -2707,23 +2707,23 @@ pub(crate) fn shell_main() {
         };
         let mut stack_y = notes_bottom.max(70);
         let tray_top = stack_y;
-        if TRAY_OPEN.load(Ordering::SeqCst) {
-            let n = TRAY_ICONS.lock().map(|v| v.len()).unwrap_or(0).min(8);
+        if SHELL.tray_open.load(Ordering::SeqCst) {
+            let n = SHELL.tray_icons.lock().map(|v| v.len()).unwrap_or(0).min(8);
             stack_y = tray_top + if n > 0 { 16 + 44 * n as i32 } else { 56 } + 8;
         }
         let settings_h = 16 + 44 * SETTINGS_ROWS.len() as i32;
         let settings_top = stack_y.max(120).min((height as i32 - settings_h - 8).max(120));
-        if SETTINGS_OPEN.load(Ordering::SeqCst) {
+        if SHELL.settings_open.load(Ordering::SeqCst) {
             stack_y = settings_top + settings_h + 8;
         }
         let files_top = stack_y.max(120);
         // the row sets that flow into each other (the liquid merge): (start, count)
         let mut flow_row_sets: Vec<(usize, usize)> = Vec::new();
         // the hover highlight: one tween for whichever row the pointer is over
-        let any_hover = START_HOVER.load(Ordering::SeqCst) != usize::MAX
-            || SETTINGS_HOVER.load(Ordering::SeqCst) != usize::MAX
-            || SWITCH_HOVER.load(Ordering::SeqCst) != usize::MAX
-            || DOCK_MENU_HOVER.load(Ordering::SeqCst) != usize::MAX;
+        let any_hover = SHELL.start_hover.load(Ordering::SeqCst) != usize::MAX
+            || SHELL.settings_hover.load(Ordering::SeqCst) != usize::MAX
+            || SHELL.switch_hover.load(Ordering::SeqCst) != usize::MAX
+            || SHELL.dock_menu_hover.load(Ordering::SeqCst) != usize::MAX;
         hover_anim.set(if any_hover { 1.0 } else { 0.0 });
         let hover_a = hover_anim.step(frame_dt);
         // the calendar widget: today's date on the widget card (atlas row 28)
@@ -2743,7 +2743,7 @@ pub(crate) fn shell_main() {
                 [120.0, 30.0],
                 28,
             ));
-            if !WEATHER_TEXT.lock().map(|w| w.is_empty()).unwrap_or(true) {
+            if !SHELL.weather_text.lock().map(|w| w.is_empty()).unwrap_or(true) {
                 frame_items.push(atlas_text_item(
                     &glass_config,
                     [width as f32, height as f32],
@@ -2752,7 +2752,7 @@ pub(crate) fn shell_main() {
                     29,
                 ));
             }
-            if !MUSIC_TEXT.lock().map(|m| m.is_empty()).unwrap_or(true) {
+            if !SHELL.music_text.lock().map(|m| m.is_empty()).unwrap_or(true) {
                 frame_items.push(atlas_text_item(
                     &glass_config,
                     [width as f32, height as f32],
@@ -2763,7 +2763,7 @@ pub(crate) fn shell_main() {
             }
         }
         // the search panel fades and slides in on one tween (bilva::anim)
-        search_anim.set(if SEARCH_OPEN.load(Ordering::SeqCst) {
+        search_anim.set(if SHELL.search_open.load(Ordering::SeqCst) {
             1.0
         } else {
             0.0
@@ -2792,7 +2792,7 @@ pub(crate) fn shell_main() {
             // results: the dock apps, ranked by bilva::search (empty query =
             // all of them), drawn as rows under the field
             let names: Vec<&str> = dock.iter().map(|d| d.name.as_str()).collect();
-            let query = SEARCH_QUERY.lock().map(|q| q.clone()).unwrap_or_default();
+            let query = SHELL.search_query.lock().map(|q| q.clone()).unwrap_or_default();
             let ranked = bilva::search::rank(&query, &names);
             let card_rect = [
                 (width as i32 / 2 - 360),
@@ -2821,7 +2821,7 @@ pub(crate) fn shell_main() {
             flow_row_sets.push((results_rows_start, ranked.len()));
             // the arrow-key selection lights its row (like a hover, but steady:
             // it is the keyboard's selection, not the pointer's)
-            let sel = SEARCH_SEL.load(Ordering::SeqCst);
+            let sel = SHELL.search_sel.load(Ordering::SeqCst);
             if sel < ranked.len() {
                 if let Some(row) = frame_items.get_mut(results_rows_start + sel) {
                     row.j[0] = 0.55;
@@ -2835,7 +2835,7 @@ pub(crate) fn shell_main() {
             }
         }
         // the area being dragged: a glass outline over the selection
-        if let Ok(sel) = SELECT_RECT.lock() {
+        if let Ok(sel) = SHELL.select_rect.lock() {
             if let Some(r) = *sel {
                 let mut card = GlassParams::from_config(
                     &glass_config,
@@ -2879,7 +2879,7 @@ pub(crate) fn shell_main() {
             // the foreground app's icon, a square chip from thumbnail layer 8
             // (the icon is drawn stretched to 512x288, so a square item shows
             // it square again)
-            if MENU_ICON_HWND.load(Ordering::SeqCst) != 0 {
+            if SHELL.menu_icon_hwnd.load(Ordering::SeqCst) != 0 {
                 let icon_px = shell_config.menu_icon_size;
                 let mut icon_item = GlassParams::from_config(
                     &glass_config,
@@ -2938,7 +2938,7 @@ pub(crate) fn shell_main() {
                 ));
             }
         }
-        flyout_anim.set(if FLYOUT_OPEN.load(Ordering::SeqCst) {
+        flyout_anim.set(if SHELL.flyout_open.load(Ordering::SeqCst) {
             1.0
         } else {
             0.0
@@ -2946,7 +2946,7 @@ pub(crate) fn shell_main() {
         let flyout_anim_a = flyout_anim.step(frame_dt);
         if flyout_anim_a > 0.01 {
             let flyout_anim_start = frame_items.len();
-            if FLYOUT_OPEN.load(Ordering::SeqCst) {
+            if SHELL.flyout_open.load(Ordering::SeqCst) {
                 // the volume flyout: placed above the tray icon (bottom right)
         bilva::trace!("loop {loop_trace}: volume flyout");
                 let tray = [width as i32 - 60, height as i32 - 40, 24, 24];
@@ -2996,7 +2996,7 @@ pub(crate) fn shell_main() {
         // the app switcher: the state store's windows, a click brings one to
         bilva::trace!("loop {loop_trace}: app switcher");
         // the front
-        switch_anim.set(if SWITCH_OPEN.load(Ordering::SeqCst) {
+        switch_anim.set(if SHELL.switch_open.load(Ordering::SeqCst) {
             1.0
         } else {
             0.0
@@ -3004,8 +3004,8 @@ pub(crate) fn shell_main() {
         let switch_anim_a = switch_anim.step(frame_dt);
         if switch_anim_a > 0.01 {
             let switch_anim_start = frame_items.len();
-            if SWITCH_OPEN.load(Ordering::SeqCst) {
-                let wins: Vec<(isize, String)> = STATE
+            if SHELL.switch_open.load(Ordering::SeqCst) {
+                let wins: Vec<(isize, String)> = SHELL.state
                     .lock()
                     .ok()
                     .and_then(|g| {
@@ -3018,7 +3018,7 @@ pub(crate) fn shell_main() {
                         })
                     })
                     .unwrap_or_default();
-                if let Ok(mut list) = SWITCH_LIST.lock() {
+                if let Ok(mut list) = SHELL.switch_list.lock() {
                     *list = wins.iter().map(|(h, _)| *h).collect();
                 }
                 if !wins.is_empty() {
@@ -3061,13 +3061,13 @@ pub(crate) fn shell_main() {
                         }
                         println!("[shell] app switcher: {shots} thumbnail(s) captured");
                     }
-                    let hovered = SWITCH_HOVER.load(Ordering::SeqCst);
+                    let hovered = SHELL.switch_hover.load(Ordering::SeqCst);
                     if hovered < n {
                         if let Some(row) = frame_items.get_mut(switch_rows_start + hovered) {
                             row.j[0] = 0.55 * hover_a;
                         }
                     }
-                    let sel = SWITCH_SEL.load(Ordering::SeqCst);
+                    let sel = SHELL.switch_sel.load(Ordering::SeqCst);
                     if sel < n {
                         if let Some(row) = frame_items.get_mut(switch_rows_start + sel) {
                             row.j[0] = row.j[0].max(0.55);
@@ -3093,7 +3093,7 @@ pub(crate) fn shell_main() {
                             19 + i,
                         ));
                     }
-                    if let Ok(list) = SWITCH_HWNDS.lock() {
+                    if let Ok(list) = SHELL.switch_hwnds.lock() {
                         for (i, h) in list.iter().enumerate().take(n) {
                             let h = *h as Hwnd;
                             if h.is_null() {
@@ -3123,14 +3123,14 @@ pub(crate) fn shell_main() {
                 switch_anim.eased(),
                 -24.0,
             );
-        } else if let Ok(list) = SWITCH_HWNDS.lock() {
+        } else if let Ok(list) = SHELL.switch_hwnds.lock() {
             for h in list.iter() {
                 unsafe { ShowWindowAsync(*h as Hwnd, SW_HIDE) };
             }
         }
-        let switch_clicked = SWITCH_CLICK.swap(usize::MAX, Ordering::SeqCst);
+        let switch_clicked = SHELL.switch_click.swap(usize::MAX, Ordering::SeqCst);
         if switch_clicked != usize::MAX {
-            if let Ok(list) = SWITCH_LIST.lock() {
+            if let Ok(list) = SHELL.switch_list.lock() {
                 if let Some(hwnd) = list.get(switch_clicked).copied() {
                     if hwnd != 0 {
                         unsafe { SetForegroundWindow(hwnd as Hwnd) };
@@ -3138,12 +3138,12 @@ pub(crate) fn shell_main() {
                     }
                 }
             }
-            SWITCH_OPEN.store(false, Ordering::SeqCst);
+            SHELL.switch_open.store(false, Ordering::SeqCst);
         }
 
         // the tray card: the icon texts ITrayNotify reported, one row each
         bilva::trace!("loop {loop_trace}: tray card");
-        tray_anim.set(if TRAY_OPEN.load(Ordering::SeqCst) {
+        tray_anim.set(if SHELL.tray_open.load(Ordering::SeqCst) {
             1.0
         } else {
             0.0
@@ -3151,12 +3151,12 @@ pub(crate) fn shell_main() {
         let tray_anim_a = tray_anim.step(frame_dt);
         if tray_anim_a > 0.01 {
             let tray_anim_start = frame_items.len();
-            if TRAY_OPEN.load(Ordering::SeqCst) {
-                let n = TRAY_ICONS.lock().map(|v| v.len()).unwrap_or(0).min(8);
+            if SHELL.tray_open.load(Ordering::SeqCst) {
+                let n = SHELL.tray_icons.lock().map(|v| v.len()).unwrap_or(0).min(8);
                 if n > 0 && !tray_captured {
                     tray_captured = true;
                     let mut shots = 0;
-                    if let Ok(hicons) = TRAY_HICONS.lock() {
+                    if let Ok(hicons) = SHELL.tray_hicons.lock() {
                         for (i, hicon) in hicons.iter().take(8).enumerate() {
                             if let Some(rgba) = icon_rgba(*hicon) {
                                 glass.set_thumbnail(i as u32, 512, 288, &rgba);
@@ -3241,7 +3241,7 @@ pub(crate) fn shell_main() {
             fade_slide(&mut frame_items, tray_anim_start, tray_anim_a, tray_anim.eased(), 12.0);
         }
 
-        start_anim.set(if START_OPEN.load(Ordering::SeqCst) {
+        start_anim.set(if SHELL.start_open.load(Ordering::SeqCst) {
             1.0
         } else {
             0.0
@@ -3249,7 +3249,7 @@ pub(crate) fn shell_main() {
         let start_anim_a = start_anim.step(frame_dt);
         if start_anim_a > 0.01 {
             let start_anim_start = frame_items.len();
-            if START_OPEN.load(Ordering::SeqCst) {
+            if SHELL.start_open.load(Ordering::SeqCst) {
                 // the start menu: a card with a row per app
                 let start_h = 16 + 44 * APPS.len() as i32;
                 let card_rect = [24, height as i32 - 40 - start_h, 420, start_h];
@@ -3273,14 +3273,14 @@ pub(crate) fn shell_main() {
                 ));
                 flow_row_sets.push((start_rows_start, APPS.len()));
                 // the hover highlight: the row under the pointer lights up
-                let hovered = START_HOVER.load(Ordering::SeqCst);
+                let hovered = SHELL.start_hover.load(Ordering::SeqCst);
                 if hovered < APPS.len() {
                     if let Some(row) = frame_items.get_mut(start_rows_start + hovered) {
                         row.j[0] = 0.55 * hover_a; // the press light, fading in
                     }
                 }
                 // the arrow-key selection is steady, like the search selection
-                let sel = START_SEL.load(Ordering::SeqCst);
+                let sel = SHELL.start_sel.load(Ordering::SeqCst);
                 if sel < APPS.len() {
                     if let Some(row) = frame_items.get_mut(start_rows_start + sel) {
                         row.j[0] = row.j[0].max(0.55);
@@ -3309,7 +3309,7 @@ pub(crate) fn shell_main() {
 
         // PC Settings: the glass numbers as rows; a click steps the value and
         // writes bilva.toml
-        settings_anim.set(if SETTINGS_OPEN.load(Ordering::SeqCst) {
+        settings_anim.set(if SHELL.settings_open.load(Ordering::SeqCst) {
             1.0
         } else {
             0.0
@@ -3317,7 +3317,7 @@ pub(crate) fn shell_main() {
         let settings_anim_a = settings_anim.step(frame_dt);
         if settings_anim_a > 0.01 {
             let settings_anim_start = frame_items.len();
-            if SETTINGS_OPEN.load(Ordering::SeqCst) {
+            if SHELL.settings_open.load(Ordering::SeqCst) {
                 let card_rect = [width as i32 - 20 - 440, settings_top, 440, settings_h];
                 let mut card = GlassParams::from_config(
                     &glass_config,
@@ -3338,13 +3338,13 @@ pub(crate) fn shell_main() {
                     [width as f32, height as f32],
                 ));
                 flow_row_sets.push((settings_rows_start, SETTINGS_ROWS.len()));
-                let hovered = SETTINGS_HOVER.load(Ordering::SeqCst);
+                let hovered = SHELL.settings_hover.load(Ordering::SeqCst);
                 if hovered < SETTINGS_ROWS.len() {
                     if let Some(row) = frame_items.get_mut(settings_rows_start + hovered) {
                         row.j[0] = 0.55 * hover_a;
                     }
                 }
-                let sel = SETTINGS_SEL.load(Ordering::SeqCst);
+                let sel = SHELL.settings_sel.load(Ordering::SeqCst);
                 if sel < SETTINGS_ROWS.len() {
                     if let Some(row) = frame_items.get_mut(settings_rows_start + sel) {
                         row.j[0] = row.j[0].max(0.55);
@@ -3360,7 +3360,7 @@ pub(crate) fn shell_main() {
                         7 + i,
                     ));
                 }
-                if let Ok(list) = SETTINGS_HWNDS.lock() {
+                if let Ok(list) = SHELL.settings_hwnds.lock() {
                     for (i, h) in list.iter().enumerate() {
                         let h = *h as Hwnd;
                         if h.is_null() {
@@ -3389,24 +3389,24 @@ pub(crate) fn shell_main() {
                 settings_anim.eased(),
                 -24.0,
             );
-        } else if let Ok(list) = SETTINGS_HWNDS.lock() {
+        } else if let Ok(list) = SHELL.settings_hwnds.lock() {
             for h in list.iter() {
                 unsafe { ShowWindowAsync(*h as Hwnd, SW_HIDE) };
             }
         }
-        let settings_reset_row = SETTINGS_RCLICK.swap(usize::MAX, Ordering::SeqCst);
+        let settings_reset_row = SHELL.settings_rclick.swap(usize::MAX, Ordering::SeqCst);
         if settings_reset_row < SETTINGS_ROWS.len() {
             let line = settings_reset(&mut glass_config, settings_reset_row);
             println!("[shell] settings: {line}");
             save_config(&glass_config);
         }
-        let settings_clicked = SETTINGS_CLICK.swap(usize::MAX, Ordering::SeqCst);
+        let settings_clicked = SHELL.settings_click.swap(usize::MAX, Ordering::SeqCst);
         if settings_clicked != usize::MAX && settings_clicked < SETTINGS_ROWS.len() {
             let line = settings_step(&mut glass_config, settings_clicked);
             println!("[shell] settings: {line}");
             save_config(&glass_config);
         }
-        files_anim.set(if FILES_OPEN.load(Ordering::SeqCst) {
+        files_anim.set(if SHELL.files_open.load(Ordering::SeqCst) {
             1.0
         } else {
             0.0
@@ -3414,12 +3414,12 @@ pub(crate) fn shell_main() {
         let files_anim_a = files_anim.step(frame_dt);
         if files_anim_a > 0.01 {
             let files_anim_start = frame_items.len();
-            if FILES_OPEN.load(Ordering::SeqCst) {
+            if SHELL.files_open.load(Ordering::SeqCst) {
                 // the file panel: the current directory, one row per entry
-                let cur_dir = FILE_DIR.lock().map(|d| d.clone()).unwrap_or_default();
+                let cur_dir = SHELL.file_dir.lock().map(|d| d.clone()).unwrap_or_default();
                 // the listing is cached: re-read when the folder or the sort
                 // column changes, or every 2 s (review 2 optimisation)
-                let sort_key = FILE_SORT.load(Ordering::SeqCst);
+                let sort_key = SHELL.file_sort.load(Ordering::SeqCst);
                 let stale = match &dir_cache {
                     Some((d, k, t, _)) => {
                         *d != cur_dir || *k != sort_key || t.elapsed() >= Duration::from_secs(2)
@@ -3478,16 +3478,16 @@ pub(crate) fn shell_main() {
             );
         }
 
-        if !OVERVIEW_OPEN.load(Ordering::SeqCst) {
+        if !SHELL.overview_open.load(Ordering::SeqCst) {
             overview_captured = false;
         }
-        if !SWITCH_OPEN.load(Ordering::SeqCst) {
+        if !SHELL.switch_open.load(Ordering::SeqCst) {
             switch_captured = false;
         }
-        if !TRAY_OPEN.load(Ordering::SeqCst) {
+        if !SHELL.tray_open.load(Ordering::SeqCst) {
             tray_captured = false;
         }
-        overview_anim.set(if OVERVIEW_OPEN.load(Ordering::SeqCst) {
+        overview_anim.set(if SHELL.overview_open.load(Ordering::SeqCst) {
             1.0
         } else {
             0.0
@@ -3495,11 +3495,11 @@ pub(crate) fn shell_main() {
         let overview_anim_a = overview_anim.step(frame_dt);
         if overview_anim_a > 0.01 {
             let overview_anim_start = frame_items.len();
-            if OVERVIEW_OPEN.load(Ordering::SeqCst) {
+            if SHELL.overview_open.load(Ordering::SeqCst) {
                 let mut own: Vec<Hwnd> = vec![hwnd, element, notify_el, search_input, selector];
                 own.extend(dock_elements.iter().copied());
                 own.extend(start_elements.iter().copied());
-                let win_list: Vec<(isize, bilva::overview::WindowPreview)> = STATE
+                let win_list: Vec<(isize, bilva::overview::WindowPreview)> = SHELL.state
                     .lock()
                     .ok()
                     .and_then(|g| {
@@ -3571,7 +3571,7 @@ pub(crate) fn shell_main() {
             &glass_config,
         ));
         // the pull: the bubble's shadow melts down into the panel
-        let pull = NOTIFY_PULL.load(Ordering::SeqCst);
+        let pull = SHELL.notify_pull.load(Ordering::SeqCst);
         if pull > 0 {
             let card_w = 340.0f32;
             let card_h = 24.0 + 64.0 * notifications.items.len().max(1) as f32;
@@ -3588,8 +3588,8 @@ pub(crate) fn shell_main() {
             frame_items.push(pull_item);
         }
 
-        let dock_wallpaper = WALLPAPER_COUNTER.load(Ordering::SeqCst) != 0 || wallpaper_ready;
-        let pressed_slot = DOCK_PRESSED.load(Ordering::SeqCst);
+        let dock_wallpaper = SHELL.wallpaper_counter.load(Ordering::SeqCst) != 0 || wallpaper_ready;
+        let pressed_slot = SHELL.dock_pressed.load(Ordering::SeqCst);
         let dock_start = frame_items.len();
         frame_items.extend(dock_laid.iter().enumerate().zip(dock.iter()).map(
             |((slot, &(cx, scale)), item)| {
@@ -3632,7 +3632,7 @@ pub(crate) fn shell_main() {
 
         // running indicator: a small dot under each dock icon whose app has a
         // window right now (the state store, kept fresh by the window events)
-        let running: Vec<String> = STATE
+        let running: Vec<String> = SHELL.state
             .lock()
             .ok()
             .and_then(|g| g.as_ref().map(|st| st.running_apps()))
@@ -3650,7 +3650,7 @@ pub(crate) fn shell_main() {
             }
             let size = dock[slot].width * scale;
             // a minimised window gets a smaller dot (IsIconic)
-            let iconic = STATE
+            let iconic = SHELL.state
                 .lock()
                 .ok()
                 .and_then(|g| {
@@ -3676,14 +3676,14 @@ pub(crate) fn shell_main() {
         }
 
         // the dock's right-click menu: a card above the icon with two rows
-        if let Ok(until) = DOCK_MENU_UNTIL.lock() {
+        if let Ok(until) = SHELL.dock_menu_until.lock() {
             if let Some(t) = *until {
                 if std::time::Instant::now() >= t {
-                    DOCK_MENU.store(usize::MAX, Ordering::SeqCst);
+                    SHELL.dock_menu.store(usize::MAX, Ordering::SeqCst);
                 }
             }
         }
-        let menu_slot = DOCK_MENU.load(Ordering::SeqCst);
+        let menu_slot = SHELL.dock_menu.load(Ordering::SeqCst);
         dock_menu_anim.set(if menu_slot != usize::MAX { 1.0 } else { 0.0 });
         let dock_menu_a = dock_menu_anim.step(frame_dt);
         if dock_menu_a > 0.01
@@ -3718,7 +3718,7 @@ pub(crate) fn shell_main() {
                 [width as f32, height as f32],
             ));
             flow_row_sets.push((dock_menu_rows_start, DOCK_MENU_ROWS.len()));
-            let hovered = DOCK_MENU_HOVER.load(Ordering::SeqCst);
+            let hovered = SHELL.dock_menu_hover.load(Ordering::SeqCst);
             if hovered < DOCK_MENU_ROWS.len() {
                 if let Some(row) = frame_items.get_mut(dock_menu_rows_start + hovered) {
                     row.j[0] = 0.55 * hover_a;
@@ -3734,7 +3734,7 @@ pub(crate) fn shell_main() {
                     17 + i,
                 ));
             }
-            if let Ok(list) = DOCK_MENU_HWNDS.lock() {
+            if let Ok(list) = SHELL.dock_menu_hwnds.lock() {
                 for (i, h) in list.iter().enumerate() {
                     let h = *h as Hwnd;
                     if h.is_null() {
@@ -3762,7 +3762,7 @@ pub(crate) fn shell_main() {
                 dock_menu_anim.eased(),
                 12.0,
             );
-        } else if let Ok(list) = DOCK_MENU_HWNDS.lock() {
+        } else if let Ok(list) = SHELL.dock_menu_hwnds.lock() {
             for h in list.iter() {
                 unsafe { ShowWindow(*h as Hwnd, SW_HIDE) };
             }
@@ -3770,11 +3770,11 @@ pub(crate) fn shell_main() {
 
         // a row of the dock menu was clicked
         // right-click on a start menu row: hide that app from the dock
-        let rclicked = START_RCLICK.swap(usize::MAX, Ordering::SeqCst);
+        let rclicked = SHELL.start_rclick.swap(usize::MAX, Ordering::SeqCst);
         if rclicked < APPS.len() {
             let (name, exe) = APPS[rclicked];
             if let Some(slot) = dock_exe.iter().position(|e| *e == exe) {
-                if let Ok(mut order) = DOCK_ORDER.lock() {
+                if let Ok(mut order) = SHELL.dock_order.lock() {
                     if slot < order.len() {
                         order.remove(slot);
                     }
@@ -3787,9 +3787,9 @@ pub(crate) fn shell_main() {
             }
         }
 
-        let row_clicked = DOCK_MENU_CLICK.swap(usize::MAX, Ordering::SeqCst);
+        let row_clicked = SHELL.dock_menu_click.swap(usize::MAX, Ordering::SeqCst);
         if row_clicked != usize::MAX {
-            let slot = DOCK_MENU.load(Ordering::SeqCst);
+            let slot = SHELL.dock_menu.load(Ordering::SeqCst);
             if slot != usize::MAX && slot < dock.len() {
                 let name = dock[slot].name.clone();
                 let exe = dock_exe.get(slot).copied().unwrap_or("");
@@ -3802,7 +3802,7 @@ pub(crate) fn shell_main() {
                 if row_clicked == 0 {
                     // close every window of that app
                     let mut closed = 0;
-                    if let Ok(g) = STATE.lock() {
+                    if let Ok(g) = SHELL.state.lock() {
                         if let Some(st) = g.as_ref() {
                             for w in st.windows.iter() {
                                 if !app.is_empty() && w.app.to_lowercase() == app {
@@ -3816,7 +3816,7 @@ pub(crate) fn shell_main() {
                 } else {
                     // hide from the dock: the order, the dock list and the exe
                     // list all shrink together
-                    if let Ok(mut order) = DOCK_ORDER.lock() {
+                    if let Ok(mut order) = SHELL.dock_order.lock() {
                         if slot < order.len() {
                             order.remove(slot);
                         }
@@ -3830,7 +3830,7 @@ pub(crate) fn shell_main() {
                     println!("[shell] dock menu: {name} hidden from the dock");
                 }
             }
-            DOCK_MENU.store(usize::MAX, Ordering::SeqCst);
+            SHELL.dock_menu.store(usize::MAX, Ordering::SeqCst);
         }
 
         if performance_mode {
@@ -3843,7 +3843,7 @@ pub(crate) fn shell_main() {
 
         // the lock screen: a full-screen card with the clock
         bilva::trace!("loop {loop_trace}: lock screen");
-        lock_anim.set(if LOCK_OPEN.load(Ordering::SeqCst) {
+        lock_anim.set(if SHELL.lock_open.load(Ordering::SeqCst) {
             1.0
         } else {
             0.0
@@ -3851,7 +3851,7 @@ pub(crate) fn shell_main() {
         let lock_anim_a = lock_anim.step(frame_dt);
         if lock_anim_a > 0.01 {
             let lock_anim_start = frame_items.len();
-            if LOCK_OPEN.load(Ordering::SeqCst) {
+            if SHELL.lock_open.load(Ordering::SeqCst) {
                 let mut card = GlassParams::from_config(
                     &glass_config,
                     [width as f32, height as f32],
@@ -3878,7 +3878,7 @@ pub(crate) fn shell_main() {
         }
 
         // the magnifier: a lens at the pointer (shape 5, zoom 2.5)
-        if LOUPE_OPEN.load(Ordering::SeqCst) {
+        if SHELL.loupe_open.load(Ordering::SeqCst) {
             let mut pt = Point { x: 0, y: 0 };
             unsafe { GetCursorPos(&mut pt) };
             let mut lens = GlassParams::from_config(
@@ -4013,7 +4013,7 @@ pub(crate) fn shell_main() {
     // save the window placements for the next start
     {
         let mut ps = bilva::placement::Placements::new();
-        if let Ok(g) = STATE.lock() {
+        if let Ok(g) = SHELL.state.lock() {
             if let Some(st) = g.as_ref() {
                 for w in st.windows.iter() {
                     if w.title.is_empty() || w.hwnd as Hwnd == hwnd {
@@ -4039,7 +4039,7 @@ pub(crate) fn shell_main() {
     }
 
     // save the dock order for the next start
-    if let Ok(order) = DOCK_ORDER.lock() {
+    if let Ok(order) = SHELL.dock_order.lock() {
         let text: String = order.iter().map(|i| format!("{i}\n")).collect();
         match std::fs::write("dock.txt", text) {
             Ok(()) => println!("[shell] dock order saved to dock.txt"),
@@ -4055,7 +4055,7 @@ pub(crate) fn shell_main() {
         Err(e) => println!("[shell] widgets not saved: {e}"),
     }
 
-    let hook = OSD_HOOK.load(Ordering::SeqCst);
+    let hook = SHELL.osd_hook.load(Ordering::SeqCst);
     if hook != 0 {
         unsafe { UnhookWinEvent(hook) };
     }
