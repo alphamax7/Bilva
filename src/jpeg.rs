@@ -554,8 +554,8 @@ mod tests {
         // table with the reserved all-ones code, which decoders reject)
         let mut freq = [0u32; 256];
         freq[0] = 100_000;
-        for s in 1..80 {
-            freq[s] = 1 + (s as u32 % 7);
+        for (s, f) in freq.iter_mut().enumerate().take(80).skip(1) {
+            *f = 1 + (s as u32 % 7);
         }
         let h = build_huffman(&freq);
         let mut kraft = 0f64;

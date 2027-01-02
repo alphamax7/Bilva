@@ -1143,8 +1143,10 @@ hide_taskbar = false
 [future]
 whatever = 1
 ";
-        let mut glass = GlassParams::default();
-        glass.corner_radius = 28.0;
+        let glass = GlassParams {
+            corner_radius: 28.0,
+            ..Default::default()
+        };
         let out = set_glass(text, &glass);
         // the comment, the unknown key, the other sections all survive
         assert!(out.contains("corner_radius = 28  # the corners"));
