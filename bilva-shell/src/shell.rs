@@ -20,7 +20,7 @@ use super::*;
 ///
 /// Row pills inside a card keep 0: they are plain glass over the card.
 /// The screen size the preview renders at (1920x1080 when it cannot be read).
-fn crx_size() -> (u32, u32) {
+pub(crate) fn crx_size() -> (u32, u32) {
     unsafe {
         let w = GetSystemMetrics(0);
         let h = GetSystemMetrics(1);
@@ -33,7 +33,7 @@ fn crx_size() -> (u32, u32) {
 }
 
 /// The striped gradient backdrop the preview glass bends.
-fn crx_backdrop(w: u32, h: u32) -> Vec<u8> {
+pub(crate) fn crx_backdrop(w: u32, h: u32) -> Vec<u8> {
     let mut backdrop = vec![0u8; (w * h * 4) as usize];
     for y in 0..h {
         for x in 0..w {
@@ -49,7 +49,7 @@ fn crx_backdrop(w: u32, h: u32) -> Vec<u8> {
 }
 
 /// The glass config exactly as the shell reads it (`bilva.toml`).
-fn crx_config() -> bilva::config::GlassParams {
+pub(crate) fn crx_config() -> bilva::config::GlassParams {
     let mut glass_config = bilva::config::GlassParams::default();
     if let Ok(text) = std::fs::read_to_string("bilva.toml") {
         if let Ok(c) = bilva::config::parse(&text) {
@@ -89,7 +89,7 @@ fn crx_presets(base: &bilva::config::GlassParams) -> Vec<(String, bilva::config:
 }
 
 /// The font the preview draws its text with.
-fn crx_font() -> Option<Vec<u8>> {
+pub(crate) fn crx_font() -> Option<Vec<u8>> {
     std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
         .or_else(|_| std::fs::read("../bilva-wallpaper/assets/DejaVuSansMono.ttf"))
         .ok()
@@ -128,7 +128,7 @@ fn load_theme(
 /// The text rows and the glass items for one `-crx` surface. The caller
 /// uploads the labels with its own `TextAtlas` — one atlas for the whole
 /// batch (a fresh `set_sdf` per surface would create a 28 MB texture each).
-fn crx_items(
+pub(crate) fn crx_items(
     glass: &mut GlassRenderer,
     surface: &str,
     glass_config: &bilva::config::GlassParams,

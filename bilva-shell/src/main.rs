@@ -24,6 +24,9 @@ use bilva_glass::{FlowParams, GlassParams, GlassRenderer};
 mod capture;
 use capture::Capture;
 
+mod editor;
+use editor::*;
+
 mod state;
 use state::SHELL;
 
@@ -453,8 +456,23 @@ fn main() {
         println!("[shell] PANIC: {info}");
     }));
 
-    // -crx [path]: a headless preview of the glass with the current config
+    // --edit [surface]: a window with a live preview of one surface and the
+    // eight glass numbers beside it (click a row to step it, right-click to
+    // reset, Left/Right cycles the surface, Esc closes)
     let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--edit") {
+        let surface = args
+            .get(i + 1)
+            .map(|s| s.to_lowercase())
+            .unwrap_or_else(|| "menu".to_string());
+        match editor_main(&surface) {
+            Ok(msg) => println!("[shell] --edit: {msg}"),
+            Err(e) => eprintln!("[shell] --edit failed: {e}"),
+        }
+        return;
+    }
+
+    // -crx [path]: a headless preview of the glass with the current config
     if let Some(i) = args.iter().position(|a| a == "-crx") {
         // -crx [out.jpg] [surface] — or -crx batch|images [dir]: a word ending
         // in .jpg/.jpeg or holding a path separator is the file (or the batch

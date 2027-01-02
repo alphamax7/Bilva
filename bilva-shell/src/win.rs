@@ -146,6 +146,21 @@ extern "system" {
     pub fn DeleteObject(obj: *mut c_void) -> i32;
     pub fn DeleteDC(hdc: *mut c_void) -> i32;
     pub fn GdiFlush() -> i32;
+    /// Blit a top-down 32-bit DIB straight into a DC (the editor window).
+    pub fn SetDIBitsToDevice(
+        hdc: *mut c_void,
+        x_dest: i32,
+        y_dest: i32,
+        w: u32,
+        h: u32,
+        x_src: i32,
+        y_src: i32,
+        start_scan: u32,
+        scan_lines: u32,
+        bits: *const c_void,
+        bmi: *const BitmapInfoHeader,
+        usage: u32,
+    ) -> i32;
 }
 
 #[link(name = "user32")]
