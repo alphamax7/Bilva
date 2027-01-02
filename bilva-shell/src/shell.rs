@@ -3,6 +3,22 @@
 
 use super::*;
 
+/// The kit layer (u.k.z) every surface draws with. The shader's vocabulary is
+/// 0 off, 1.0 dock, 1.3 dock light, 2.0 menu, 2.3 menu light, 3.0 dark window,
+/// 4.0 light window, 6.0 light button, 7.0 dark button, 8.0 dock inner shadows.
+/// Change a value here and in the surface's own `k[2] = …` line.
+///
+/// | surface | kit | | surface | kit |
+/// |---|---|---|---|---|
+/// | dock chips | 1.0 | | menu bar pill | 2.0 |
+/// | status pills | 2.3 | | widget card | 2.0 |
+/// | notification card | 2.0 | | tray card | 2.0 |
+/// | start menu | 2.0 | | PC Settings | 2.0 |
+/// | file panel | 2.0 | | app switcher | 2.0 |
+/// | search + results | 2.0 | | volume flyout | 2.0 |
+/// | dock menu | 2.0 | | lock screen | 3.0 |
+///
+/// Row pills inside a card keep 0: they are plain glass over the card.
 /// The screen size the preview renders at (1920x1080 when it cannot be read).
 fn crx_size() -> (u32, u32) {
     unsafe {
@@ -356,7 +372,7 @@ fn crx_items(
     if want("lock") {
         let mut card = GlassParams::from_config(&glass_config, window, centre, [window[0], window[1]]);
         card.e[1] = 0.0; // square: it covers the screen
-        card.k[2] = 2.0; // the kit layer: a menu panel
+        card.k[2] = 3.0; // the kit layer: a dark window (nearly solid)
         items.push(card);
         items.push(atlas_text_item(
             &glass_config,
@@ -3905,7 +3921,7 @@ pub(crate) fn shell_main() {
                     [width as f32, height as f32],
                 );
                 card.e[1] = 0.0; // square: it covers the screen
-                card.k[2] = 2.0; // the kit layer: a menu panel
+                card.k[2] = 3.0; // the kit layer: a dark window (nearly solid)
                 frame_items.push(card);
                 frame_items.push(atlas_text_item(
                     &glass_config,
