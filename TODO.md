@@ -636,12 +636,20 @@ ever reaches the shell. Started on the shortest path it names.
      glass: `adapter … (HighPerformance)`). **Now the default:**
      `run.ps1` starts one process (`-Separate` keeps the old two-process
      start; `BILVA_WALLPAPER_IN_SHELL=0` turns the host off).
-  4. **One overlay per monitor** — an overlay HWND + swapchain per monitor,
-     the items laid out per monitor (today the overlay is the primary only;
-     the wallpaper host already makes one window per monitor). **Maths in
-     2027-01-02:** `bilva::monitors` gained `virtual_screen`, `overlay_rects`
-     (one rect per monitor), `to_local` / `to_screen` and `contains` (2
-     tests) — the shell side is the wiring.
+  4. **One overlay per monitor — written 2027-01-02:** the shell enumerates
+     the monitors (`EnumDisplayMonitors` + `GetMonitorInfoW`, primary first)
+     and for every monitor after the first creates its own click-through
+     overlay window, a wgpu surface and a `GlassRenderer::from_device` on the
+     same device; each frame the same items are drawn on it translated into
+     that monitor's local pixels (`item_on_monitor`: centre, clip rect and
+     press point move by the monitor origin, the window size becomes the
+     monitor's), the flows carry over (they are offsets). Shown and
+     `WDA_EXCLUDEFROMCAPTURE`-excluded like the primary. The maths is in
+     `bilva::monitors` (`virtual_screen`, `overlay_rects`, `to_local`/
+     `to_screen`, `contains`, 2 tests). **Not run on a second monitor** — the
+     machine has one, so this path is written and parse-checked only; the
+     secondary overlays have no backdrop capture of their own yet (the
+     capture is the primary's output).
   `BILVA_REFRESH_MS` already gives a live backdrop through Desktop Duplication
   with dirty-region uploads, so this item is about the architecture, not the
   picture.

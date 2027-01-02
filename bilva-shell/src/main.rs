@@ -279,6 +279,69 @@ struct Rect {
     bottom: i32,
 }
 
+/// `MONITORINFO` for `GetMonitorInfoW`: the monitor rect, the work area and
+/// the flags (`1` = primary).
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct MonitorInfo {
+    cb_size: u32,
+    monitor: Rect,
+    work: Rect,
+    flags: u32,
+}
+
+unsafe extern "system" fn collect_monitor(
+    monitor: isize,
+    _hdc: isize,
+    _clip: *mut Rect,
+    lparam: isize,
+) -> i32 {
+    let out = &mut *(lparam as *mut Vec<Rect>);
+    let mut info = MonitorInfo {
+        cb_size: std::mem::size_of::<MonitorInfo>() as u32,
+        ..Default::default()
+    };
+    if GetMonitorInfoW(monitor, &mut info) != 0 {
+        if info.flags & 1 != 0 {
+            out.insert(0, info.monitor); // the primary first
+        } else {
+            out.push(info.monitor);
+        }
+    }
+    1
+}
+
+/// Every monitor's rectangle in virtual-screen pixels, the primary first.
+fn monitor_rects() -> Vec<Rect> {
+    let mut out: Vec<Rect> = Vec::new();
+    unsafe {
+        EnumDisplayMonitors(
+            null_mut(),
+            null(),
+            collect_monitor,
+            &mut out as *mut Vec<Rect> as isize,
+        );
+    }
+    out
+}
+
+/// The same glass item in another monitor's local pixels: the centre, the clip
+/// rect and the press point move by the monitor origin, and the window size
+/// (`u.a.xy`, `u.c.xy`) becomes that monitor's size.
+fn item_on_monitor(it: &GlassParams, mon: Rect) -> GlassParams {
+    let (mx, my) = (mon.left as f32, mon.top as f32);
+    let (mw, mh) = (
+        (mon.right - mon.left) as f32,
+        (mon.bottom - mon.top) as f32,
+    );
+    let mut p = *it;
+    p.a = [mw, mh, it.a[2] - mx, it.a[3] - my];
+    p.c = [mw, mh, it.c[2], it.c[3]];
+    p.g = [it.g[0] - mx, it.g[1] - my, it.g[2] - mx, it.g[3] - my];
+    p.h = [it.h[0] - mx, it.h[1] - my, it.h[2], it.h[3]];
+    p
+}
+
 #[repr(C)]
 #[derive(Default)]
 struct SystemTime {
@@ -1726,6 +1789,13 @@ extern "system" {
     fn SetWindowPos(hwnd: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
     fn DestroyWindow(hwnd: Hwnd) -> i32;
     fn GetSystemMetrics(index: i32) -> i32;
+    fn EnumDisplayMonitors(
+        hdc: *mut c_void,
+        clip: *const Rect,
+        cb: unsafe extern "system" fn(isize, isize, *mut Rect, isize) -> i32,
+        lparam: isize,
+    ) -> i32;
+    fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
     fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
     fn SetThreadDpiAwarenessContext(ctx: isize) -> isize;
     fn GetCursorPos(point: *mut Point) -> i32;
@@ -3559,6 +3629,77 @@ fn main() {
         GlassRenderer::from_device(device.clone(), queue.clone(), width, height, config.format)
             .expect("glass renderer");
 
+    // one overlay per monitor: the primary keeps the window created above;
+    // every other monitor gets its own click-through window, surface and
+    // glass renderer on the same device (one monitor: this list is empty)
+    let mut extra: Vec<(
+        Rect,
+        isize,
+        wgpu::Surface<'static>,
+        wgpu::SurfaceConfiguration,
+        GlassRenderer,
+    )> = Vec::new();
+    {
+        let mons = monitor_rects();
+        for m in mons.iter().skip(1) {
+            let (mw, mh) = ((m.right - m.left).max(1), (m.bottom - m.top).max(1));
+            let h2 = unsafe {
+                CreateWindowExW(
+                    ex,
+                    class.as_ptr(),
+                    title.as_ptr(),
+                    WS_POPUP,
+                    m.left,
+                    m.top,
+                    mw,
+                    mh,
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                )
+            };
+            if h2.is_null() {
+                continue;
+            }
+            let handle2 = wgpu::rwh::Win32WindowHandle::new(NonZeroIsize::new(h2 as isize).unwrap());
+            let surf2 = match unsafe {
+                instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+                    raw_display_handle: Some(wgpu::rwh::RawDisplayHandle::Windows(
+                        wgpu::rwh::WindowsDisplayHandle::new(),
+                    )),
+                    raw_window_handle: wgpu::rwh::RawWindowHandle::Win32(handle2),
+                })
+            } {
+                Ok(s) => s,
+                Err(e) => {
+                    println!("[shell] monitor overlay surface failed: {e}");
+                    continue;
+                }
+            };
+            let mut cfg2 = config.clone();
+            cfg2.width = mw as u32;
+            cfg2.height = mh as u32;
+            surf2.configure(&device, &cfg2);
+            match GlassRenderer::from_device(
+                device.clone(),
+                queue.clone(),
+                mw as u32,
+                mh as u32,
+                cfg2.format,
+            ) {
+                Ok(r2) => {
+                    println!(
+                        "[shell] overlay for monitor at ({},{}) {mw}x{mh}",
+                        m.left, m.top
+                    );
+                    extra.push((*m, h2, surf2, cfg2, r2));
+                }
+                Err(e) => println!("[shell] monitor overlay renderer failed: {e}"),
+            }
+        }
+    }
+
     // one config file for the glass numbers (TODO Phase 3): bilva.toml next
     // to where the shell is started, or defaults
     let window = [width as f32, height as f32];
@@ -3831,6 +3972,20 @@ fn main() {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         );
+        // the other monitors' overlays: shown and excluded like the primary
+        for (_, h2, _, _, _) in extra.iter() {
+            SetWindowDisplayAffinity(*h2 as Hwnd, WDA_EXCLUDEFROMCAPTURE);
+            ShowWindowAsync(*h2 as Hwnd, SW_SHOWNOACTIVATE);
+            SetWindowPos(
+                *h2 as Hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
     }
 
     // the screenshot hotkey: Ctrl+Alt+S is often taken by another program,
@@ -6420,6 +6575,25 @@ fn main() {
 
         glass.draw_items_flow_to(&view, &frame_items, Some(&dock_flows), true);
         queue.present(frame);
+        // every other monitor: the same items in its own local pixels (the
+        // flows are offsets, so they carry over unchanged)
+        for (mon, _h2, surf2, cfg2, r2) in extra.iter_mut() {
+            let f2 = match surf2.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(t)
+                | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+                _ => continue,
+            };
+            let items2: Vec<GlassParams> = frame_items
+                .iter()
+                .map(|it| item_on_monitor(it, *mon))
+                .collect();
+            let v2 = f2
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default());
+            let _ = cfg2;
+            r2.draw_items_flow_to(&v2, &items2, Some(&dock_flows), true);
+            queue.present(f2);
+        }
         // per-part frame time (like BubuOS's log lines): glass draw, then the
         // rest of the loop
         frame_draw_ms += draw_start.elapsed().as_secs_f64() * 1000.0;
