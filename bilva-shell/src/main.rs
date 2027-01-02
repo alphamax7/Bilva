@@ -713,9 +713,10 @@ mod tests {
     #[test]
     fn every_readme_hotkey_is_in_the_shell_source() {
         // the README's hotkey block and the RegisterHotKey table must agree:
-        // every "Ctrl+Alt+X" the README lists is a string in this file
+        // every "Ctrl+Alt+X" the README lists is a string in the shell's
+        // source (main.rs has the constants, shell.rs the registration table)
         let readme = include_str!("../../README.md");
-        let src = include_str!("main.rs");
+        let src = [include_str!("main.rs"), include_str!("shell.rs")].join("\n");
         let mut checked = 0;
         for line in readme.lines() {
             let t = line.trim_start_matches('#').trim();
