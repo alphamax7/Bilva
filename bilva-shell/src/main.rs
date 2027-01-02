@@ -4799,6 +4799,79 @@ fn shell_main() {
             }
         }
 
+        // the pause rule: no drawing over a full-screen app or the lock screen
+        if poll_due {
+            let mut raw: u32 = 0;
+            let paused = unsafe { SHQueryUserNotificationState(&mut raw) } == 0
+                && bilva::pause::NotificationState::from_raw(raw)
+                    .map(|st| bilva::pause::should_pause(st, bilva::pause::PauseRules::default()))
+                    .unwrap_or(false);
+            PAUSED.store(paused, Ordering::SeqCst);
+        }
+        if PAUSED.load(Ordering::SeqCst) {
+            // hide every Bilva window too: nothing of the shell may sit over
+            // a full-screen app or the lock screen
+            if !HIDDEN_FOR_PAUSE.swap(true, Ordering::SeqCst) {
+                println!("[shell] paused: a full-screen app or the lock screen is in front — hidden");
+                unsafe {
+                    // step aside first (BubuOS's HWND_NOTOPMOST), then hide
+                    SetWindowPos(
+                        hwnd,
+                        HWND_NOTOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                    ShowWindowAsync(hwnd, SW_HIDE);
+                    ShowWindow(element, SW_HIDE);
+                    ShowWindow(notify_el, SW_HIDE);
+                    ShowWindow(search_input, SW_HIDE);
+                    ShowWindow(selector, SW_HIDE);
+                    for h in &dock_elements {
+                        ShowWindow(*h, SW_HIDE);
+                    }
+                    for h in &start_elements {
+                        ShowWindow(*h, SW_HIDE);
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(250));
+            continue;
+        }
+        if HIDDEN_FOR_PAUSE.swap(false, Ordering::SeqCst) {
+            println!("[shell] resumed: drawing again");
+            // back to normal: show the overlay, the dock and whatever is open
+            unsafe {
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+                ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
+                ShowWindow(element, SW_SHOWNOACTIVATE);
+                for h in &dock_elements {
+                    ShowWindow(*h, SW_SHOWNOACTIVATE);
+                }
+                if !notifications.items.is_empty() {
+                    sync_notify_element(notify_el, width as i32, notifications.items.len());
+                }
+                if SEARCH_OPEN.load(Ordering::SeqCst) {
+                    ShowWindow(search_input, SW_SHOWNOACTIVATE);
+                }
+                if START_OPEN.load(Ordering::SeqCst) {
+                    for h in &start_elements {
+                        ShowWindow(*h, SW_SHOWNOACTIVATE);
+                    }
+                }
+            }
+        }
+
         let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
@@ -4993,79 +5066,6 @@ fn shell_main() {
                         None => {
                             println!("[shell] window screenshot: the window is off the backdrop")
                         }
-                    }
-                }
-            }
-        }
-
-        // the pause rule: no drawing over a full-screen app or the lock screen
-        if poll_due {
-            let mut raw: u32 = 0;
-            let paused = unsafe { SHQueryUserNotificationState(&mut raw) } == 0
-                && bilva::pause::NotificationState::from_raw(raw)
-                    .map(|st| bilva::pause::should_pause(st, bilva::pause::PauseRules::default()))
-                    .unwrap_or(false);
-            PAUSED.store(paused, Ordering::SeqCst);
-        }
-        if PAUSED.load(Ordering::SeqCst) {
-            // hide every Bilva window too: nothing of the shell may sit over
-            // a full-screen app or the lock screen
-            if !HIDDEN_FOR_PAUSE.swap(true, Ordering::SeqCst) {
-                println!("[shell] paused: a full-screen app or the lock screen is in front — hidden");
-                unsafe {
-                    // step aside first (BubuOS's HWND_NOTOPMOST), then hide
-                    SetWindowPos(
-                        hwnd,
-                        HWND_NOTOPMOST,
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                    );
-                    ShowWindowAsync(hwnd, SW_HIDE);
-                    ShowWindow(element, SW_HIDE);
-                    ShowWindow(notify_el, SW_HIDE);
-                    ShowWindow(search_input, SW_HIDE);
-                    ShowWindow(selector, SW_HIDE);
-                    for h in &dock_elements {
-                        ShowWindow(*h, SW_HIDE);
-                    }
-                    for h in &start_elements {
-                        ShowWindow(*h, SW_HIDE);
-                    }
-                }
-            }
-            std::thread::sleep(Duration::from_millis(250));
-            continue;
-        }
-        if HIDDEN_FOR_PAUSE.swap(false, Ordering::SeqCst) {
-            println!("[shell] resumed: drawing again");
-            // back to normal: show the overlay, the dock and whatever is open
-            unsafe {
-                SetWindowPos(
-                    hwnd,
-                    HWND_TOPMOST,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                );
-                ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
-                ShowWindow(element, SW_SHOWNOACTIVATE);
-                for h in &dock_elements {
-                    ShowWindow(*h, SW_SHOWNOACTIVATE);
-                }
-                if !notifications.items.is_empty() {
-                    sync_notify_element(notify_el, width as i32, notifications.items.len());
-                }
-                if SEARCH_OPEN.load(Ordering::SeqCst) {
-                    ShowWindow(search_input, SW_SHOWNOACTIVATE);
-                }
-                if START_OPEN.load(Ordering::SeqCst) {
-                    for h in &start_elements {
-                        ShowWindow(*h, SW_SHOWNOACTIVATE);
                     }
                 }
             }
