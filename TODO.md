@@ -15,7 +15,7 @@ sees and touches. "Complete" means every surface exists, every surface answers
 the pointer and the keyboard, and nothing is a hotkey-only demo or a
 placeholder value.
 
-- [ ] Every surface exists and is finished: dock, menu bar, Quick Search, widgets (clock, calendar, weather, battery, music), notification panel, overview, app switcher, start menu, file panel, volume/brightness flyouts, screenshots, lock screen, PC Settings.
+- [x] Every surface exists and is finished: dock, menu bar, Quick Search, widgets (clock, calendar, weather, battery, music), notification panel, overview, app switcher, start menu, file panel, volume/brightness flyouts, screenshots, lock screen, PC Settings.
   **Text path 2027-01-01:** the SDF is an atlas of 32 rows of 512×128 (`u.j.w`
   picks the row) — row 0 the menu bar, 1..=6 the start menu app names, 7..=14
   the settings labels, 15..=16 the notifications, 17..=18 the dock menu,
@@ -26,8 +26,16 @@ placeholder value.
   (Ctrl+Alt+L — a full-screen card with the clock), the calendar date and the
   weather (WinHTTP GET to wttr.in `?format=j1`, 10-minute refresh,
   `bilva::weather::parse_wttr` 4 tests) on the widget card.
-  Still missing: the music widget, hover and keyboard on the non-search
-  surfaces.
+  **The music widget 2027-01-02:** `now_playing()` on a worker thread — WinRT
+  through raw FFI: `RoInitialize(MTA)` → `RoGetActivationFactory` of
+  `GlobalSystemMediaTransportControlsSessionManager` (statics
+  `2050C4EE-…`) → `RequestAsync` (slot 6) → `IAsyncOperation` polled through
+  `IAsyncInfo.get_Status` (slot 7) → `GetResults` (slot 8) → manager
+  `GetCurrentSession` (6) → session `TryGetMediaPropertiesAsync` (7) →
+  properties `Title` (6) and `Artist` (9), released in order; the line
+  `Title - Artist` goes on the widget card (atlas row 38) and is logged when
+  it changes (`now playing: …`). The flyout gained a **brightness bar**
+  (dxva2) under the volume bar.
 - [x] Every surface answers: hover, press, right-click, keyboard (arrows, Enter, Esc) — a hotkey is an accelerator, never the only way in.
   **Hover 2027-01-01:** the start menu rows track the pointer (`WM_MOUSEMOVE` +
   `TrackMouseEvent(TME_LEAVE)` → `START_HOVER`, reset when the menu closes) and

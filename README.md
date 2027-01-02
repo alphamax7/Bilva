@@ -202,8 +202,11 @@ turned back on without a reset) or run from source with `cargo run --release`.
   The tray is read through `ITrayNotify`: the texts are logged at start-up, the
   menu bar shows the first three by name (or `tray 0`), and Ctrl+Alt+N opens a
   tray card with each icon (`DrawIconEx` → a 24 px chip) and its name.
-  Not implemented: the music widget, the actions of the natural-language
-  commands (they are parsed and printed).
+  The widget card shows the date, the weather and, when something is playing,
+  `Title - Artist` (GSMTC on a worker thread); the flyout has a volume bar and
+  a brightness bar.
+  Not implemented: the actions of the natural-language commands (they are
+  parsed and printed).
 - The glass is primary-monitor only (the wallpaper now has one window per
   monitor); the two layers pick different adapters (Intel UHD for the glass,
   RTX 3050 for the wallpaper).

@@ -1097,6 +1097,181 @@ unsafe extern "system" fn cb_notify(_this: *mut NotifyCb, _event: u32, item: *co
     }
 }
 
+// ---- the music widget via GSMTC (WinRT, on a worker thread) ----------------
+//
+// Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager:
+// statics IID 2050C4EE-11A0-57DE-AED7-C97C70338245 (RequestAsync, slot 6),
+// manager CACE8EAC-E86E-504A-AB31-5FF8FF1BCE49 (GetCurrentSession, slot 6),
+// session 7148C835-9B14-5AE2-AB85-DC9B1C14E1A8 (TryGetMediaPropertiesAsync,
+// slot 7), properties 68856CF6-ADB4-54B2-AC16-05837907ACB6 (Title slot 6,
+// Artist slot 9). IAsyncOperation: GetResults slot 8; IAsyncInfo
+// {00000036-0000-0000-C000-000000000046}: get_Status slot 7.
+
+/// The now-playing line the widget shows ("Title - Artist"), empty when
+/// nothing is playing.
+static MUSIC_TEXT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+#[link(name = "runtimeobject")]
+extern "system" {
+    fn RoInitialize(init_type: u32) -> i32;
+    fn WindowsCreateString(src: *const u16, len: u32, out: *mut *mut c_void) -> i32;
+    fn RoGetActivationFactory(hstr: *mut c_void, iid: *const Guid, out: *mut *mut c_void) -> i32;
+    fn WindowsDeleteString(hstr: *mut c_void) -> i32;
+    fn WindowsGetStringRawBuffer(hstr: *mut c_void, len: *mut u32) -> *const u16;
+}
+
+/// One GSMTC query: the current session's title and artist.
+fn now_playing() -> Option<String> {
+    const IID_STATICS: Guid = Guid {
+        data1: 0x2050_c4ee,
+        data2: 0x11a0,
+        data3: 0x57de,
+        data4: [0xae, 0xd7, 0xc9, 0x7c, 0x70, 0x33, 0x82, 0x45],
+    };
+    const IID_ASYNC_INFO: Guid = Guid {
+        data1: 0x0000_0036,
+        data2: 0x0000,
+        data3: 0x0000,
+        data4: [0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+    };
+    unsafe fn hstring(s: &str) -> Option<*mut c_void> {
+        let w: Vec<u16> = s.encode_utf16().collect();
+        let mut out: *mut c_void = null_mut();
+        if WindowsCreateString(w.as_ptr(), w.len() as u32, &mut out) < 0 {
+            None
+        } else {
+            Some(out)
+        }
+    }
+    unsafe fn hstring_string(h: *mut c_void) -> String {
+        if h.is_null() {
+            return String::new();
+        }
+        let mut len: u32 = 0;
+        let p = WindowsGetStringRawBuffer(h, &mut len);
+        if p.is_null() {
+            return String::new();
+        }
+        String::from_utf16_lossy(std::slice::from_raw_parts(p, len as usize))
+    }
+    unsafe fn release(p: *mut c_void) {
+        if p.is_null() {
+            return;
+        }
+        let vt = *(p as *const *const usize);
+        let r: unsafe extern "system" fn(*mut c_void) -> u32 = std::mem::transmute(*vt.add(2));
+        r(p);
+    }
+    /// Wait for an IAsyncOperation (poll IAsyncInfo.get_Status) and take its
+    /// results.
+    unsafe fn wait_async(op: *mut c_void) -> Option<*mut c_void> {
+        if op.is_null() {
+            return None;
+        }
+        let vt = *(op as *const *const usize);
+        let qi: unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*vt.add(0));
+        let mut info: *mut c_void = null_mut();
+        if qi(op, &IID_ASYNC_INFO, &mut info) < 0 || info.is_null() {
+            return None;
+        }
+        let ivt = *(info as *const *const usize);
+        let get_status: unsafe extern "system" fn(*mut c_void, *mut i32) -> i32 =
+            std::mem::transmute(*ivt.add(7));
+        let mut status = 0i32;
+        for _ in 0..2000 {
+            if get_status(info, &mut status) < 0 {
+                break;
+            }
+            if status != 0 {
+                break; // 0 = Started
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        release(info);
+        if status != 1 {
+            return None; // 1 = Completed
+        }
+        let get_results: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*vt.add(8));
+        let mut out: *mut c_void = null_mut();
+        if get_results(op, &mut out) < 0 {
+            return None;
+        }
+        Some(out)
+    }
+    unsafe {
+        let _ = RoInitialize(1); // RO_INIT_MULTITHREADED (this runs on a worker thread)
+        let class =
+            hstring("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager")?;
+        let mut statics: *mut c_void = null_mut();
+        let hr = RoGetActivationFactory(class, &IID_STATICS, &mut statics);
+        WindowsDeleteString(class);
+        if hr < 0 || statics.is_null() {
+            return None;
+        }
+        let svt = *(statics as *const *const usize);
+        let request_async: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*svt.add(6));
+        let mut op: *mut c_void = null_mut();
+        if request_async(statics, &mut op) < 0 {
+            release(statics);
+            return None;
+        }
+        let manager = wait_async(op);
+        release(op);
+        release(statics);
+        let manager = manager?;
+        let mvt = *(manager as *const *const usize);
+        let get_current: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*mvt.add(6));
+        let mut session: *mut c_void = null_mut();
+        let hr = get_current(manager, &mut session);
+        release(manager);
+        if hr < 0 || session.is_null() {
+            return None;
+        }
+        let ssvt = *(session as *const *const usize);
+        let try_props: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*ssvt.add(7));
+        let mut pop: *mut c_void = null_mut();
+        let hr = try_props(session, &mut pop);
+        release(session);
+        if hr < 0 {
+            return None;
+        }
+        let props = wait_async(pop);
+        release(pop);
+        let props = props?;
+        let pvt = *(props as *const *const usize);
+        let get_title: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*pvt.add(6));
+        let get_artist: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+            std::mem::transmute(*pvt.add(9));
+        let mut th: *mut c_void = null_mut();
+        let mut ah: *mut c_void = null_mut();
+        get_title(props, &mut th);
+        get_artist(props, &mut ah);
+        let title = hstring_string(th);
+        let artist = hstring_string(ah);
+        if !th.is_null() {
+            WindowsDeleteString(th);
+        }
+        if !ah.is_null() {
+            WindowsDeleteString(ah);
+        }
+        release(props);
+        if title.is_empty() {
+            return None;
+        }
+        Some(if artist.is_empty() {
+            title
+        } else {
+            format!("{title} - {artist}")
+        })
+    }
+}
+
 /// Draw an HICON into a 32x32 DIB and scale it to the 512x288 thumbnail a
 /// tray chip samples (`DrawIconEx` with `DI_NORMAL`).
 fn icon_rgba(hicon: isize) -> Option<Vec<u8>> {
@@ -4049,6 +4224,23 @@ fn main() {
         }
     }
 
+    // the music widget: GSMTC on a worker thread (WinRT wants its own init and
+    // its async operations need a thread that is not the message pump)
+    std::thread::spawn(|| loop {
+        let line = now_playing().unwrap_or_default();
+        if let Ok(mut m) = MUSIC_TEXT.lock() {
+            if *m != line {
+                *m = line.clone();
+                if line.is_empty() {
+                    println!("[shell] now playing: (nothing)");
+                } else {
+                    println!("[shell] now playing: {line}");
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_secs(15));
+    });
+
     // the menu bar as an app bar: the work area shrinks by its height
     if register_appbar(hwnd, width as i32, 56) {
         println!("[shell] menu bar app bar registered (top 56 px)");
@@ -4667,6 +4859,7 @@ fn main() {
                 }
                 want[28] = local_date_text();
                 want[29] = WEATHER_TEXT.lock().map(|w| w.clone()).unwrap_or_default();
+                want[38] = MUSIC_TEXT.lock().map(|m| m.clone()).unwrap_or_default();
                 if TRAY_OPEN.load(Ordering::SeqCst) {
                     if let Ok(icons) = TRAY_ICONS.lock() {
                         for (i, text) in icons.iter().take(8).enumerate() {
@@ -4854,6 +5047,15 @@ fn main() {
                     [wx as f32 + 110.0, wy as f32 + 70.0 + 8.0],
                     [140.0, 35.0],
                     29,
+                ));
+            }
+            if !MUSIC_TEXT.lock().map(|m| m.is_empty()).unwrap_or(true) {
+                frame_items.push(atlas_text_item(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [wx as f32 + 110.0, wy as f32 + 70.0 + 44.0],
+                    [140.0, 35.0],
+                    38,
                 ));
             }
         }
@@ -5059,6 +5261,17 @@ fn main() {
                 );
                 level.i[0] = 1.0; // the level bar, a pill
                 frame_items.push(level);
+                // the brightness bar (dxva2), under the volume one
+                let bright = monitor_brightness().unwrap_or(50) as f32 / 100.0;
+                let bw = ((r[2] as f32 - 48.0) * bright).max(14.0);
+                let mut blevel = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [r[0] as f32 + 24.0 + bw / 2.0, cy - 12.0],
+                    [bw, 14.0],
+                );
+                blevel.i[0] = 1.0;
+                frame_items.push(blevel);
             }
             fade_slide(
                 &mut frame_items,
