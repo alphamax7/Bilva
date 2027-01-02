@@ -741,3 +741,5 @@ desktop follows Windows 11; GPL-3.0, so numbers and recipes only.
   frontend checklist.
 - [x] **The two spec pages as the frontend checklist** — `DESIGN.md` lists the
   control states and every surface from `controls.md` / `shell.md`.
+
+- [x] **Screenshot review fixes 2027-01-02** (from the first in-glass screenshot): the early demo items (centre panel, pill, speech bubble) are gone from `make_items` — only the menu bar pill, the widget card and the menu bar text remain; the menu bar's four status pills now carry labels (atlas rows 39..=42: tray, wifi, battery, clock; `TEXT_ROWS` 40 → 44 in shell and shader); the dock chips draw the app icons (thumbnail layers 9..=14, `exe_icon_rgba` via `SearchPathW` + `SHGetFileInfoW`); the widget default moved to (40, 90) so it no longer sits under the menu bar text.

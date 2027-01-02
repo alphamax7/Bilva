@@ -137,7 +137,7 @@ fn bubble_sd(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
 // TextSd in glass.hlsl: the SDF texture covers the item box; outside it the
 // distance is the plain distance to the box.
 // The SDF is an atlas of TEXT_ROWS rows of 128 px: u.j.w picks the row.
-const TEXT_ROWS: f32 = 40.0;
+const TEXT_ROWS: f32 = 44.0;
 
 fn text_sd(p: vec2<f32>, half_size: vec2<f32>) -> vec2<f32> {
     let q = clamp(p, -half_size, half_size);

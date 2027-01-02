@@ -1164,7 +1164,7 @@ fn foreground_menus() -> Vec<String> {
 /// The text atlas: `TEXT_ROWS` rows of 512x128 SDF, one row per label.
 /// Row 0 is the menu-bar text, 1..=6 the start menu, 7..=14 the settings,
 /// 15..=16 the notifications, 17..=18 the dock menu.
-const TEXT_ROWS: usize = 40;
+const TEXT_ROWS: usize = 44;
 
 /// Build the atlas from `labels` and upload it; returns the row count used.
 fn build_atlas(
@@ -1224,6 +1224,31 @@ fn menu_bar_text(title: &str, menus: &[String], clock: &str) -> String {
         menus.join(" ")
     };
     format!("{left}  {clock}")
+}
+
+/// The menu bar's status labels (atlas rows 39..=42): tray, wifi, battery,
+/// clock. The drawing block and the atlas block both use these.
+fn tray_status_label() -> String {
+    match TRAY_ICONS.lock() {
+        Ok(icons) if !icons.is_empty() => icons[0].chars().take(8).collect(),
+        _ => "tray 0".into(),
+    }
+}
+
+fn wifi_status_label() -> String {
+    match WIFI_CACHE.lock().ok().and_then(|c| c.clone()) {
+        Some((ssid, _)) => ssid.chars().take(12).collect::<String>(),
+        None if online() => "wifi".into(),
+        None => "offline".into(),
+    }
+}
+
+fn battery_status_label() -> String {
+    match battery_percent() {
+        Some(p) if battery_charging() => format!("{p}%+"),
+        Some(p) => format!("{p}%"),
+        None => "ac".into(),
+    }
 }
 
 /// The foreground window's icon: WM_GETICON (big, then small), then the
@@ -1773,6 +1798,85 @@ fn icon_rgba(hicon: isize) -> Option<Vec<u8>> {
     }
 }
 
+/// `SHFILEINFOW` (shellapi.h): the icon the shell associates with a file.
+#[repr(C)]
+#[allow(dead_code)]
+struct ShFileInfo {
+    hicon: isize,
+    i_icon: i32,
+    attributes: u32,
+    display_name: [u16; 260],
+    type_name: [u16; 80],
+}
+
+/// The icon of a dock app: the exe's full path (SearchPathW) and its icon
+/// (SHGetFileInfoW, SHGFI_ICON), drawn into the 512x288 thumbnail shape.
+fn exe_icon_rgba(exe: &str) -> Option<Vec<u8>> {
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHGetFileInfoW(
+            path: *const u16,
+            attributes: u32,
+            info: *mut ShFileInfo,
+            size: u32,
+            flags: u32,
+        ) -> usize;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SearchPathW(
+            path: *const u16,
+            name: *const u16,
+            extension: *const u16,
+            len: u32,
+            buf: *mut u16,
+            file_part: *mut *mut u16,
+        ) -> u32;
+    }
+    if exe.is_empty() || exe.contains(':') && !exe.contains('\\') {
+        // "ms-settings:" is a URI, not a file: no icon
+        return None;
+    }
+    unsafe {
+        let name = wide(exe);
+        let mut full = [0u16; 520];
+        let n = SearchPathW(
+            null(),
+            name.as_ptr(),
+            null(),
+            full.len() as u32,
+            full.as_mut_ptr(),
+            null_mut(),
+        );
+        if n == 0 || n as usize >= full.len() {
+            return None;
+        }
+        let mut info: ShFileInfo = std::mem::zeroed();
+        let ok = SHGetFileInfoW(
+            full.as_ptr(),
+            0,
+            &mut info,
+            std::mem::size_of::<ShFileInfo>() as u32,
+            0x100, // SHGFI_ICON
+        );
+        if ok == 0 || info.hicon == 0 {
+            return None;
+        }
+        let rgba = icon_rgba(info.hicon);
+        DestroyIcon(info.hicon);
+        rgba
+    }
+}
+
+/// Upload the dock apps' icons into thumbnail layers 9..=14.
+fn upload_dock_icons(glass: &mut GlassRenderer, dock_exe: &[&str]) {
+    for (slot, exe) in dock_exe.iter().take(6).enumerate() {
+        if let Some(rgba) = exe_icon_rgba(exe) {
+            glass.set_thumbnail(9 + slot as u32, 512, 288, &rgba);
+        }
+    }
+}
+
 /// Ask Explorer for the tray icons through ITrayNotify; returns how many were
 /// collected (the texts are in `TRAY_ICONS`).
 fn tray_icons() -> usize {
@@ -2048,6 +2152,7 @@ extern "system" {
         result: *mut isize,
     ) -> isize;
     fn GetClassLongPtrW(hwnd: Hwnd, index: i32) -> isize;
+    fn DestroyIcon(icon: isize) -> i32;
     fn GetWindowThreadProcessId(hwnd: Hwnd, pid: *mut u32) -> u32;
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
     fn QueryFullProcessImageNameW(
@@ -2229,8 +2334,9 @@ fn dir_entries(dir: &std::path::Path) -> Vec<bilva::filemanager::Entry> {
     v
 }
 
-/// The item list: the rounded-rect panel, a pill, a speech bubble and (when
-/// the text SDF was built) the clock text.
+/// The always-drawn item list: the menu bar pill, the widget card and (when
+/// the text SDF was built) the menu bar text. The early demo items (a centre
+/// panel, a pill and a speech bubble) are gone — they sat over every window.
 fn make_items(
     glass_config: &bilva::config::GlassParams,
     window: [f32; 2],
@@ -2239,21 +2345,6 @@ fn make_items(
     has_text: bool,
     widget: [i32; 2],
 ) -> Vec<GlassParams> {
-    let panel = GlassParams::from_config(glass_config, window, centre, size);
-
-    let mut pill = GlassParams::from_config(glass_config, window, centre, size);
-    pill.b = [160.0, 60.0, 0.0, 0.0];
-    pill.a[2] = centre[0] - 320.0;
-    pill.a[3] = centre[1] + 220.0;
-    pill.i[0] = 1.0;
-
-    let mut bubble = GlassParams::from_config(glass_config, window, centre, size);
-    bubble.b = [260.0, 80.0, 0.0, 0.0];
-    bubble.a[2] = centre[0] + 320.0;
-    bubble.a[3] = centre[1] + 220.0;
-    bubble.i[0] = 3.0;
-    bubble.j = [0.0, 16.0, 1.0, 0.0];
-
     let mut menu_bar = GlassParams::from_config(glass_config, window, centre, size);
     menu_bar.b = [320.0, 44.0, 0.0, 0.0];
     menu_bar.a[2] = window[0] - 180.0;
@@ -2261,7 +2352,7 @@ fn make_items(
     menu_bar.i[0] = 1.0; // a pill
     menu_bar.k[2] = 2.0; // the kit layer: a menu
 
-    let mut items = vec![panel, pill, bubble, menu_bar];
+    let mut items = vec![menu_bar];
 
     // a widget card, snapped to a 20 px grid and persisted in widgets.toml
     let (wx, wy) = bilva::widgets::snap(
@@ -4052,7 +4143,7 @@ fn shell_main() {
         widgets_now.push(bilva::widgets::Widget {
             kind: "clock".into(),
             x: 40,
-            y: 40,
+            y: 90,
         });
     }
     let widget_pos = [widgets_now[0].x, widgets_now[0].y];
@@ -5562,6 +5653,10 @@ fn shell_main() {
                 want[28] = local_date_text();
                 want[29] = WEATHER_TEXT.lock().map(|w| w.clone()).unwrap_or_default();
                 want[38] = MUSIC_TEXT.lock().map(|m| m.clone()).unwrap_or_default();
+                want[39] = tray_status_label();
+                want[40] = wifi_status_label();
+                want[41] = battery_status_label();
+                want[42] = clock_text.clone();
                 if TRAY_OPEN.load(Ordering::SeqCst) {
                     if let Ok(icons) = TRAY_ICONS.lock() {
                         for (i, text) in icons.iter().take(8).enumerate() {
@@ -5696,6 +5791,8 @@ fn shell_main() {
                     dock_exe[slot] = exe;
                 }
             }
+            // the dock apps' icons: thumbnail layers 9..=14
+            upload_dock_icons(&mut glass, &dock_exe);
         }
         let mut pointer = Point { x: 0, y: 0 };
         unsafe { GetCursorPos(&mut pointer) };
@@ -5908,45 +6005,26 @@ fn shell_main() {
                 icon_item.k[1] = 9.0; // the thumbnail layer (8 + 1)
                 frame_items.push(icon_item);
             }
-            let mut items_status: Vec<bilva::menubar::StatusItem> = Vec::new();
-            // the tray icons Explorer reported (ITrayNotify): the first three
-            // by name, or the count when there are none
-            if let Ok(icons) = TRAY_ICONS.lock() {
-                for text in icons.iter().take(3) {
-                    items_status.push(bilva::menubar::StatusItem {
-                        title: text.chars().take(8).collect(),
-                        width: 64.0,
-                    });
-                }
-            }
-            if items_status.is_empty() {
-                items_status.push(bilva::menubar::StatusItem {
-                    title: "tray 0".into(),
-                    width: 64.0,
-                });
-            }
-            items_status.extend([
+            // tray, wifi, battery, clock — each with its label (atlas rows
+            // 39..=42, the same strings the atlas block builds)
+            let items_status = vec![
                 bilva::menubar::StatusItem {
-                    title: match WIFI_CACHE.lock().ok().and_then(|c| c.clone()) {
-                        Some((ssid, _)) => ssid.chars().take(12).collect::<String>(),
-                        None if online() => "wifi".into(),
-                        None => "offline".into(),
-                    },
+                    title: tray_status_label(),
+                    width: 64.0,
+                },
+                bilva::menubar::StatusItem {
+                    title: wifi_status_label(),
                     width: 80.0,
                 },
                 bilva::menubar::StatusItem {
-                    title: match battery_percent() {
-                        Some(p) if battery_charging() => format!("{p}%+"),
-                        Some(p) => format!("{p}%"),
-                        None => "ac".into(),
-                    },
+                    title: battery_status_label(),
                     width: 56.0,
                 },
                 bilva::menubar::StatusItem {
                     title: clock_text.clone(),
                     width: 84.0,
                 },
-            ]);
+            ];
             let bar_left = width as f32 - 340.0;
             let bar_w = 320.0;
             let shown = bilva::menubar::fit(&items_status, bar_w, 12.0);
@@ -5962,6 +6040,14 @@ fn shell_main() {
                 );
                 pill.i[0] = 1.0; // a pill
                 frame_items.push(pill);
+                // the label on the pill (atlas row 39 + the item's index)
+                frame_items.push(atlas_text_item(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [cx, 34.0],
+                    [w - 10.0, 20.0],
+                    39 + i,
+                ));
             }
         }
         flyout_anim.set(if FLYOUT_OPEN.load(Ordering::SeqCst) {
@@ -6656,6 +6742,19 @@ fn shell_main() {
             },
         ));
 
+
+        // the app icons on the dock chips: thumbnail layers 9..=14
+        for (slot, &(cx, scale)) in dock_laid.iter().enumerate() {
+            let size = dock[slot].width * scale * 0.55;
+            let mut icon_item = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [width as f32 / 2.0 + cx, height as f32 - 80.0],
+                [size, size],
+            );
+            icon_item.k[1] = (10 + slot) as f32; // the thumbnail layer (9 + slot) + 1
+            frame_items.push(icon_item);
+        }
 
         // running indicator: a small dot under each dock icon whose app has a
         // window right now (the state store, kept fresh by the window events)

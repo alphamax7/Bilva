@@ -313,15 +313,15 @@ impl GlassRenderer {
         });
         let sdf_view = sdf.create_view(&wgpu::TextureViewDescriptor::default());
 
-        // overview thumbnails: 9 layers of 512x288 — 0..=7 one per tile (the
-        // overview, the app switcher, the tray card) and 8 the menu bar's
-        // app icon
+        // thumbnails: 15 layers of 512x288 — 0..=7 one per tile (the overview,
+        // the app switcher, the tray card), 8 the menu bar's app icon and
+        // 9..=14 the dock's app icons
         let thumbs = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("thumbs"),
             size: wgpu::Extent3d {
                 width: 512,
                 height: 288,
-                depth_or_array_layers: 9,
+                depth_or_array_layers: 15,
             },
             mip_level_count: 1,
             sample_count: 1,
@@ -743,7 +743,7 @@ impl GlassRenderer {
     /// with `u.k.y = layer + 1` shows it instead of the backdrop.
     pub fn set_thumbnail(&mut self, layer: u32, w: u32, h: u32, rgba: &[u8]) {
         bilva::trace!("glass: set_thumbnail layer {layer} {w}x{h}");
-        if layer >= 9 || w == 0 || h == 0 || w > 512 || h > 288 {
+        if layer >= 15 || w == 0 || h == 0 || w > 512 || h > 288 {
             return;
         }
         if rgba.len() < (w * h * 4) as usize {
