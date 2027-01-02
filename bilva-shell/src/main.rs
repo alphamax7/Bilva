@@ -1529,7 +1529,7 @@ fn now_playing() -> Option<String> {
 // Windows.UI.Notifications.Management.UserNotificationListener: statics
 // FF6123CF-4386-4AA3-B73D-B804E5B63B23 (get_Current, slot 6), listener
 // 62553E41-8A06-4CEF-8215-6033A5BE4B03 (RequestAccessAsync 6, GetAccessStatus
-// 7, GetNotificationsAsync 10). IVectorView<T>: get_Size slot 8.
+// 7, GetNotificationsAsync 10). IVectorView<T>: GetAt 6, get_Size 7.
 // GetAccessStatus: 0 unspecified, 1 allowed, 2 denied.
 
 /// How many Windows notifications the listener reported, and a flag for the
@@ -1654,8 +1654,11 @@ fn windows_notification_count() -> Option<usize> {
         let list = list?;
         bilva::trace!("unl: count");
         let vvt = *(list as *const *const usize);
+        // IVectorView<T>: GetAt 6, get_Size 7, IndexOf 8, GetMany 9 (the WinRT
+        // ABI does not flatten IIterable<T> into the vtable; slot 8 is IndexOf,
+        // which takes three arguments and faulted)
         let get_size: unsafe extern "system" fn(*mut c_void, *mut u32) -> i32 =
-            std::mem::transmute(*vvt.add(8));
+            std::mem::transmute(*vvt.add(7));
         let mut size: u32 = 0;
         get_size(list, &mut size);
         release(list);
