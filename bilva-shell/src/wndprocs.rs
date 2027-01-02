@@ -489,6 +489,14 @@ pub(crate) fn refresh_state() {
         EnumWindows(collect_window, &mut list as *mut Vec<Hwnd> as isize);
         let mut windows = Vec::new();
         for h in list {
+            // the shell's own element windows ("Bilva Notify", the full-screen
+            // "Bilva Select") have titles and can pass the size test: skip
+            // every window of this process so they never reach the state
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, &mut pid);
+            if pid == GetCurrentProcessId() {
+                continue;
+            }
             let mut buf = [0u16; 128];
             let n = GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32);
             if n <= 0 {

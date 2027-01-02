@@ -2530,6 +2530,13 @@ pub(crate) fn shell_main() {
         }
 
         let mut frame_items = items.clone();
+        // the top-right cards (tray, settings, file panel) start below the
+        // notification card when notes are showing — they share its corner
+        let notes_bottom = if notifications.items.is_empty() {
+            0
+        } else {
+            (64.0 + 24.0 + 64.0 * notifications.items.len() as f32 + 8.0) as i32
+        };
         // the row sets that flow into each other (the liquid merge): (start, count)
         let mut flow_row_sets: Vec<(usize, usize)> = Vec::new();
         // the hover highlight: one tween for whichever row the pointer is over
@@ -2993,7 +3000,7 @@ pub(crate) fn shell_main() {
                 if n > 0 {
                     let card_w = 300i32;
                     let card_h = 16 + 40 * n as i32;
-                    let card_rect = [width as i32 - card_w - 20, 70, card_w, card_h];
+                    let card_rect = [width as i32 - card_w - 20, 70.max(notes_bottom), card_w, card_h];
                     let mut card = GlassParams::from_config(
                         &glass_config,
                         [width as f32, height as f32],
@@ -3035,42 +3042,6 @@ pub(crate) fn shell_main() {
                 }
             }
             fade_slide(&mut frame_items, tray_anim_start, tray_anim_a, tray_anim.eased(), 12.0);
-        }
-
-        // the lock screen: a full-screen card with the clock
-        bilva::trace!("loop {loop_trace}: lock screen");
-        lock_anim.set(if LOCK_OPEN.load(Ordering::SeqCst) {
-            1.0
-        } else {
-            0.0
-        });
-        let lock_anim_a = lock_anim.step(frame_dt);
-        if lock_anim_a > 0.01 {
-            let lock_anim_start = frame_items.len();
-            if LOCK_OPEN.load(Ordering::SeqCst) {
-                let mut card = GlassParams::from_config(
-                    &glass_config,
-                    [width as f32, height as f32],
-                    [width as f32 / 2.0, height as f32 / 2.0],
-                    [width as f32, height as f32],
-                );
-                card.e[1] = 0.0; // square: it covers the screen
-                frame_items.push(card);
-                frame_items.push(atlas_text_item(
-                    &glass_config,
-                    [width as f32, height as f32],
-                    [width as f32 / 2.0, height as f32 / 2.0],
-                    [320.0, 80.0],
-                    27,
-                ));
-            }
-            fade_slide(
-                &mut frame_items,
-                lock_anim_start,
-                lock_anim_a,
-                lock_anim.eased(),
-                -24.0,
-            );
         }
 
         start_anim.set(if START_OPEN.load(Ordering::SeqCst) {
@@ -3151,7 +3122,7 @@ pub(crate) fn shell_main() {
             if SETTINGS_OPEN.load(Ordering::SeqCst) {
                 let card_rect = [
                     width as i32 - 500,
-                    120,
+                    120.max(notes_bottom),
                     440,
                     16 + 44 * SETTINGS_ROWS.len() as i32,
                 ];
@@ -3276,7 +3247,7 @@ pub(crate) fn shell_main() {
                     .cloned()
                     .unwrap_or_default();
                 let n = entries.len().min(10);
-                let card_rect = [width as i32 - 444, 120, 420, 40 + 44 * n as i32];
+                let card_rect = [width as i32 - 444, 120.max(notes_bottom), 420, 40 + 44 * n as i32];
                 let card = GlassParams::from_config(
                     &glass_config,
                     [width as f32, height as f32],
@@ -3423,6 +3394,43 @@ pub(crate) fn shell_main() {
             pull_item.j[1] = pull as f32; // the pull distance
             frame_items.push(pull_item);
         }
+
+        // the lock screen: a full-screen card with the clock
+        bilva::trace!("loop {loop_trace}: lock screen");
+        lock_anim.set(if LOCK_OPEN.load(Ordering::SeqCst) {
+            1.0
+        } else {
+            0.0
+        });
+        let lock_anim_a = lock_anim.step(frame_dt);
+        if lock_anim_a > 0.01 {
+            let lock_anim_start = frame_items.len();
+            if LOCK_OPEN.load(Ordering::SeqCst) {
+                let mut card = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [width as f32 / 2.0, height as f32 / 2.0],
+                    [width as f32, height as f32],
+                );
+                card.e[1] = 0.0; // square: it covers the screen
+                frame_items.push(card);
+                frame_items.push(atlas_text_item(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [width as f32 / 2.0, height as f32 / 2.0],
+                    [320.0, 80.0],
+                    27,
+                ));
+            }
+            fade_slide(
+                &mut frame_items,
+                lock_anim_start,
+                lock_anim_a,
+                lock_anim.eased(),
+                -24.0,
+            );
+        }
+
         let dock_wallpaper = WALLPAPER_COUNTER.load(Ordering::SeqCst) != 0 || wallpaper_ready;
         let pressed_slot = DOCK_PRESSED.load(Ordering::SeqCst);
         let dock_start = frame_items.len();

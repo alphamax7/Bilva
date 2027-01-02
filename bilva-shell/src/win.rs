@@ -85,6 +85,7 @@ extern "system" {
     pub fn GetLocalTime(time: *mut SystemTime);
     pub fn GetSystemPowerStatus(status: *mut SystemPowerStatus) -> i32;
     pub fn GetTickCount() -> u32;
+    pub fn GetCurrentProcessId() -> u32;
 }
 
 #[link(name = "wlanapi")]
