@@ -434,6 +434,7 @@ fn wifi_status() -> Option<(String, u32)> {
         if WlanOpenHandle(2, null_mut(), &mut negotiated, &mut handle) != 0 {
             return None;
         }
+        bilva::trace!("wifi: WlanOpenHandle ok, enumerating");
         let mut list: *mut c_void = null_mut();
         if WlanEnumInterfaces(handle, null_mut(), &mut list) != 0 || list.is_null() {
             WlanCloseHandle(handle, null_mut());
@@ -442,6 +443,7 @@ fn wifi_status() -> Option<(String, u32)> {
         // WLAN_INTERFACE_INFO_LIST: count (u32), index (u32), then 532-byte
         // entries (16-byte GUID, 256 wchar description, state)
         let count = *(list as *const u32) as usize;
+        bilva::trace!("wifi: {count} interface(s)");
         let mut out = None;
         for i in 0..count {
             let entry = (list as *const u8).add(8 + i * 532);
@@ -452,6 +454,7 @@ fn wifi_status() -> Option<(String, u32)> {
             let mut size: u32 = 0;
             let mut data: *mut c_void = null_mut();
             let mut optype: u32 = 0;
+            bilva::trace!("wifi: querying interface {i}");
             if WlanQueryInterface(
                 handle,
                 entry,
@@ -465,6 +468,7 @@ fn wifi_status() -> Option<(String, u32)> {
             {
                 continue;
             }
+            bilva::trace!("wifi: queried {size} bytes");
             // WLAN_CONNECTION_ATTRIBUTES: isState(4), wlanConnectionMode(4),
             // strProfileName[256] wchar(512) → the association attributes start
             // at 520: DOT11_SSID { uSSIDLength(4) at 520, ucSSID[32] at 524 },
@@ -481,6 +485,7 @@ fn wifi_status() -> Option<(String, u32)> {
         }
         WlanFreeMemory(list);
         WlanCloseHandle(handle, null_mut());
+        bilva::trace!("wifi: done");
         out
     }
 }
@@ -824,6 +829,30 @@ extern "system" {
         filter: Option<unsafe extern "system" fn(*mut ExceptionPointers) -> i32>,
     ) -> *mut c_void;
     fn GetModuleHandleExW(flags: u32, addr: *const u16, module: *mut *mut c_void) -> i32;
+    fn GetStdHandle(which: i32) -> *mut c_void;
+    fn WriteFile(
+        handle: *mut c_void,
+        buf: *const c_void,
+        len: u32,
+        written: *mut u32,
+        overlapped: *mut c_void,
+    ) -> i32;
+}
+
+/// Write a string straight to the console handles: no Rust stdout lock or
+/// allocation, so it still works from a crash handler.
+fn raw_write(s: &str) {
+    unsafe {
+        for which in [-11i32, -12i32] {
+            // STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
+            let h = GetStdHandle(which);
+            if h.is_null() || h == -1isize as *mut c_void {
+                continue;
+            }
+            let mut n: u32 = 0;
+            WriteFile(h, s.as_ptr() as *const c_void, s.len() as u32, &mut n, null_mut());
+        }
+    }
 }
 
 /// `EXCEPTION_RECORD` (winnt.h) — the fields the crash report reads.
@@ -856,10 +885,10 @@ unsafe extern "system" fn on_unhandled_exception(ep: *mut ExceptionPointers) -> 
             let n = GetModuleFileNameW(hmod, buf.as_mut_ptr(), 260) as usize;
             module = String::from_utf16_lossy(&buf[..n.min(260)]);
         }
-        println!(
-            "[shell] CRASH code {code:#x} at {addr:#x} in {module} — last milestone: {}",
-            bilva::trace::last()
-        );
+        let last = bilva::trace::last_try().unwrap_or_else(|| "<milestone lock held>".into());
+        raw_write(&format!(
+            "[shell] CRASH code {code:#x} at {addr:#x} in {module} — last milestone: {last}\n"
+        ));
     }
     0 // EXCEPTION_CONTINUE_SEARCH: the process still dies as Windows expects
 }

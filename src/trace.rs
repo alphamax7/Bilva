@@ -62,6 +62,12 @@ pub fn last() -> String {
     LAST.lock().map(|l| l.clone()).unwrap_or_default()
 }
 
+/// Like [`last`] but never blocks: a crash handler runs on a thread that may
+/// be holding the lock.
+pub fn last_try() -> Option<String> {
+    LAST.try_lock().ok().map(|l| l.clone())
+}
+
 /// The milestone counter so far (tests, diagnostics).
 pub fn lines_printed() -> u32 {
     LINES.load(Ordering::Relaxed).min(MAX_LINES)
