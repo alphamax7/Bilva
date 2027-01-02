@@ -112,6 +112,16 @@ placeholder value.
   `TaskbarCreated` message (`RegisterWindowMessageW`) — an Explorer restart
   re-registers the menu bar app bar (`Explorer restarted — app bar
   re-registered`). The day-long run itself is the user's.
+  **Smoke run 2027-01-02 (BILVA_SOAK_MS=2000, static wallpaper):** two full
+  cycles of the 10 surfaces in ~40 s — start menu, settings, app switcher
+  (8 thumbnails), overview (8), lock screen, flyout, file panel, search, tray
+  card, magnifier — no crash, `exit code 0`, screenshots written
+  (`screenshot.jpg 1920x1080, clipboard: yes`). The soak toggles surfaces
+  independently so they **stack**: 53 → 119 items on screen at once (the
+  switcher rows over the start menu, the notification card over the settings
+  card) and the frame rate falls from ~36 to 17.6–24.0 fps as the item count
+  grows. Not a bug in normal use (one surface at a time), but the soak is a
+  worst case for the item count.
 
 ---
 
