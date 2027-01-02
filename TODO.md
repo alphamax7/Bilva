@@ -91,8 +91,10 @@ placeholder value.
   table one for one (Alt+Space, Ctrl+Alt+O/V/P/G/L/Z/M/F/B/T/Y/K/S/A/W, the
   four tile keys, Ctrl+Alt+Shift+Q with the X fallback) and *Known limits* now
   lists what is really left: the music widget, the tray, the command actions,
-  keyboard on the non-search surfaces, a hover animation. The clean-start run
-  is the user's.
+  keyboard on the non-search surfaces, a hover animation. **2027-01-02:** a
+  shell test now reads the README (`every_readme_hotkey_is_in_the_shell_source`)
+  and fails if a documented `Ctrl+Alt+X` / `Alt+Space` is not a string in
+  `main.rs` — 14 combos checked. The clean-start run is the user's.
 - [ ] A whole day without a crash: surfaces open, close and reopen; a monitor change and an Explorer restart.
   **Soak mode 2027-01-01:** `$env:BILVA_SOAK_MS` makes the shell toggle one
   surface per tick in rotation (start, settings, switcher, overview, lock,

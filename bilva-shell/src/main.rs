@@ -6461,6 +6461,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_readme_hotkey_is_in_the_shell_source() {
+        // the README's hotkey block and the RegisterHotKey table must agree:
+        // every "Ctrl+Alt+X" the README lists is a string in this file
+        let readme = include_str!("../../README.md");
+        let src = include_str!("main.rs");
+        let mut checked = 0;
+        for line in readme.lines() {
+            let t = line.trim_start_matches('#').trim();
+            let combo = t.split_whitespace().next().unwrap_or("");
+            let wanted = match combo.strip_prefix("Ctrl+Alt+") {
+                Some(rest) => rest.len() == 1 || rest.starts_with("Shift+"),
+                None => combo == "Alt+Space",
+            };
+            if !wanted {
+                continue;
+            }
+            assert!(
+                src.contains(combo),
+                "the README lists {combo} but the shell never registers it"
+            );
+            checked += 1;
+        }
+        assert!(
+            checked >= 12,
+            "only {checked} hotkey lines found in the README — did the block change?"
+        );
+    }
+
+    #[test]
     fn the_mean_brightness_separates_black_from_white() {
         let black = vec![0u8; 4 * 16];
         assert_eq!(mean_of(&black), 0.0);
