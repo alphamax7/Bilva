@@ -117,7 +117,7 @@ cd bilva-glass && cargo test                      # 9 render tests: glass items,
 cd bilva-shell && cargo test                    # 14 unit tests: mean_of, crop_rgba, write_ppm, glass_rects, card_rows, clock, text_sdf, subtract_rect
 cd bilva-shell && cargo run --release             # the glass shell over the desktop
 #   $env:BILVA_REFRESH_MS = "1000"  (PowerShell) refreshes the backdrop every second
-#   .\scripts\run.ps1 -InShell       one process: the shell hosts the wallpaper on its own device
+#   .\scripts\run.ps1 -Separate      two processes (bilva-wallpaper + the shell) instead of one
 #   bilva.toml (see bilva.toml.example) sets the glass numbers; edit it while running
 #   editing src/shaders/glass.wgsl hot-reloads the shader
 
@@ -172,9 +172,12 @@ a running build can always be told apart.
 app crates. Formatting is not gated: run `cargo fmt --all` by hand if you want
 it (`rustfmt.toml` is still there).
 
-It builds both binaries in release mode if they are missing, starts
-`bilva-wallpaper` (the shoreline behind the desktop icons) and then
-`bilva-shell` (the glass shell over the windows). Ctrl+C stops both.
+It always builds first (cargo is incremental, so an unchanged tree costs
+seconds) and then starts **one process**: `bilva-shell` hosts the shoreline
+itself, on its own wgpu device, in a window behind the desktop icons — one
+event loop, one adapter, one device. `-Separate` starts the old way instead:
+`bilva-wallpaper` (the standalone host, its own device) and then `bilva-shell`
+(`BILVA_WALLPAPER_IN_SHELL=0`); Ctrl+C stops both.
 `scripts\release.ps1` packs the same two binaries into `bilva-release.zip`
 with the SHA-256 printed.
 

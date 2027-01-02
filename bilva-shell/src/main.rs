@@ -4429,11 +4429,12 @@ fn main() {
 
     // the wallpaper in this process (one event loop, one adapter, one device):
     // the shoreline renders on the shell's own device, in a window of its own
-    // behind the icons; BILVA_WALLPAPER_IN_SHELL=1 turns it on
-    if std::env::var("BILVA_WALLPAPER_IN_SHELL")
-        .map(|v| v.trim() != "0" && !v.trim().is_empty())
-        .unwrap_or(false)
-    {
+    // behind the icons. On by default; BILVA_WALLPAPER_IN_SHELL=0 leaves the
+    // wallpaper to the separate bilva-wallpaper host
+    let wallpaper_in_shell = std::env::var("BILVA_WALLPAPER_IN_SHELL")
+        .map(|v| v.trim() != "0")
+        .unwrap_or(true);
+    if wallpaper_in_shell {
         match bilva_wallpaper::Renderer::from_device(
             device.clone(),
             queue.clone(),

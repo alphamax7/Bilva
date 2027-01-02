@@ -629,9 +629,13 @@ ever reaches the shell. Started on the shortest path it names.
      shell hosts it behind **`BILVA_WALLPAPER_IN_SHELL=1`**
      (`run.ps1 -InShell`): same process, same wgpu instance, same adapter and
      device, and the shell's own `PeekMessageW` loop dispatches the wallpaper
-     window's `WM_TIMER` (the host keeps its timers). The default is still the
-     two-process start; making in-shell the default is the next step, once
-     it runs on the machine.
+     window's `WM_TIMER` (the host keeps its timers). **Ran on the machine
+     2027-01-02:** `[wallpaper] progman=… defview=… worker=…`, `1 monitor
+     window(s)`, `[shell] wallpaper hosted in the shell, window 0x…`, and the
+     shoreline behind the icons on the RTX 3050 (the same adapter as the
+     glass: `adapter … (HighPerformance)`). **Now the default:**
+     `run.ps1` starts one process (`-Separate` keeps the old two-process
+     start; `BILVA_WALLPAPER_IN_SHELL=0` turns the host off).
   4. **One overlay per monitor** — an overlay HWND + swapchain per monitor,
      the items laid out per monitor (today the overlay is the primary only;
      the wallpaper host already makes one window per monitor). **Maths in
