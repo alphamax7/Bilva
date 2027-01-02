@@ -13,7 +13,7 @@ fn main() {
     let path = args.next().unwrap_or_else(|| "frame.ppm".to_string());
     let t: f32 = args.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
 
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let mut renderer = pollster::block_on(Renderer::new(&instance))
         .expect("no GPU adapter for the wallpaper pipeline");
 

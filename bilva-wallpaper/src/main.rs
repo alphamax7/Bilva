@@ -915,7 +915,7 @@ fn main() {
         )
     };
 
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let renderer = match pollster::block_on(Renderer::new(&instance)) {
         Ok(r) => r,
         Err(e) => {

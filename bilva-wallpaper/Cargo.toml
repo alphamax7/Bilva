@@ -9,7 +9,7 @@ description = "Bilva's wallpaper layer: the ascii_wave 7-pass shoreline pipeline
 ab_glyph = "0.2"
 bytemuck = { version = "1.16", features = ["derive"] }
 pollster = "0.4"
-wgpu = "0.19"
+wgpu = "31"
 bilva = { path = ".." }
 
 [build-dependencies]

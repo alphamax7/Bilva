@@ -212,8 +212,9 @@ turned back on without a reset) or run from source with `cargo run --release`.
 - The glass is primary-monitor only (the wallpaper now has one window per
   monitor); the two layers pick different adapters (Intel UHD for the glass,
   RTX 3050 for the wallpaper).
-- wgpu versions differ: `bilva-glass` and `bilva-shell` on 31, `bilva-wallpaper`
-  on 0.19 (ascii_wave's).
+- All three crates are on **wgpu 31** now (the wallpaper moved off 0.19 —
+  ascii_wave's version — so there is one API everywhere); the wallpaper and the
+  glass still pick different adapters, and the glass is primary-monitor only.
 - Windows 11 24H2+ only (see `COMPATIBILITY.md`).
 
 ## Licence

@@ -167,7 +167,7 @@ async fn request_adapter(
             force_fallback_adapter: false,
         })
         .await
-        .ok_or_else(|| "no compatible GPU adapter found".to_string())
+        .map_err(|e| format!("no compatible GPU adapter found: {e}"))
 }
 
 impl Renderer {
@@ -208,7 +208,7 @@ impl Renderer {
             height: height.max(1),
             present_mode: wgpu::PresentMode::Fifo,
             alpha_mode: caps.alpha_modes[0],
-            view_formats: vec![],
+            color_space: wgpu::SurfaceColorSpace::Auto,
             desired_maximum_frame_latency: 2,
         };
 
@@ -233,8 +233,8 @@ impl Renderer {
                     label: Some("shoreline"),
                     required_features: wgpu::Features::empty(),
                     required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+                    ..Default::default()
                 },
-                None,
             )
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
@@ -388,14 +388,14 @@ impl Renderer {
         let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
 
         queue.write_texture(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &atlas_tex,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
             &atlas.texels,
-            wgpu::ImageDataLayout {
+            wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(atlas::ATLAS_W as u32),
                 rows_per_image: Some(atlas::ATLAS_H as u32),
@@ -820,15 +820,15 @@ impl Renderer {
                 label: Some("readback"),
             });
         encoder.copy_texture_to_buffer(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &self.target,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            wgpu::ImageCopyBuffer {
+            wgpu::TexelCopyBufferInfo {
                 buffer: &self.readback,
-                layout: wgpu::ImageDataLayout {
+                layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(WIDTH * 4),
                     rows_per_image: Some(HEIGHT),
@@ -847,12 +847,15 @@ impl Renderer {
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = tx.send(result.is_ok());
         });
-        let _ = self.device.poll(wgpu::Maintain::Wait);
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
 
         // get_mapped_range() panics if the map failed (device lost), and this
         // runs inside a window procedure, so check the callback result first.
         if rx.recv().unwrap_or(false) {
-            let data = slice.get_mapped_range().to_vec();
+            let data = match slice.get_mapped_range() {
+                Ok(view) => view.to_vec(),
+                Err(_) => Vec::new(),
+            };
             self.readback.unmap();
             data
         } else {
@@ -934,6 +937,7 @@ fn texture(
         format,
         usage,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     })
 }
 
@@ -1020,8 +1024,8 @@ fn bgl(
 fn layout(device: &wgpu::Device, label: &str, bgl: &wgpu::BindGroupLayout) -> wgpu::PipelineLayout {
     device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
-        bind_group_layouts: &[bgl],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(bgl)],
+        immediate_size: 0,
     })
 }
 
@@ -1073,7 +1077,9 @@ fn compute_pipeline(
         label: Some(label),
         layout: Some(layout),
         module: &module,
-        entry_point: "main",
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
     })
 }
 
@@ -1090,12 +1096,14 @@ fn render_pipeline(
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: &module,
-            entry_point: "vs",
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
             buffers: &[],
         },
         fragment: Some(wgpu::FragmentState {
             module: &module,
-            entry_point: "fs",
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend: None,
@@ -1105,7 +1113,8 @@ fn render_pipeline(
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
-        multiview: None,
+        multiview_mask: None,
+        cache: None,
     })
 }
 

@@ -591,12 +591,19 @@ ever reaches the shell. Started on the shortest path it names.
   monitor** — then the backdrop can be live.
   **Plan 2027-01-02** (the last engineering item; it is a merge, not a
   feature, and every step needs the user's GPU to verify):
-  1. **One wgpu version** — `bilva-wallpaper` is on 0.19 (ascii_wave's), the
-     glass and the shell on 31: `renderer.rs` has 216 `wgpu::` uses to move
-     (wgpu 31: `entry_point: Some(..)`, `bind_group_layouts: &[Option<&_>]`,
-     `TextureViewDescriptor` needs `..Default::default()` for `swizzle`,
-     `get_mapped_range()` returns `Result`, `PollType::wait_indefinitely()`,
-     `queue.present(frame)`).
+  1. **One wgpu version — DONE 2027-01-02:** `bilva-wallpaper` moved 0.19 → 31:
+     `entry_point: Some(..)` + `compilation_options` + `cache` on both
+     pipelines, `multiview` → `multiview_mask`, `bind_group_layouts:
+     &[Some(bgl)]` + `immediate_size: 0`, `ImageCopyTexture` →
+     `TexelCopyTextureInfo` and `ImageDataLayout` → `TexelCopyBufferLayout`
+     (and `ImageCopyBuffer` → `TexelCopyBufferInfo`), `Maintain::Wait` →
+     `PollType::wait_indefinitely()`, `get_mapped_range()` → `Result`,
+     `DeviceDescriptor` + `..Default::default()`, `request_device` one
+     argument, `request_adapter` → `Result`, `SurfaceConfiguration`
+     `view_formats` → `color_space: Auto`, `TextureDescriptor` +
+     `texture_binding_view_dimension: None`, and
+     `InstanceDescriptor::new_without_display_handle()` (no `Default` in 31).
+     **Not compiled in the sandbox** — the user's `check.ps1` is the proof.
   2. **One adapter** — the shell asks for `compatible_surface` (the overlay's)
      and the wallpaper for `HighPerformance`, which is why the two layers sit
      on different adapters (Intel UHD / RTX 3050). One `Instance` + one

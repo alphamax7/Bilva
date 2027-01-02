@@ -8,7 +8,7 @@ use bilva_wallpaper::{Renderer, HEIGHT, WIDTH};
 
 #[test]
 fn one_frame_renders_at_full_size() {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let mut renderer = match pollster::block_on(Renderer::new(&instance)) {
         Ok(r) => r,
         Err(e) => {
