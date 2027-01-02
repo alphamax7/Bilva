@@ -465,14 +465,16 @@ fn wifi_status() -> Option<(String, u32)> {
             {
                 continue;
             }
-            // WLAN_CONNECTION_ATTRIBUTES: state(4), profile[256] wchar(512),
-            // then DOT11_SSID { uSSIDLength(4), ucSSID[32] } at 516/520, and
-            // wlanSignalQuality at 572 (after bssType 4, bssid 8, phy 4, index 4)
+            // WLAN_CONNECTION_ATTRIBUTES: isState(4), wlanConnectionMode(4),
+            // strProfileName[256] wchar(512) → the association attributes start
+            // at 520: DOT11_SSID { uSSIDLength(4) at 520, ucSSID[32] at 524 },
+            // bssType(4) at 556, bssid(6+2) at 560, phyType(4) at 568,
+            // uDot11PhyIndex(4) at 572, wlanSignalQuality(4) at 576
             let p = data as *const u8;
-            let len = (*(p.add(516) as *const u32) as usize).min(32);
+            let len = (*(p.add(520) as *const u32) as usize).min(32);
             let ssid =
-                String::from_utf8_lossy(std::slice::from_raw_parts(p.add(520), len)).to_string();
-            let signal = *(p.add(572) as *const u32);
+                String::from_utf8_lossy(std::slice::from_raw_parts(p.add(524), len)).to_string();
+            let signal = *(p.add(576) as *const u32);
             WlanFreeMemory(data);
             out = Some((ssid, signal));
             break;
@@ -4665,7 +4667,9 @@ fn shell_main() {
                     }
                 }
             }
+        bilva::trace!("worker: now_playing");
         let line = now_playing().unwrap_or_default();
+        bilva::trace!("worker: now_playing done");
         if let Ok(mut m) = MUSIC_TEXT.lock() {
             if *m != line {
                 *m = line.clone();
@@ -4676,7 +4680,9 @@ fn shell_main() {
                 }
             }
         }
+        bilva::trace!("worker: notification count");
         let count = windows_notification_count();
+        bilva::trace!("worker: notification count done");
         if let Some(n) = count {
             if WINDOWS_NOTIFS.swap(n, Ordering::SeqCst) != n {
                 WINDOWS_NOTIFS_CHANGED.store(true, Ordering::SeqCst);
