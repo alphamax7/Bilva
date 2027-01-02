@@ -95,6 +95,14 @@ placeholder value.
   shell test now reads the README (`every_readme_hotkey_is_in_the_shell_source`)
   and fails if a documented `Ctrl+Alt+X` / `Alt+Space` is not a string in
   `main.rs` — 14 combos checked. The clean-start run is the user's.
+  **Run 2027-01-02 (in-shell, static wallpaper):** quick search (open, arrows
+  1/6→5/6, close), start menu (open, close), settings (open, close), app
+  switcher (6 thumbnails captured), volume flyout (volume 100 %, brightness
+  n/a), tray card (open), magnifier (on, off) all logged and closed cleanly,
+  ~36 fps / 9 ms glass draw throughout, Ctrl+C exit code 0, taskbar hidden
+  and restored. Not seen in that log: overview (Ctrl+Alt+O), file panel
+  (Ctrl+Alt+F with B/T/Y/K), lock screen (Ctrl+Alt+L), the three screenshots
+  (S/A/W), the four tile keys, Ctrl+Alt+Shift+Q.
 - [ ] A whole day without a crash: surfaces open, close and reopen; a monitor change and an Explorer restart.
   **Soak mode 2027-01-01:** `$env:BILVA_SOAK_MS` makes the shell toggle one
   surface per tick in rotation (start, settings, switcher, overview, lock,
