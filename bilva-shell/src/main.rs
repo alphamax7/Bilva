@@ -3478,13 +3478,28 @@ fn main() {
     }
     .expect("create_surface_unsafe");
 
+    // the same adapter the wallpaper host asks for (HighPerformance), so the
+    // two layers sit on one GPU; BILVA_LOW_POWER=1 takes the integrated one
+    // instead (battery)
+    let low_power = std::env::var("BILVA_LOW_POWER")
+        .map(|v| v.trim() != "0" && !v.trim().is_empty())
+        .unwrap_or(false);
+    let power_preference = if low_power {
+        wgpu::PowerPreference::LowPower
+    } else {
+        wgpu::PowerPreference::HighPerformance
+    };
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference,
         compatible_surface: Some(&surface),
-        ..Default::default()
+        force_fallback_adapter: false,
     }))
     .expect("no adapter for the surface");
     let adapter_info = adapter.get_info();
-    println!("[shell] adapter {}", adapter_info.name);
+    println!(
+        "[shell] adapter {} ({power_preference:?})",
+        adapter_info.name
+    );
 
     // integrated GPUs get the lighter shader path: 8 blur taps instead of 20
     // (PROBLEMS.md §11, bilva::quality)

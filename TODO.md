@@ -604,11 +604,14 @@ ever reaches the shell. Started on the shortest path it names.
      `texture_binding_view_dimension: None`, and
      `InstanceDescriptor::new_without_display_handle()` (no `Default` in 31).
      **Not compiled in the sandbox** — the user's `check.ps1` is the proof.
-  2. **One adapter** — the shell asks for `compatible_surface` (the overlay's)
-     and the wallpaper for `HighPerformance`, which is why the two layers sit
-     on different adapters (Intel UHD / RTX 3050). One `Instance` + one
-     `Adapter` + one `Device` means the wallpaper texture can be sampled by the
-     glass directly — the Spike H shared-memory path becomes a shared texture.
+  2. **One adapter — same GPU 2027-01-02:** the shell now requests
+     `PowerPreference::HighPerformance` like the wallpaper host (it used
+     `Default`, which on the laptop picked the Intel UHD while the wallpaper
+     sat on the RTX 3050); `BILVA_LOW_POWER=1` takes the integrated one
+     instead, and the quality path still follows the device type it got. **Left:**
+     one `Instance` + one `Adapter` + one `Device` in one process (with step
+     3), so the wallpaper texture can be sampled by the glass directly and
+     Spike H's shared-memory path becomes a shared texture.
   3. **One event loop** — the wallpaper's own message loop and the shell's
      merge into one `GetMessageW` loop over both windows.
   4. **One overlay per monitor** — an overlay HWND + swapchain per monitor,
