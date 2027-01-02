@@ -67,6 +67,18 @@ Run from `E:\ti\Bilva` after `git pull` and `.\scripts\check.ps1`.
 - [ ] Edit `bilva.toml` (e.g. `corner_radius = 60`, `refraction_strength = 6`)
       and run `-crx` again → the preview changes accordingly.
 - [ ] `-crx` with no path → `bilva-preview.jpg` in the working directory.
+- [ ] `-crx start.jpg start` → the start menu card with its eight rows and the
+      app names; `-crx settings.jpg settings` → the PC Settings card with its
+      eight labelled rows; `-crx notify.jpg notify` → the notification card
+      with two notes; `-crx switcher.jpg switcher` → eight rows with titles.
+- [ ] `-crx lock.jpg lock` (full-screen card + clock), `-crx tray.jpg tray`,
+      `-crx flyout.jpg flyout` (two level bars), `-crx files.jpg files` (the
+      working directory's listing), `-crx search.jpg search` (field + results),
+      `-crx overview.jpg overview` (8 tiles), `-crx dock.jpg dock`,
+      `-crx widget.jpg widget`, `-crx status.jpg status`.
+- [ ] `-crx all.jpg all` → every surface at once.
+- [ ] `-crx x.jpg nonsense` → `[shell] -crx failed: unknown surface
+      `nonsense` (…)` and no file.
 
 ## 3. Config file (`bilva.toml`)
 

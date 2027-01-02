@@ -656,11 +656,23 @@ fn main() {
     // -crx [path]: a headless preview of the glass with the current config
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "-crx") {
-        let path = args
-            .get(i + 1)
-            .cloned()
-            .unwrap_or_else(|| "bilva-preview.jpg".to_string());
-        match crx_preview(&path) {
+        // -crx [out.jpg] [surface]: a word ending in .jpg/.jpeg or holding a
+        // path separator is the file, any other word is the surface name
+        let mut path = "bilva-preview.jpg".to_string();
+        let mut surface = "menu".to_string();
+        for a in args.iter().skip(i + 1) {
+            let lower = a.to_lowercase();
+            if lower.ends_with(".jpg")
+                || lower.ends_with(".jpeg")
+                || a.contains('/')
+                || a.contains('\\')
+            {
+                path = a.clone();
+            } else {
+                surface = lower;
+            }
+        }
+        match crx_preview(&path, &surface) {
             Ok(msg) => println!("[shell] -crx: wrote {msg}"),
             Err(e) => eprintln!("[shell] -crx failed: {e}"),
         }

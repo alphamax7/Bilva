@@ -3,13 +3,16 @@
 
 use super::*;
 
-/// `-crx [path]`: render the shell's glass with the current config into a
-/// JPEG and exit — no window, no shell, no wallpaper. The preview is the menu
-/// bar (pill + text), the widget card, the dock pills and the status pills
-/// with their labels, over a generated striped backdrop so the refraction
-/// shows. Useful to check a `bilva.toml` / `shell.toml` edit without starting
-/// the shell.
-pub(crate) fn crx_preview(path: &str) -> Result<String, String> {
+/// `-crx [path] [surface]`: render the shell's glass with the current config
+/// into a JPEG and exit — no window, no shell, no wallpaper.
+///
+/// `surface` picks what to draw: `menu` (the default: menu bar pill + text,
+/// widget, dock pills, status pills), `dock`, `widget`, `status`, `notify`,
+/// `start`, `settings`, `switcher`, `lock`, `tray`, `flyout`, `files`,
+/// `search`, `overview`, or `all` (every surface at once). The text labels
+/// are the shell's real sources where they exist (clock, date, app names,
+/// settings rows) and sample text where a surface shows live data.
+pub(crate) fn crx_preview(path: &str, surface: &str) -> Result<String, String> {
     // the glass config exactly as the shell reads it
     let mut glass_config = bilva::config::GlassParams::default();
     if let Ok(text) = std::fs::read_to_string("bilva.toml") {
@@ -43,16 +46,50 @@ pub(crate) fn crx_preview(path: &str) -> Result<String, String> {
     }
     glass.set_backdrop(&backdrop);
 
-    // the text rows the preview needs: menu bar, date, the four status labels
+    let window = [w as f32, h as f32];
+    let centre = [w as f32 / 2.0, h as f32 / 2.0];
+    let size = [600.0, 220.0];
+    let all = surface == "all";
+    let want = |n: &str| all || surface == n;
+
+    // the text rows: the shell's real sources where they exist
     let (tw, th) = (512usize, 128usize);
     let clock = local_clock_text();
     let mut labels = vec![String::new(); TEXT_ROWS];
     labels[0] = menu_bar_text("Bilva", &[], &clock);
     labels[28] = local_date_text();
+    labels[29] = "19C smoky haze".to_string();
     labels[39] = tray_status_label();
     labels[40] = wifi_status_label();
     labels[41] = battery_status_label();
     labels[42] = clock.clone();
+    if want("start") {
+        for (i, (name, _)) in APPS.iter().take(6).enumerate() {
+            labels[1 + i] = name.to_string();
+        }
+    }
+    if want("settings") {
+        for (i, row) in SETTINGS_ROWS.iter().enumerate() {
+            labels[7 + i] = row.to_string();
+        }
+    }
+    if want("switcher") {
+        for i in 0..8 {
+            labels[19 + i] = format!("window {}", i + 1);
+        }
+    }
+    if want("tray") {
+        for i in 0..8 {
+            labels[30 + i] = format!("tray icon {}", i + 1);
+        }
+    }
+    if want("notify") {
+        labels[15] = "screenshot.jpg 1920x1080".to_string();
+        labels[16] = "started, build N".to_string();
+    }
+    if want("lock") {
+        labels[27] = clock.clone();
+    }
     if let Some(bytes) = std::fs::read("bilva-wallpaper/assets/DejaVuSansMono.ttf")
         .or_else(|_| std::fs::read("../bilva-wallpaper/assets/DejaVuSansMono.ttf"))
         .ok()
@@ -61,68 +98,377 @@ pub(crate) fn crx_preview(path: &str) -> Result<String, String> {
         atlas.update(&mut glass, &bytes, &labels);
     }
 
-    // the items: the always-drawn list, the dock pills, the status pills
-    let window = [w as f32, h as f32];
-    let centre = [w as f32 / 2.0, h as f32 / 2.0];
-    let size = [600.0, 220.0];
-    let mut items = make_items(&glass_config, window, centre, size, true, [40, 90]);
+    let mut items: Vec<GlassParams> = Vec::new();
 
-    let dock: Vec<bilva::dock::DockItem> = APPS
-        .iter()
-        .map(|(name, _)| bilva::dock::DockItem {
-            name: name.to_string(),
-            width: 64.0,
-        })
-        .collect();
-    let laid = bilva::dock::layout(&dock, None, 120.0, 1.6, 8.0);
-    for (slot, &(cx, scale)) in laid.iter().enumerate() {
-        let sz = dock[slot].width * scale;
-        let mut p = GlassParams::from_config(
-            &glass_config,
-            window,
-            [window[0] / 2.0 + cx, window[1] - 80.0],
-            [sz, sz],
-        );
-        p.i[0] = 1.0; // a pill
-        p.k[2] = 1.0; // the kit layer: the dock
-        items.push(p);
+    // the menu bar pill, the widget card and the menu bar text (make_items)
+    if want("menu") || want("widget") {
+        let base = make_items(&glass_config, window, centre, size, true, [40, 90]);
+        for (i, it) in base.into_iter().enumerate() {
+            if want("menu") || i == 1 {
+                items.push(it);
+            }
+        }
+        if want("widget") {
+            let (wx, wy) = bilva::widgets::snap(40, 90, 20, [w as i32, h as i32], [220, 140]);
+            items.push(atlas_text_item(
+                &glass_config,
+                window,
+                [wx as f32 + 110.0, wy as f32 + 70.0 - 32.0],
+                [140.0, 35.0],
+                28,
+            ));
+            items.push(atlas_text_item(
+                &glass_config,
+                window,
+                [wx as f32 + 110.0, wy as f32 + 70.0 + 8.0],
+                [140.0, 35.0],
+                29,
+            ));
+        }
     }
 
-    let status = vec![
-        bilva::menubar::StatusItem {
-            title: tray_status_label(),
-            width: 64.0,
-        },
-        bilva::menubar::StatusItem {
-            title: wifi_status_label(),
-            width: 80.0,
-        },
-        bilva::menubar::StatusItem {
-            title: battery_status_label(),
-            width: 56.0,
-        },
-        bilva::menubar::StatusItem {
-            title: clock.clone(),
-            width: 84.0,
-        },
-    ];
-    let bar_left = w as f32 - 340.0;
-    let bar_w = 320.0;
-    let shown = bilva::menubar::fit(&status, bar_w, 12.0);
-    let xs = bilva::menubar::positions(&status, &shown, bar_w, 12.0);
-    for (slot, &i) in shown.iter().enumerate() {
-        let iw = status[i].width;
-        let cx = bar_left + xs[slot] + iw / 2.0;
-        let mut pill =
-            GlassParams::from_config(&glass_config, window, [cx, 34.0], [iw - 6.0, 24.0]);
-        pill.i[0] = 1.0;
-        items.push(pill);
+    // the dock: six glass pills
+    if want("menu") || want("dock") {
+        let dock: Vec<bilva::dock::DockItem> = APPS
+            .iter()
+            .map(|(name, _)| bilva::dock::DockItem {
+                name: name.to_string(),
+                width: 64.0,
+            })
+            .collect();
+        let laid = bilva::dock::layout(&dock, None, 120.0, 1.6, 8.0);
+        for (slot, &(cx, scale)) in laid.iter().enumerate() {
+            let sz = dock[slot].width * scale;
+            let mut p = GlassParams::from_config(
+                &glass_config,
+                window,
+                [window[0] / 2.0 + cx, window[1] - 80.0],
+                [sz, sz],
+            );
+            p.i[0] = 1.0; // a pill
+            p.k[2] = 1.0; // the kit layer: the dock
+            items.push(p);
+        }
+    }
+
+    // the four status pills with their labels
+    if want("menu") || want("status") {
+        let status = vec![
+            bilva::menubar::StatusItem {
+                title: tray_status_label(),
+                width: 64.0,
+            },
+            bilva::menubar::StatusItem {
+                title: wifi_status_label(),
+                width: 80.0,
+            },
+            bilva::menubar::StatusItem {
+                title: battery_status_label(),
+                width: 56.0,
+            },
+            bilva::menubar::StatusItem {
+                title: clock.clone(),
+                width: 84.0,
+            },
+        ];
+        let bar_left = w as f32 - 340.0;
+        let bar_w = 320.0;
+        let shown = bilva::menubar::fit(&status, bar_w, 12.0);
+        let xs = bilva::menubar::positions(&status, &shown, bar_w, 12.0);
+        for (slot, &i) in shown.iter().enumerate() {
+            let iw = status[i].width;
+            let cx = bar_left + xs[slot] + iw / 2.0;
+            let mut pill =
+                GlassParams::from_config(&glass_config, window, [cx, 34.0], [iw - 6.0, 24.0]);
+            pill.i[0] = 1.0;
+            items.push(pill);
+            items.push(atlas_text_item(
+                &glass_config,
+                window,
+                [cx, 34.0],
+                [iw - 10.0, 20.0],
+                39 + i,
+            ));
+        }
+    }
+
+    // the notification card with two sample notes
+    if want("notify") {
+        let mut panel = bilva::notifications::Panel::new(3);
+        panel.push(bilva::notifications::Notification {
+            app: "Bilva".into(),
+            title: "started, build N".into(),
+            lifetime: 6.0,
+            age: 0.0,
+        });
+        panel.push(bilva::notifications::Notification {
+            app: "Bilva".into(),
+            title: "screenshot.jpg 1920x1080".into(),
+            lifetime: 6.0,
+            age: 0.0,
+        });
+        items.extend(notification_items(&panel, window[0], window[1], &glass_config));
+    }
+
+    // the start menu: a card with a row per app
+    if want("start") {
+        let card_rect = [24, h as i32 - 560, 420, 520];
+        let mut card = GlassParams::from_config(
+            &glass_config,
+            window,
+            [
+                card_rect[0] as f32 + 210.0,
+                card_rect[1] as f32 + 260.0,
+            ],
+            [420.0, 520.0],
+        );
+        card.k[2] = 2.0; // the kit layer: a menu
+        items.push(card);
+        items.extend(card_rows(card_rect, 8, &glass_config, window));
+        for i in 0..APPS.len().min(6) {
+            let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+            items.push(atlas_text_item(
+                &glass_config,
+                window,
+                [card_rect[0] as f32 + 12.0 + 60.0, cy],
+                [120.0, 30.0],
+                1 + i,
+            ));
+        }
+    }
+
+    // PC Settings: the eight glass numbers as rows
+    if want("settings") {
+        let card_rect = [w as i32 - 500, 120, 440, 16 + 44 * SETTINGS_ROWS.len() as i32];
+        let mut card = GlassParams::from_config(
+            &glass_config,
+            window,
+            [
+                card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
+                card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
+            ],
+            [card_rect[2] as f32, card_rect[3] as f32],
+        );
+        card.k[2] = 2.0;
+        items.push(card);
+        items.extend(card_rows(
+            card_rect,
+            SETTINGS_ROWS.len(),
+            &glass_config,
+            window,
+        ));
+        for i in 0..SETTINGS_ROWS.len() {
+            let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+            items.push(atlas_text_item(
+                &glass_config,
+                window,
+                [card_rect[0] as f32 + 12.0 + 70.0, cy],
+                [140.0, 35.0],
+                7 + i,
+            ));
+        }
+    }
+
+    // the app switcher: eight rows with titles
+    if want("switcher") {
+        let n = 8usize;
+        let card_w = 420i32;
+        let card_h = 16 + 44 * n as i32;
+        let card_rect = [
+            (w as i32 - card_w) / 2,
+            (h as i32 - card_h) / 2,
+            card_w,
+            card_h,
+        ];
+        let card = GlassParams::from_config(
+            &glass_config,
+            window,
+            [
+                card_rect[0] as f32 + card_w as f32 / 2.0,
+                card_rect[1] as f32 + card_h as f32 / 2.0,
+            ],
+            [card_w as f32, card_h as f32],
+        );
+        items.push(card);
+        items.extend(card_rows(card_rect, n, &glass_config, window));
+        for i in 0..n {
+            let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+            items.push(atlas_text_item(
+                &glass_config,
+                window,
+                [card_rect[0] as f32 + 12.0 + 80.0, cy],
+                [160.0, 40.0],
+                19 + i,
+            ));
+        }
+    }
+
+    // the lock screen: a full-screen card with the clock
+    if want("lock") {
+        let mut card = GlassParams::from_config(&glass_config, window, centre, [window[0], window[1]]);
+        card.e[1] = 0.0; // square: it covers the screen
+        items.push(card);
         items.push(atlas_text_item(
             &glass_config,
             window,
-            [cx, 34.0],
-            [iw - 10.0, 20.0],
-            39 + i,
+            [window[0] / 2.0, window[1] / 2.0],
+            [320.0, 80.0],
+            27,
+        ));
+    }
+
+    // the tray card: eight rows with names
+    if want("tray") {
+        let n = 8usize;
+        let card_w = 300i32;
+        let card_h = 16 + 40 * n as i32;
+        let card_rect = [w as i32 - card_w - 20, 70, card_w, card_h];
+        let mut card = GlassParams::from_config(
+            &glass_config,
+            window,
+            [
+                card_rect[0] as f32 + card_w as f32 / 2.0,
+                card_rect[1] as f32 + card_h as f32 / 2.0,
+            ],
+            [card_w as f32, card_h as f32],
+        );
+        card.k[2] = 2.0;
+        items.push(card);
+        items.extend(card_rows(card_rect, n, &glass_config, window));
+        for i in 0..n {
+            let cy = card_rect[1] as f32 + 16.0 + 40.0 * (i as f32 + 0.5);
+            items.push(atlas_text_item(
+                &glass_config,
+                window,
+                [card_rect[0] as f32 + 12.0 + 80.0, cy],
+                [120.0, 30.0],
+                30 + i,
+            ));
+        }
+    }
+
+    // the volume / brightness flyout: the card and the two level bars
+    if want("flyout") {
+        let tray = [w as i32 - 60, h as i32 - 40, 24, 24];
+        let r = bilva::flyouts::place_above(tray, [320, 90], [w as i32, h as i32], 8);
+        let cx = r[0] as f32 + r[2] as f32 / 2.0;
+        let cy = r[1] as f32 + r[3] as f32 / 2.0;
+        let card = GlassParams::from_config(
+            &glass_config,
+            window,
+            [cx, cy],
+            [r[2] as f32, r[3] as f32],
+        );
+        items.push(card);
+        let volume = master_volume().unwrap_or(50) as f32 / 100.0;
+        let bar_w = ((r[2] as f32 - 48.0) * volume).max(14.0);
+        let mut level = GlassParams::from_config(
+            &glass_config,
+            window,
+            [r[0] as f32 + 24.0 + bar_w / 2.0, cy + 12.0],
+            [bar_w, 14.0],
+        );
+        level.i[0] = 1.0;
+        items.push(level);
+        let bright = monitor_brightness().unwrap_or(50) as f32 / 100.0;
+        let bw = ((r[2] as f32 - 48.0) * bright).max(14.0);
+        let mut blevel = GlassParams::from_config(
+            &glass_config,
+            window,
+            [r[0] as f32 + 24.0 + bw / 2.0, cy - 12.0],
+            [bw, 14.0],
+        );
+        blevel.i[0] = 1.0;
+        items.push(blevel);
+    }
+
+    // the file panel: the real listing of the working directory
+    if want("files") {
+        let cur_dir = std::env::current_dir().unwrap_or_default();
+        let entries = dir_entries(&cur_dir);
+        let n = entries.len().min(10);
+        let card_rect = [w as i32 - 444, 120, 420, 40 + 44 * n as i32];
+        let card = GlassParams::from_config(
+            &glass_config,
+            window,
+            [
+                card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
+                card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
+            ],
+            [card_rect[2] as f32, card_rect[3] as f32],
+        );
+        items.push(card);
+        items.extend(card_rows(card_rect, n, &glass_config, window));
+    }
+
+    // the search panel: the field, the results card and the rows
+    if want("search") {
+        let mut card = GlassParams::from_config(
+            &glass_config,
+            window,
+            [w as f32 / 2.0, h as f32 * 0.28],
+            [720.0, 76.0],
+        );
+        card.e[1] = 30.0;
+        items.push(card);
+        let mut field = GlassParams::from_config(
+            &glass_config,
+            window,
+            [w as f32 / 2.0, h as f32 * 0.28],
+            [660.0, 52.0],
+        );
+        field.i[0] = 1.0;
+        items.push(field);
+        let names: Vec<&str> = APPS.iter().map(|(n, _)| *n).collect();
+        let ranked = bilva::search::rank("", &names);
+        let card_rect = [
+            (w as i32 / 2 - 360),
+            (h as f32 * 0.28) as i32 + 48,
+            720,
+            20 + 44 * ranked.len() as i32,
+        ];
+        let mut results_card = GlassParams::from_config(
+            &glass_config,
+            window,
+            [
+                card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
+                card_rect[1] as f32 + card_rect[3] as f32 / 2.0,
+            ],
+            [card_rect[2] as f32, card_rect[3] as f32],
+        );
+        results_card.e[1] = 20.0;
+        items.push(results_card);
+        items.extend(card_rows(card_rect, ranked.len(), &glass_config, window));
+    }
+
+    // the overview: the tile grid
+    if want("overview") {
+        let tiles = 8usize;
+        let cols = 4usize;
+        let tw_px = 300i32;
+        let th_px = 180i32;
+        let gap = 16i32;
+        let rows = tiles.div_ceil(cols);
+        let grid_w = cols as i32 * tw_px + (cols as i32 - 1) * gap;
+        let grid_h = rows as i32 * th_px + (rows as i32 - 1) * gap;
+        let x0 = (w as i32 - grid_w) / 2;
+        let y0 = (h as i32 - grid_h) / 2;
+        for i in 0..tiles {
+            let cx = x0 + (i % cols) as i32 * (tw_px + gap) + tw_px / 2;
+            let cy = y0 + (i / cols) as i32 * (th_px + gap) + th_px / 2;
+            let tile = GlassParams::from_config(
+                &glass_config,
+                window,
+                [cx as f32, cy as f32],
+                [tw_px as f32, th_px as f32],
+            );
+            items.push(tile);
+        }
+    }
+
+    if items.is_empty() {
+        return Err(format!(
+            "unknown surface `{surface}` (menu, dock, widget, status, notify, start, settings, switcher, lock, tray, flyout, files, search, overview, all)"
         ));
     }
 
@@ -132,7 +478,10 @@ pub(crate) fn crx_preview(path: &str) -> Result<String, String> {
     }
     let jpg = bilva::jpeg::encode_rgba(&rgba, w as usize, h as usize, 88);
     std::fs::write(path, jpg).map_err(|e| e.to_string())?;
-    Ok(format!("{path} ({w}x{h}, {} items)", items.len()))
+    Ok(format!(
+        "{path} ({w}x{h}, {surface}, {} items)",
+        items.len()
+    ))
 }
 
 pub(crate) fn shell_main() {
