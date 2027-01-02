@@ -4668,6 +4668,7 @@ fn shell_main() {
         if quit {
             break;
         }
+        loop_trace += 1;
 
         // SPI_GETCLIENTAREAANIMATION: the user turned animations off → every
         // tween completes in one frame

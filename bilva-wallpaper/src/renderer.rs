@@ -106,6 +106,9 @@ impl Rng {
 /// Frames rendered so far, for the first-three-frames trace.
 static TRACE_FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+// The buffers and textures below are kept alive for the bind groups that use
+// them (and so the GPU memory is not released); they are never read by Rust.
+#[allow(dead_code)]
 pub struct Renderer {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
