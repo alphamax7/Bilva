@@ -1315,13 +1315,15 @@ pub(crate) fn shell_main() {
         }
     );
 
-    // the input layer: one GlassElement window over the pill takes clicks;
-    // the overlay stays click-through
-    let pill_x = (centre[0] - 320.0 - 80.0) as i32;
-    let pill_y = (centre[1] + 220.0 - 30.0) as i32;
-    let element = create_element(pill_x, pill_y, 160, 60);
+    // the input layer: one GlassElement window over the menu bar pill takes
+    // the clicks (a click opens quick search); the overlay stays click-through.
+    // It used to sit at the old demo pill (560,730 160x60) — an invisible hit
+    // target where nothing is drawn any more
+    let pill_x = width as i32 - 340;
+    let pill_y = 12;
+    let element = create_element(pill_x, pill_y, 320, 44);
     if !element.is_null() {
-        println!("[shell] element window {element:p} over the pill ({pill_x},{pill_y} 160x60)");
+        println!("[shell] element window {element:p} over the menu bar pill ({pill_x},{pill_y} 320x44)");
     }
 
     // the notification card is clickable too: clicking it dismisses a note
@@ -1481,14 +1483,16 @@ pub(crate) fn shell_main() {
     let mut last_items: Vec<GlassParams> = Vec::new();
 
     // the search input: a small focusable window that takes the typing
+    // the input window sits inside the drawn search field (660x52 centred at
+    // height * 0.28): it used to hang 24 px below the field
     let search_input = create_element_with(
         "BilvaSearch",
         "Bilva Search",
         search_wndproc,
-        (width as i32 / 2) - 200,
-        (height as f32 * 0.28) as i32 + 10,
-        400,
-        40,
+        (width as i32 / 2) - 320,
+        (height as f32 * 0.28) as i32 - 22,
+        640,
+        44,
     );
     SEARCH_HWND.store(search_input as isize, Ordering::SeqCst);
     if !search_input.is_null() {
@@ -1964,6 +1968,17 @@ pub(crate) fn shell_main() {
                     for h in &start_elements {
                         ShowWindow(*h, SW_HIDE);
                     }
+                    // the settings, app switcher and dock menu rows are element
+                    // windows too: they must not stay over the full-screen app
+                    for list in [&SETTINGS_HWNDS, &SWITCH_HWNDS, &DOCK_MENU_HWNDS] {
+                        if let Ok(hs) = list.lock() {
+                            for h in hs.iter() {
+                                if *h != 0 {
+                                    ShowWindow(*h as Hwnd, SW_HIDE);
+                                }
+                            }
+                        }
+                    }
                 }
             }
             std::thread::sleep(Duration::from_millis(250));
@@ -1996,6 +2011,33 @@ pub(crate) fn shell_main() {
                 if START_OPEN.load(Ordering::SeqCst) {
                     for h in &start_elements {
                         ShowWindow(*h, SW_SHOWNOACTIVATE);
+                    }
+                }
+                if SETTINGS_OPEN.load(Ordering::SeqCst) {
+                    if let Ok(hs) = SETTINGS_HWNDS.lock() {
+                        for h in hs.iter() {
+                            if *h != 0 {
+                                ShowWindow(*h as Hwnd, SW_SHOWNOACTIVATE);
+                            }
+                        }
+                    }
+                }
+                if SWITCH_OPEN.load(Ordering::SeqCst) {
+                    if let Ok(hs) = SWITCH_HWNDS.lock() {
+                        for h in hs.iter() {
+                            if *h != 0 {
+                                ShowWindow(*h as Hwnd, SW_SHOWNOACTIVATE);
+                            }
+                        }
+                    }
+                }
+                if DOCK_MENU.load(Ordering::SeqCst) != usize::MAX {
+                    if let Ok(hs) = DOCK_MENU_HWNDS.lock() {
+                        for h in hs.iter() {
+                            if *h != 0 {
+                                ShowWindow(*h as Hwnd, SW_SHOWNOACTIVATE);
+                            }
+                        }
                     }
                 }
             }
@@ -2988,12 +3030,13 @@ pub(crate) fn shell_main() {
                     }
                     for i in 0..n {
                         let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
-                        // a 28 px preview chip from the thumbnail array
+                        // a 16:9 preview chip from the thumbnail array (the
+                        // thumbnails are 512x288: a square chip squashed them)
                         let mut chip = GlassParams::from_config(
                             &glass_config,
                             [width as f32, height as f32],
-                            [card_rect[0] as f32 + 26.0, cy],
-                            [28.0, 28.0],
+                            [card_rect[0] as f32 + 34.0, cy],
+                            [44.0, 25.0],
                         );
                         chip.k[1] = (i + 1) as f32; // the thumbnail layer
                         frame_items.push(chip);
