@@ -5322,6 +5322,9 @@ fn main() {
         // Spike H: the live wallpaper from the host, and the dock refracts it.
         // It follows the host's frame rate (20 Hz), not the 500 ms poll.
         let mut wallpaper_ready = false;
+        if loop_trace <= 5 {
+            println!("[shell] loop {loop_trace}: wallpaper poll");
+        }
         if std::time::Instant::now() >= next_wallpaper {
             next_wallpaper = std::time::Instant::now() + Duration::from_millis(50);
             if let Some((rgba, w, h)) = read_wallpaper() {
@@ -5332,6 +5335,10 @@ fn main() {
                     println!("[shell] live wallpaper {w}x{h} (Spike H)");
                 }
             }
+        }
+
+        if loop_trace <= 5 {
+            println!("[shell] loop {loop_trace}: wallpaper done");
         }
 
         // the start menu rows follow the panel's visibility
@@ -6529,6 +6536,9 @@ fn main() {
             }
         }
 
+        if loop_trace <= 5 {
+            println!("[shell] loop {loop_trace}: view");
+        }
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
