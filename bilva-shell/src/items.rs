@@ -96,7 +96,9 @@ pub(crate) fn notification_items(
     let cx = width - 190.0;
     let cy = 44.0 + 20.0 + card_h / 2.0;
 
-    let card = GlassParams::from_config(glass_config, [width, height], [cx, cy], [card_w, card_h]);
+    let mut card =
+        GlassParams::from_config(glass_config, [width, height], [cx, cy], [card_w, card_h]);
+    card.k[2] = 2.0; // the kit layer: a menu panel, like the other top-right cards
 
     let mut out = vec![card];
     for i in 0..n {
@@ -207,6 +209,7 @@ pub(crate) fn make_items(
         [220.0, 140.0],
     );
     widget.e[1] = 20.0;
+    widget.k[2] = 2.0; // the kit layer: a menu panel
     items.push(widget);
 
     if has_text {

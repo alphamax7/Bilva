@@ -224,6 +224,7 @@ fn crx_items(
             let mut pill =
                 GlassParams::from_config(&glass_config, window, [cx, 34.0], [iw - 6.0, 24.0]);
             pill.i[0] = 1.0;
+            pill.k[2] = 2.3; // the kit layer: a light menu pill
             items.push(pill);
             let th = (iw - 10.0) / 4.0; // the SDF row is 4:1: keep the aspect
             // the label is centred on the pill, not left at the box edge
@@ -327,7 +328,7 @@ fn crx_items(
             card_w,
             card_h,
         ];
-        let card = GlassParams::from_config(
+        let mut card = GlassParams::from_config(
             &glass_config,
             window,
             [
@@ -336,6 +337,7 @@ fn crx_items(
             ],
             [card_w as f32, card_h as f32],
         );
+        card.k[2] = 2.0; // the kit layer: a menu panel
         items.push(card);
         items.extend(card_rows(card_rect, n, &glass_config, window));
         for i in 0..n {
@@ -354,6 +356,7 @@ fn crx_items(
     if want("lock") {
         let mut card = GlassParams::from_config(&glass_config, window, centre, [window[0], window[1]]);
         card.e[1] = 0.0; // square: it covers the screen
+        card.k[2] = 2.0; // the kit layer: a menu panel
         items.push(card);
         items.push(atlas_text_item(
             &glass_config,
@@ -400,12 +403,13 @@ fn crx_items(
         let r = bilva::flyouts::place_above(tray, [320, 90], [w as i32, h as i32], 8);
         let cx = r[0] as f32 + r[2] as f32 / 2.0;
         let cy = r[1] as f32 + r[3] as f32 / 2.0;
-        let card = GlassParams::from_config(
+        let mut card = GlassParams::from_config(
             &glass_config,
             window,
             [cx, cy],
             [r[2] as f32, r[3] as f32],
         );
+        card.k[2] = 2.0; // the kit layer: a menu panel
         items.push(card);
         let volume = master_volume().unwrap_or(50) as f32 / 100.0;
         let bar_w = ((r[2] as f32 - 48.0) * volume).max(14.0);
@@ -435,7 +439,7 @@ fn crx_items(
         let entries = dir_entries(&cur_dir);
         let n = entries.len().min(10);
         let card_rect = [w as i32 - 20 - 420, 120, 420, 40 + 44 * n as i32];
-        let card = GlassParams::from_config(
+        let mut card = GlassParams::from_config(
             &glass_config,
             window,
             [
@@ -444,6 +448,7 @@ fn crx_items(
             ],
             [card_rect[2] as f32, card_rect[3] as f32],
         );
+        card.k[2] = 2.0; // the kit layer: a menu panel
         items.push(card);
         items.extend(card_rows(card_rect, n, &glass_config, window));
         for i in 0..n {
@@ -467,6 +472,7 @@ fn crx_items(
             [720.0, 76.0],
         );
         card.e[1] = 30.0;
+        card.k[2] = 2.0;
         items.push(card);
         let mut field = GlassParams::from_config(
             &glass_config,
@@ -494,6 +500,7 @@ fn crx_items(
             [card_rect[2] as f32, card_rect[3] as f32],
         );
         results_card.e[1] = 20.0;
+        results_card.k[2] = 2.0;
         items.push(results_card);
         items.extend(card_rows(card_rect, ranked.len(), &glass_config, window));
         for (i, name) in ranked.iter().enumerate() {
@@ -2797,6 +2804,7 @@ pub(crate) fn shell_main() {
                 [720.0, 76.0],
             );
             card.e[1] = 30.0; // a softer corner radius for the search field
+            card.k[2] = 2.0; // the kit layer: a menu panel
             frame_items.push(card);
             let mut field = GlassParams::from_config(
                 &glass_config,
@@ -2829,6 +2837,7 @@ pub(crate) fn shell_main() {
                 [card_rect[2] as f32, card_rect[3] as f32],
             );
             results_card.e[1] = 20.0;
+            results_card.k[2] = 2.0;
             frame_items.push(results_card);
             let results_rows_start = frame_items.len();
             frame_items.extend(card_rows(
@@ -2956,6 +2965,7 @@ pub(crate) fn shell_main() {
                     [w - 6.0, 24.0],
                 );
                 pill.i[0] = 1.0; // a pill
+                pill.k[2] = 2.3; // the kit layer: a light menu pill
                 frame_items.push(pill);
                 // the label on the pill (atlas row 39 + the item's index)
                 let th = (w - 10.0) / 4.0; // the SDF row is 4:1: keep the aspect
@@ -2986,12 +2996,13 @@ pub(crate) fn shell_main() {
                     bilva::flyouts::place_above(tray, [320, 90], [width as i32, height as i32], 8);
                 let cx = r[0] as f32 + r[2] as f32 / 2.0;
                 let cy = r[1] as f32 + r[3] as f32 / 2.0;
-                let card = GlassParams::from_config(
+                let mut card = GlassParams::from_config(
                     &glass_config,
                     [width as f32, height as f32],
                     [cx, cy],
                     [r[2] as f32, r[3] as f32],
                 );
+                card.k[2] = 2.0; // the kit layer: a menu panel
                 frame_items.push(card);
                 // the level bar: the real master volume (winmm), not a fixed pill
                 let volume = master_volume().unwrap_or(50) as f32 / 100.0;
@@ -3063,7 +3074,7 @@ pub(crate) fn shell_main() {
                         card_w,
                         card_h,
                     ];
-                    let card = GlassParams::from_config(
+                    let mut card = GlassParams::from_config(
                         &glass_config,
                         [width as f32, height as f32],
                         [
@@ -3072,6 +3083,7 @@ pub(crate) fn shell_main() {
                         ],
                         [card_w as f32, card_h as f32],
                     );
+                    card.k[2] = 2.0; // the kit layer: a menu panel
                     frame_items.push(card);
                     let switch_rows_start = frame_items.len();
                     frame_items.extend(card_rows(
@@ -3473,7 +3485,7 @@ pub(crate) fn shell_main() {
                     .unwrap_or_default();
                 let n = entries.len().min(10);
                 let card_rect = [width as i32 - 20 - 420, files_top, 420, 40 + 44 * n as i32];
-                let card = GlassParams::from_config(
+                let mut card = GlassParams::from_config(
                     &glass_config,
                     [width as f32, height as f32],
                     [
@@ -3482,6 +3494,7 @@ pub(crate) fn shell_main() {
                     ],
                     [card_rect[2] as f32, card_rect[3] as f32],
                 );
+                card.k[2] = 2.0; // the kit layer: a menu panel
                 frame_items.push(card);
                 frame_items.extend(card_rows(
                     card_rect,
@@ -3732,7 +3745,7 @@ pub(crate) fn shell_main() {
             let card_x = (centre_x - card_w as f32 / 2.0) as i32;
             let card_y = (height as f32 - 80.0 - size / 2.0 - 12.0 - card_h as f32) as i32;
             let card_rect = [card_x, card_y, card_w, card_h];
-            let card = GlassParams::from_config(
+            let mut card = GlassParams::from_config(
                 &glass_config,
                 [width as f32, height as f32],
                 [
@@ -3741,6 +3754,7 @@ pub(crate) fn shell_main() {
                 ],
                 [card_w as f32, card_h as f32],
             );
+            card.k[2] = 2.0; // the kit layer: a menu panel
             frame_items.push(card);
             let dock_menu_rows_start = frame_items.len();
             frame_items.extend(card_rows(
@@ -3891,6 +3905,7 @@ pub(crate) fn shell_main() {
                     [width as f32, height as f32],
                 );
                 card.e[1] = 0.0; // square: it covers the screen
+                card.k[2] = 2.0; // the kit layer: a menu panel
                 frame_items.push(card);
                 frame_items.push(atlas_text_item(
                     &glass_config,
