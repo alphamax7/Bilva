@@ -788,6 +788,7 @@ impl GlassRenderer {
     }
 
     pub fn set_sdf(&mut self, values: &[f32], width: u32, height: u32) {
+        bilva::trace!("glass: set_sdf {width}x{height}");
         assert_eq!(values.len(), (width * height) as usize);
         assert!(width > 0 && height > 0);
         let rgba = encode_sdf(values);
@@ -863,6 +864,7 @@ impl GlassRenderer {
                 },
             ],
         });
+        bilva::trace!("glass: set_sdf done");
     }
 
     /// Draw one glass item straight into `view` — the shell's swap-chain

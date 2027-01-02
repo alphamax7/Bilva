@@ -1173,6 +1173,7 @@ fn build_atlas(
     tw: usize,
     th: usize,
 ) -> bool {
+    bilva::trace!("atlas: build {} labels", labels.len());
     let mut all = vec![0.0f32; tw * th * TEXT_ROWS];
     let mut any = false;
     for (i, label) in labels.iter().enumerate() {
@@ -1186,7 +1187,9 @@ fn build_atlas(
         }
     }
     if any {
+        bilva::trace!("atlas: set_sdf {tw}x{}", th * TEXT_ROWS);
         glass.set_sdf(&all, tw as u32, (th * TEXT_ROWS) as u32);
+        bilva::trace!("atlas: set_sdf done");
     }
     any
 }
@@ -5483,8 +5486,10 @@ fn shell_main() {
                     }
                 }
                 if want != atlas_labels {
+                    bilva::trace!("atlas: labels changed");
                     atlas_labels = want;
                     build_atlas(&mut glass, bytes, &atlas_labels, tw, th);
+                    bilva::trace!("atlas: rebuilt");
                 }
             }
         }
