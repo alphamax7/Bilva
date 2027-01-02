@@ -118,6 +118,7 @@ cd bilva-shell && cargo test                    # 14 unit tests: mean_of, crop_r
 cd bilva-shell && cargo run --release             # the glass shell over the desktop
 #   $env:BILVA_REFRESH_MS = "1000"  (PowerShell) refreshes the backdrop every second
 #   .\scripts\run.ps1 -Separate      two processes (bilva-wallpaper + the shell) instead of one
+#   .\scripts\run.ps1 -Static        no wallpaper host: the shell over the static desktop wallpaper
 #   bilva.toml (see bilva.toml.example) sets the glass numbers; edit it while running
 #   editing src/shaders/glass.wgsl hot-reloads the shader
 
