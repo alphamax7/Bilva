@@ -257,6 +257,7 @@ static SEARCH_OPEN: AtomicBool = AtomicBool::new(false);
 
 const SW_HIDE: i32 = 0;
 const SW_SHOWNOACTIVATE: i32 = 4;
+const SW_SHOW: i32 = 5;
 const HWND_TOPMOST: Hwnd = -1isize as Hwnd;
 const HWND_NOTOPMOST: Hwnd = -2isize as Hwnd;
 const SWP_NOSIZE: u32 = 0x0001;
@@ -1225,6 +1226,34 @@ fn menu_bar_text(title: &str, menus: &[String], clock: &str) -> String {
     format!("{left}  {clock}")
 }
 
+/// The foreground window's icon: WM_GETICON (big, then small), then the
+/// class icon — 0 when the window has none.
+fn foreground_icon(hwnd: Hwnd) -> isize {
+    if hwnd.is_null() {
+        return 0;
+    }
+    unsafe {
+        for which in [1usize, 0usize] {
+            // ICON_BIG, ICON_SMALL
+            let mut r: isize = 0;
+            if SendMessageTimeoutW(hwnd, 0x7F, which, 0, 0x0002, 100, &mut r) != 0 && r != 0 {
+                return r;
+            }
+        }
+        for index in [-14i32, -34i32] {
+            // GCLP_HICON, GCLP_HICONSM
+            let h = GetClassLongPtrW(hwnd, index);
+            if h != 0 {
+                return h;
+            }
+        }
+    }
+    0
+}
+
+/// The foreground window whose icon is in thumbnail layer 8 (0 = none yet).
+static MENU_ICON_HWND: AtomicIsize = AtomicIsize::new(0);
+
 /// The foreground window's title (the menu bar shows it next to the clock).
 fn foreground_title() -> String {
     // read from the state store, which the window events keep fresh
@@ -2008,6 +2037,17 @@ extern "system" {
     fn CreateMutexW(attrs: *mut c_void, owner: i32, name: *const u16) -> *mut c_void;
     fn GetLastError() -> u32;
     fn GetModuleFileNameW(module: *mut c_void, buf: *mut u16, max: u32) -> u32;
+    fn FindWindowW(class: *const u16, name: *const u16) -> Hwnd;
+    fn SendMessageTimeoutW(
+        hwnd: Hwnd,
+        msg: u32,
+        wparam: usize,
+        lparam: isize,
+        flags: u32,
+        timeout: u32,
+        result: *mut isize,
+    ) -> isize;
+    fn GetClassLongPtrW(hwnd: Hwnd, index: i32) -> isize;
     fn GetWindowThreadProcessId(hwnd: Hwnd, pid: *mut u32) -> u32;
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
     fn QueryFullProcessImageNameW(
@@ -2241,10 +2281,11 @@ fn make_items(
     items.push(widget);
 
     if has_text {
+        // the menu bar text: top left, right of the app icon
         let mut text_item = GlassParams::from_config(glass_config, window, centre, size);
-        text_item.b = [256.0, 64.0, 0.0, 0.0];
-        text_item.a[2] = centre[0];
-        text_item.a[3] = centre[1] - 200.0;
+        text_item.b = [420.0, 36.0, 0.0, 0.0];
+        text_item.a[2] = 24.0 + 24.0 + 8.0 + 210.0;
+        text_item.a[3] = 34.0;
         text_item.i[0] = 2.0; // the text shape
         text_item.j[0] = 0.5; // css px per SDF px (512 px bitmap over 256 css px)
         items.push(text_item);
@@ -4862,6 +4903,20 @@ fn shell_main() {
         println!("[shell] menu bar app bar not registered (SHAppBarMessage failed)");
     }
 
+    // the Windows taskbar steps aside: Bilva's dock and menu bar replace it.
+    // BILVA_KEEP_TASKBAR=1 leaves it alone; it comes back when the shell exits
+    let taskbar = unsafe { FindWindowW(wide("Shell_TrayWnd").as_ptr(), null()) };
+    let keep_taskbar = std::env::var("BILVA_KEEP_TASKBAR")
+        .map(|v| {
+            let v = v.trim();
+            !v.is_empty() && v != "0"
+        })
+        .unwrap_or(false);
+    if !taskbar.is_null() && !keep_taskbar {
+        unsafe { ShowWindow(taskbar, SW_HIDE) };
+        println!("[shell] taskbar hidden (BILVA_KEEP_TASKBAR=1 keeps it)");
+    }
+
     println!("[shell] drawing; Ctrl+C to stop");
 
     // the first few loop iterations are traced: a crash right after the
@@ -5508,6 +5563,21 @@ fn shell_main() {
             }
         }
 
+        // the menu bar's app icon: the foreground window's, into thumbnail
+        // layer 8, uploaded when the foreground changes
+        if poll_due {
+            let fg = unsafe { GetForegroundWindow() };
+            if fg as isize != MENU_ICON_HWND.load(Ordering::SeqCst) {
+                MENU_ICON_HWND.store(fg as isize, Ordering::SeqCst);
+                let hicon = foreground_icon(fg);
+                if hicon != 0 {
+                    if let Some(rgba) = icon_rgba(hicon) {
+                        glass.set_thumbnail(8, 512, 288, &rgba);
+                    }
+                }
+            }
+        }
+
         // config live reload: an edited bilva.toml changes the glass
         if poll_due {
             if let Ok(mtime) = std::fs::metadata(config_path).and_then(|m| m.modified()) {
@@ -5810,6 +5880,19 @@ fn shell_main() {
 
         // the menu bar status items: wifi, battery, clock (bilva::menubar)
         {
+            // the foreground app's icon, a square chip from thumbnail layer 8
+            // (the icon is drawn stretched to 512x288, so a square item shows
+            // it square again)
+            if MENU_ICON_HWND.load(Ordering::SeqCst) != 0 {
+                let mut icon_item = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [36.0, 34.0],
+                    [22.0, 22.0],
+                );
+                icon_item.k[1] = 9.0; // the thumbnail layer (8 + 1)
+                frame_items.push(icon_item);
+            }
             let mut items_status: Vec<bilva::menubar::StatusItem> = Vec::new();
             // the tray icons Explorer reported (ITrayNotify): the first three
             // by name, or the count when there are none
@@ -6877,6 +6960,10 @@ fn shell_main() {
 
     remove_appbar(hwnd);
     println!("[shell] menu bar app bar removed");
+    if !taskbar.is_null() && !keep_taskbar {
+        unsafe { ShowWindow(taskbar, SW_SHOW) };
+        println!("[shell] taskbar shown again");
+    }
     unsafe {
         WTSUnRegisterSessionNotification(hwnd);
         if !power_notify.is_null() {

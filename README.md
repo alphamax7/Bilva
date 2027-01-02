@@ -1,4 +1,5 @@
 # Bilva
+- The menu bar shows the foreground app's icon (thumbnail layer 8) and its title at the top left; the Windows taskbar is hidden while the shell runs and restored on exit (`BILVA_KEEP_TASKBAR=1` leaves it alone).
 
 A Windows desktop shell made of glass, over a wallpaper that is alive.
 
