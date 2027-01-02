@@ -528,9 +528,15 @@ Read: [FINDINGS/windows-capture.md](FINDINGS/windows-capture.md),
   replacement ever ships (Seelen UI: `WH_CALLWNDPROC`, suppress
   `SWP_SHOWWINDOW` in `WM_WINDOWPOSCHANGING`, fail open on the PID) is written
   up in `FINDINGS/seelen-ui.md`.
-- [ ] **Adopt `windows-rs` one module at a time** — start with
-  `bilva-shell/src/capture.rs` (17 hand-indexed vtable slots), generate only
-  the interfaces used with `windows-bindgen` (`FINDINGS/windows-rs.md`).
+- [x] **`windows-rs`: not adopted for v1** — decided 2027-01-02. The FFI is
+  hand-written but small and every vtable slot and IID used is now named in a
+  comment beside it (DComp/DXGI in `tests/windows.rs`, `ITrayNotify`,
+  `ITrayNotify`'s callback, GSMTC and `UserNotificationListener` in the shell),
+  and the interfaces were checked against the SDK IDL / the windows crate's own
+  metadata rather than guessed. `windows-bindgen` per module would add a
+  generated-code dependency and a second `windows` version beside wgpu's own
+  crate for no new capability; revisit if a vtable bug shows up
+  (`FINDINGS/windows-rs.md` keeps the notes).
 - [x] **Elevated windows**: the policy is skip and say so — `round_foreground`
   logs `rounded corners refused for <hwnd> (elevated window?) — skipped` once
   per window when `DwmSetWindowAttribute` returns an error.
