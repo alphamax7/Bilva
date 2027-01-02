@@ -136,7 +136,8 @@ cd bilva-shell && cargo run --release             # the glass shell over the des
 #                                  widget, status, notify, start, settings,
 #                                  switcher, lock, tray, flyout, files, search,
 #                                  overview, all
-#   bilva-shell --edit [surface]     a window with a live preview of one surface
+#   bilva-shell --edit [surface]     (from the root: cargo run --release -p bilva-shell
+#                                  -- --edit start) a window with a live preview of one surface
 #                                  (menu by default) and the eight glass numbers
 #                                  beside it: click a row to step the value,
 #                                  right-click to reset, Left/Right cycles the
