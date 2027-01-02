@@ -1006,7 +1006,6 @@ fn foreground_title() -> String {
     }
 }
 
-/// (`bilva::menubar::clock_text`).
 // ---- the tray via ITrayNotify (FINDINGS/retrobar-managed-shell.md) ---------
 //
 // `TrayNotify` {25DEAD04-1EAC-4911-9E3A-AD0A4AB560FD}, interface `ITrayNotify`
@@ -3515,6 +3514,7 @@ fn main() {
         power_preference,
         compatible_surface: Some(&surface),
         force_fallback_adapter: false,
+        apply_limit_buckets: false,
     }))
     .expect("no adapter for the surface");
     let adapter_info = adapter.get_info();
