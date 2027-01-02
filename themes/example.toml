@@ -1,0 +1,45 @@
+# An example Bilva theme. Copy it to themes/<name>.toml and set
+#   [shell]
+#   theme = "<name>"
+# in bilva.toml. Every key is optional: a missing [glass.<role>] falls back to
+# this file's [glass], and a missing key to the built-in default.
+schema = 1
+name = "Example"
+
+[glass]
+# the base glass: every surface role starts from it
+tint = [0.08, 0.09, 0.11]
+frosted_opacity = 0.62
+corner_radius = 20
+blur_radius = 22
+
+[glass.panel]
+# cards: start menu, PC Settings, tray card, file panel, app switcher,
+# search, notification card, widget card, dock menu
+shadow_opacity = 0.4
+shadow_softness = 24
+
+[glass.row]
+# the row pills inside the cards
+frosted_opacity = 0.10
+
+[glass.pill]
+# the menu bar status pills
+tint = [0.95, 0.97, 1.0]
+
+[glass.tile]
+# the dock chips
+corner_radius = 18
+
+[glass.menubar]
+# the menu bar pill
+tint = [0.10, 0.11, 0.13]
+
+[glass.flyout]
+# the volume / brightness card
+frosted_opacity = 0.7
+
+[layout]
+dock = "bottom"
+density = "comfortable"
+widgets = ["clock"]

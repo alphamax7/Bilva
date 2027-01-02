@@ -85,6 +85,7 @@ pub(crate) fn notification_items(
     width: f32,
     height: f32,
     glass_config: &bilva::config::GlassParams,
+    surf: &SurfaceGlass,
 ) -> Vec<GlassParams> {
     let n = panel.items.len().min(NOTE_ROWS);
     if n == 0 {
@@ -97,13 +98,13 @@ pub(crate) fn notification_items(
     let cy = 44.0 + 20.0 + card_h / 2.0;
 
     let mut card =
-        GlassParams::from_config(glass_config, [width, height], [cx, cy], [card_w, card_h]);
+        GlassParams::from_config(&surf.panel, [width, height], [cx, cy], [card_w, card_h]);
     card.k[2] = 2.0; // the kit layer: a menu panel, like the other top-right cards
 
     let mut out = vec![card];
     for i in 0..n {
         let mut pill = GlassParams::from_config(
-            glass_config,
+            &surf.row,
             [width, height],
             [cx, cy - card_h / 2.0 + 24.0 + row * (i as f32 + 0.5)],
             [card_w - 24.0, row - 12.0],
@@ -174,18 +175,45 @@ pub(crate) fn dir_entries(dir: &std::path::Path) -> Vec<bilva::filemanager::Entr
     v
 }
 
+/// The glass each surface role draws with — the theme's `[glass.<role>]`
+/// sections, each falling back to the theme's `[glass]`. The shell builds one
+/// of these at start-up and every surface takes its glass from here.
+#[derive(Clone)]
+pub(crate) struct SurfaceGlass {
+    pub panel: bilva::config::GlassParams,
+    pub row: bilva::config::GlassParams,
+    pub pill: bilva::config::GlassParams,
+    pub tile: bilva::config::GlassParams,
+    pub menubar: bilva::config::GlassParams,
+    pub flyout: bilva::config::GlassParams,
+}
+
+impl SurfaceGlass {
+    pub(crate) fn from_theme(theme: &bilva::config::Theme) -> Self {
+        Self {
+            panel: theme.surface("panel").clone(),
+            row: theme.surface("row").clone(),
+            pill: theme.surface("pill").clone(),
+            tile: theme.surface("tile").clone(),
+            menubar: theme.surface("menubar").clone(),
+            flyout: theme.surface("flyout").clone(),
+        }
+    }
+}
+
 /// The always-drawn item list: the menu bar pill, the widget card and (when
 /// the text SDF was built) the menu bar text. The early demo items (a centre
 /// panel, a pill and a speech bubble) are gone — they sat over every window.
 pub(crate) fn make_items(
     glass_config: &bilva::config::GlassParams,
+    surf: &SurfaceGlass,
     window: [f32; 2],
     centre: [f32; 2],
     size: [f32; 2],
     has_text: bool,
     widget: [i32; 2],
 ) -> Vec<GlassParams> {
-    let mut menu_bar = GlassParams::from_config(glass_config, window, centre, size);
+    let mut menu_bar = GlassParams::from_config(&surf.menubar, window, centre, size);
     menu_bar.b = [320.0, 44.0, 0.0, 0.0];
     menu_bar.a[2] = window[0] - 180.0;
     menu_bar.a[3] = 34.0;
@@ -203,7 +231,7 @@ pub(crate) fn make_items(
         [220, 140],
     );
     let mut widget = GlassParams::from_config(
-        glass_config,
+        &surf.panel,
         window,
         [wx as f32 + 110.0, wy as f32 + 70.0],
         [220.0, 140.0],

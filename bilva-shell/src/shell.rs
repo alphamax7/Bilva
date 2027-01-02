@@ -95,6 +95,36 @@ fn crx_font() -> Option<Vec<u8>> {
         .ok()
 }
 
+/// The theme the shell reads: `themes/<shell.theme>.toml` when `[shell] theme`
+/// names one, else a theme whose glass is the one bilva.toml gave (so every
+/// role falls back to it).
+fn load_theme(
+    glass: &bilva::config::GlassParams,
+    shell: &bilva::config::ShellConfig,
+) -> bilva::config::Theme {
+    let fallback = bilva::config::Theme {
+        glass: glass.clone(),
+        ..Default::default()
+    };
+    if shell.theme.is_empty() {
+        return fallback;
+    }
+    let path = std::path::Path::new("themes").join(format!("{}.toml", shell.theme));
+    match std::fs::read_to_string(&path)
+        .map_err(|e| e.to_string())
+        .and_then(|text| bilva::config::parse_theme(&text).map_err(|e| e.to_string()))
+    {
+        Ok(theme) => {
+            println!("[shell] theme: {} ({})", theme.name, path.display());
+            theme
+        }
+        Err(e) => {
+            println!("[shell] theme error: {e} — using bilva.toml");
+            fallback
+        }
+    }
+}
+
 /// The text rows and the glass items for one `-crx` surface. The caller
 /// uploads the labels with its own `TextAtlas` — one atlas for the whole
 /// batch (a fresh `set_sdf` per surface would create a 28 MB texture each).
@@ -157,11 +187,15 @@ fn crx_items(
             labels[44 + i] = e.name.chars().take(28).collect();
         }
     }
+    let surf = SurfaceGlass::from_theme(&bilva::config::Theme {
+        glass: glass_config.clone(),
+        ..Default::default()
+    });
     let mut items: Vec<GlassParams> = Vec::new();
 
     // the menu bar pill, the widget card and the menu bar text (make_items)
     if want("menu") || want("widget") {
-        let base = make_items(&glass_config, window, centre, size, true, [40, 90]);
+        let base = make_items(&glass_config, &surf, window, centre, size, true, [40, 90]);
         for (i, it) in base.into_iter().enumerate() {
             if want("menu") || i == 1 {
                 items.push(it);
@@ -199,7 +233,7 @@ fn crx_items(
         for (slot, &(cx, scale)) in laid.iter().enumerate() {
             let sz = dock[slot].width * scale;
             let mut p = GlassParams::from_config(
-                &glass_config,
+                &surf.tile,
                 window,
                 [window[0] / 2.0 + cx, window[1] - 80.0],
                 [sz, sz],
@@ -238,7 +272,7 @@ fn crx_items(
             let iw = status[i].width;
             let cx = bar_left + xs[slot] + iw / 2.0;
             let mut pill =
-                GlassParams::from_config(&glass_config, window, [cx, 34.0], [iw - 6.0, 24.0]);
+                GlassParams::from_config(&surf.pill, window, [cx, 34.0], [iw - 6.0, 24.0]);
             pill.i[0] = 1.0;
             pill.k[2] = 2.3; // the kit layer: a light menu pill
             items.push(pill);
@@ -270,7 +304,13 @@ fn crx_items(
             lifetime: 6.0,
             age: 0.0,
         });
-        items.extend(notification_items(&panel, window[0], window[1], &glass_config));
+        items.extend(notification_items(
+            &panel,
+            window[0],
+            window[1],
+            &glass_config,
+            &surf,
+        ));
     }
 
     // the start menu: a card with a row per app
@@ -278,7 +318,7 @@ fn crx_items(
         let start_h = 16 + 44 * APPS.len() as i32;
         let card_rect = [24, h as i32 - 40 - start_h, 420, start_h];
         let mut card = GlassParams::from_config(
-            &glass_config,
+            &surf.panel,
             window,
             [
                 card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
@@ -288,7 +328,7 @@ fn crx_items(
         );
         card.k[2] = 2.0; // the kit layer: a menu
         items.push(card);
-        items.extend(card_rows(card_rect, APPS.len(), &glass_config, window));
+        items.extend(card_rows(card_rect, APPS.len(), &surf.row, window));
         for i in 0..APPS.len().min(6) {
             let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
             items.push(atlas_text_item(
@@ -305,7 +345,7 @@ fn crx_items(
     if want("settings") {
         let card_rect = [w as i32 - 20 - 440, 120, 440, 16 + 44 * SETTINGS_ROWS.len() as i32];
         let mut card = GlassParams::from_config(
-            &glass_config,
+            &surf.panel,
             window,
             [
                 card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
@@ -318,7 +358,7 @@ fn crx_items(
         items.extend(card_rows(
             card_rect,
             SETTINGS_ROWS.len(),
-            &glass_config,
+            &surf.row,
             window,
         ));
         for i in 0..SETTINGS_ROWS.len() {
@@ -345,7 +385,7 @@ fn crx_items(
             card_h,
         ];
         let mut card = GlassParams::from_config(
-            &glass_config,
+            &surf.panel,
             window,
             [
                 card_rect[0] as f32 + card_w as f32 / 2.0,
@@ -355,7 +395,7 @@ fn crx_items(
         );
         card.k[2] = 2.0; // the kit layer: a menu panel
         items.push(card);
-        items.extend(card_rows(card_rect, n, &glass_config, window));
+        items.extend(card_rows(card_rect, n, &surf.row, window));
         for i in 0..n {
             let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
             items.push(atlas_text_item(
@@ -370,7 +410,7 @@ fn crx_items(
 
     // the lock screen: a full-screen card with the clock
     if want("lock") {
-        let mut card = GlassParams::from_config(&glass_config, window, centre, [window[0], window[1]]);
+        let mut card = GlassParams::from_config(&surf.panel, window, centre, [window[0], window[1]]);
         card.e[1] = 0.0; // square: it covers the screen
         card.k[2] = 3.0; // the kit layer: a dark window (nearly solid)
         items.push(card);
@@ -390,7 +430,7 @@ fn crx_items(
         let card_h = 16 + 44 * n as i32;
         let card_rect = [w as i32 - card_w - 20, 70, card_w, card_h];
         let mut card = GlassParams::from_config(
-            &glass_config,
+            &surf.panel,
             window,
             [
                 card_rect[0] as f32 + card_w as f32 / 2.0,
@@ -400,7 +440,7 @@ fn crx_items(
         );
         card.k[2] = 2.0;
         items.push(card);
-        items.extend(card_rows(card_rect, n, &glass_config, window));
+        items.extend(card_rows(card_rect, n, &surf.row, window));
         for i in 0..n {
             let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
             items.push(atlas_text_item(
@@ -420,7 +460,7 @@ fn crx_items(
         let cx = r[0] as f32 + r[2] as f32 / 2.0;
         let cy = r[1] as f32 + r[3] as f32 / 2.0;
         let mut card = GlassParams::from_config(
-            &glass_config,
+            &surf.flyout,
             window,
             [cx, cy],
             [r[2] as f32, r[3] as f32],
@@ -456,7 +496,7 @@ fn crx_items(
         let n = entries.len().min(10);
         let card_rect = [w as i32 - 20 - 420, 120, 420, 40 + 44 * n as i32];
         let mut card = GlassParams::from_config(
-            &glass_config,
+            &surf.panel,
             window,
             [
                 card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
@@ -466,7 +506,7 @@ fn crx_items(
         );
         card.k[2] = 2.0; // the kit layer: a menu panel
         items.push(card);
-        items.extend(card_rows(card_rect, n, &glass_config, window));
+        items.extend(card_rows(card_rect, n, &surf.row, window));
         for i in 0..n {
             let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
             items.push(atlas_text_item(
@@ -482,7 +522,7 @@ fn crx_items(
     // the search panel: the field, the results card and the rows
     if want("search") {
         let mut card = GlassParams::from_config(
-            &glass_config,
+            &surf.panel,
             window,
             [w as f32 / 2.0, h as f32 * 0.28],
             [720.0, 76.0],
@@ -507,7 +547,7 @@ fn crx_items(
             20 + 44 * ranked.len() as i32,
         ];
         let mut results_card = GlassParams::from_config(
-            &glass_config,
+            &surf.panel,
             window,
             [
                 card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
@@ -518,7 +558,7 @@ fn crx_items(
         results_card.e[1] = 20.0;
         results_card.k[2] = 2.0;
         items.push(results_card);
-        items.extend(card_rows(card_rect, ranked.len(), &glass_config, window));
+        items.extend(card_rows(card_rect, ranked.len(), &surf.row, window));
         for (i, name) in ranked.iter().enumerate() {
             if let Some(app) = APPS.iter().position(|(n, _)| n == name) {
                 let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
@@ -928,6 +968,11 @@ pub(crate) fn shell_main() {
             Err(e) => println!("[shell] shell.toml error: {e} — using bilva.toml / defaults"),
         }
     }
+    // the theme: [glass] replaces bilva.toml's glass and [glass.<role>] the
+    // glass of that role's surfaces (panel, row, pill, tile, menubar, flyout)
+    let theme = load_theme(&glass_config, &shell_config);
+    glass_config = theme.glass.clone();
+    let mut surf = SurfaceGlass::from_theme(&theme);
 
     // the widget position survives restarts (bilva::widgets)
     let widget_path = std::path::Path::new("widgets.toml");
@@ -958,7 +1003,7 @@ pub(crate) fn shell_main() {
         }
     );
 
-    let mut items = make_items(&glass_config, window, centre, size, false, widget_pos);
+    let mut items = make_items(&glass_config, &surf, window, centre, size, false, widget_pos);
     let mut has_text = false;
 
     // the notification panel: real events only — the start note carries the
@@ -1076,7 +1121,7 @@ pub(crate) fn shell_main() {
             atlas_labels[0] = menu_text.clone();
             if atlas.update(&mut glass, bytes, &atlas_labels) > 0 {
                 has_text = true;
-                items = make_items(&glass_config, window, centre, size, has_text, widget_pos);
+                items = make_items(&glass_config, &surf, window, centre, size, has_text, widget_pos);
                 println!(
                     "[shell] text atlas built ({tw}x{}) for {menu_text}",
                     th * TEXT_ROWS
@@ -2589,9 +2634,13 @@ pub(crate) fn shell_main() {
                         .and_then(|text| bilva::config::parse(&text).map_err(|e| e.to_string()))
                     {
                         Ok(config) => {
-                            glass_config = config.glass.clone();
+                            // the theme still wins: its [glass] replaces the file's
+                            let theme = load_theme(&config.glass, &shell_config);
+                            glass_config = theme.glass.clone();
+                            surf = SurfaceGlass::from_theme(&theme);
                             items = make_items(
                                 &glass_config,
+                                &surf,
                                 window,
                                 centre,
                                 size,
@@ -2814,7 +2863,7 @@ pub(crate) fn shell_main() {
             let search_start = frame_items.len();
             let slide = (1.0 - search_anim.eased()) * -24.0;
             let mut card = GlassParams::from_config(
-                &glass_config,
+                &surf.panel,
                 [width as f32, height as f32],
                 [width as f32 / 2.0, height as f32 * 0.28],
                 [720.0, 76.0],
@@ -2844,7 +2893,7 @@ pub(crate) fn shell_main() {
                 20 + 44 * ranked.len() as i32,
             ];
             let mut results_card = GlassParams::from_config(
-                &glass_config,
+                &surf.panel,
                 [width as f32, height as f32],
                 [
                     card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
@@ -2859,7 +2908,7 @@ pub(crate) fn shell_main() {
             frame_items.extend(card_rows(
                 card_rect,
                 ranked.len(),
-                &glass_config,
+                &surf.row,
                 [width as f32, height as f32],
             ));
             flow_row_sets.push((results_rows_start, ranked.len()));
@@ -2895,7 +2944,7 @@ pub(crate) fn shell_main() {
         if let Ok(sel) = SHELL.select_rect.lock() {
             if let Some(r) = *sel {
                 let mut card = GlassParams::from_config(
-                    &glass_config,
+                    &surf.panel,
                     [width as f32, height as f32],
                     [
                         r[0] as f32 + r[2] as f32 / 2.0,
@@ -2917,7 +2966,7 @@ pub(crate) fn shell_main() {
                     16,
                 );
                 let mut card = GlassParams::from_config(
-                    &glass_config,
+                    &surf.panel,
                     [width as f32, height as f32],
                     [
                         r[0] as f32 + r[2] as f32 / 2.0,
@@ -2975,7 +3024,7 @@ pub(crate) fn shell_main() {
                 let w = items_status[i].width;
                 let cx = bar_left + xs[slot] + w / 2.0;
                 let mut pill = GlassParams::from_config(
-                    &glass_config,
+                    &surf.pill,
                     [width as f32, height as f32],
                     [cx, 34.0],
                     [w - 6.0, 24.0],
@@ -3013,7 +3062,7 @@ pub(crate) fn shell_main() {
                 let cx = r[0] as f32 + r[2] as f32 / 2.0;
                 let cy = r[1] as f32 + r[3] as f32 / 2.0;
                 let mut card = GlassParams::from_config(
-                    &glass_config,
+                    &surf.flyout,
                     [width as f32, height as f32],
                     [cx, cy],
                     [r[2] as f32, r[3] as f32],
@@ -3091,7 +3140,7 @@ pub(crate) fn shell_main() {
                         card_h,
                     ];
                     let mut card = GlassParams::from_config(
-                        &glass_config,
+                        &surf.panel,
                         [width as f32, height as f32],
                         [
                             card_rect[0] as f32 + card_w as f32 / 2.0,
@@ -3105,7 +3154,7 @@ pub(crate) fn shell_main() {
                     frame_items.extend(card_rows(
                         card_rect,
                         n,
-                        &glass_config,
+                        &surf.row,
                         [width as f32, height as f32],
                     ));
                     flow_row_sets.push((switch_rows_start, n));
@@ -3231,7 +3280,7 @@ pub(crate) fn shell_main() {
                     let card_h = 16 + 44 * n as i32;
                     let card_rect = [width as i32 - card_w - 20, tray_top, card_w, card_h];
                     let mut card = GlassParams::from_config(
-                        &glass_config,
+                        &surf.panel,
                         [width as f32, height as f32],
                         [
                             card_rect[0] as f32 + card_w as f32 / 2.0,
@@ -3245,7 +3294,7 @@ pub(crate) fn shell_main() {
                     frame_items.extend(card_rows(
                         card_rect,
                         n,
-                        &glass_config,
+                        &surf.row,
                         [width as f32, height as f32],
                     ));
                     flow_row_sets.push((tray_rows_start, n));
@@ -3274,7 +3323,7 @@ pub(crate) fn shell_main() {
                     let card_h = 56i32;
                     let card_rect = [width as i32 - card_w - 20, tray_top, card_w, card_h];
                     let mut card = GlassParams::from_config(
-                        &glass_config,
+                        &surf.panel,
                         [width as f32, height as f32],
                         [
                             card_rect[0] as f32 + card_w as f32 / 2.0,
@@ -3314,7 +3363,7 @@ pub(crate) fn shell_main() {
                 let start_h = 16 + 44 * APPS.len() as i32;
                 let card_rect = [24, height as i32 - 40 - start_h, 420, start_h];
                 let mut card = GlassParams::from_config(
-                    &glass_config,
+                    &surf.panel,
                     [width as f32, height as f32],
                     [
                         card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
@@ -3328,7 +3377,7 @@ pub(crate) fn shell_main() {
                 frame_items.extend(card_rows(
                     card_rect,
                     APPS.len(),
-                    &glass_config,
+                    &surf.row,
                     [width as f32, height as f32],
                 ));
                 flow_row_sets.push((start_rows_start, APPS.len()));
@@ -3380,7 +3429,7 @@ pub(crate) fn shell_main() {
             if SHELL.settings_open.load(Ordering::SeqCst) {
                 let card_rect = [width as i32 - 20 - 440, settings_top, 440, settings_h];
                 let mut card = GlassParams::from_config(
-                    &glass_config,
+                    &surf.panel,
                     [width as f32, height as f32],
                     [
                         card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
@@ -3394,7 +3443,7 @@ pub(crate) fn shell_main() {
                 frame_items.extend(card_rows(
                     card_rect,
                     SETTINGS_ROWS.len(),
-                    &glass_config,
+                    &surf.row,
                     [width as f32, height as f32],
                 ));
                 flow_row_sets.push((settings_rows_start, SETTINGS_ROWS.len()));
@@ -3502,7 +3551,7 @@ pub(crate) fn shell_main() {
                 let n = entries.len().min(10);
                 let card_rect = [width as i32 - 20 - 420, files_top, 420, 40 + 44 * n as i32];
                 let mut card = GlassParams::from_config(
-                    &glass_config,
+                    &surf.panel,
                     [width as f32, height as f32],
                     [
                         card_rect[0] as f32 + card_rect[2] as f32 / 2.0,
@@ -3515,7 +3564,7 @@ pub(crate) fn shell_main() {
                 frame_items.extend(card_rows(
                     card_rect,
                     n,
-                    &glass_config,
+                    &surf.row,
                     [width as f32, height as f32],
                 ));
                 // the entry names, one atlas row each (rows 44..=53)
@@ -3630,6 +3679,7 @@ pub(crate) fn shell_main() {
             width as f32,
             height as f32,
             &glass_config,
+            &surf,
         ));
         // the pull: the bubble's shadow melts down into the panel
         let pull = SHELL.notify_pull.load(Ordering::SeqCst);
@@ -3656,7 +3706,7 @@ pub(crate) fn shell_main() {
             |((slot, &(cx, scale)), item)| {
                 let size = item.width * scale;
                 let mut p = GlassParams::from_config(
-                    &glass_config,
+                    &surf.tile,
                     [width as f32, height as f32],
                     [width as f32 / 2.0 + cx, height as f32 - 80.0],
                     [size, size],
@@ -3762,7 +3812,7 @@ pub(crate) fn shell_main() {
             let card_y = (height as f32 - 80.0 - size / 2.0 - 12.0 - card_h as f32) as i32;
             let card_rect = [card_x, card_y, card_w, card_h];
             let mut card = GlassParams::from_config(
-                &glass_config,
+                &surf.panel,
                 [width as f32, height as f32],
                 [
                     card_x as f32 + card_w as f32 / 2.0,
@@ -3776,7 +3826,7 @@ pub(crate) fn shell_main() {
             frame_items.extend(card_rows(
                 card_rect,
                 DOCK_MENU_ROWS.len(),
-                &glass_config,
+                &surf.row,
                 [width as f32, height as f32],
             ));
             flow_row_sets.push((dock_menu_rows_start, DOCK_MENU_ROWS.len()));
@@ -3915,7 +3965,7 @@ pub(crate) fn shell_main() {
             let lock_anim_start = frame_items.len();
             if SHELL.lock_open.load(Ordering::SeqCst) {
                 let mut card = GlassParams::from_config(
-                    &glass_config,
+                    &surf.panel,
                     [width as f32, height as f32],
                     [width as f32 / 2.0, height as f32 / 2.0],
                     [width as f32, height as f32],

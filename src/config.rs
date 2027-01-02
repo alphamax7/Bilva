@@ -87,6 +87,8 @@ pub struct ShellConfig {
     pub hide_taskbar: bool,
     /// > 0: soak mode, toggle one surface every N ms.
     pub soak_ms: u32,
+    /// The theme file in `themes/<theme>.toml`; empty means none.
+    pub theme: String,
 }
 
 impl Default for ShellConfig {
@@ -96,6 +98,7 @@ impl Default for ShellConfig {
             menu_icon_size: 26.0,
             hide_taskbar: true,
             soak_ms: 0,
+            theme: String::new(),
         }
     }
 }
@@ -220,7 +223,7 @@ pub fn to_toml(config: &Config) -> String {
     let widgets: Vec<String> = config.widgets.iter().map(|s| format!("\"{s}\"")).collect();
     format!(
         "[glass]\n{}\n[wallpaper]\ncols = {}\nrows = {}\nperiod = {}\n\n[widgets]\nlist = [{}]\n\n\
-[shell]\ndock_icon_scale = {}\nmenu_icon_size = {}\nhide_taskbar = {}\nsoak_ms = {}\n",
+[shell]\ndock_icon_scale = {}\nmenu_icon_size = {}\nhide_taskbar = {}\nsoak_ms = {}\ntheme = \"{}\"\n",
         glass_body(&config.glass),
         w.cols,
         w.rows,
@@ -230,6 +233,7 @@ pub fn to_toml(config: &Config) -> String {
         sh.menu_icon_size,
         sh.hide_taskbar,
         sh.soak_ms,
+        sh.theme,
     )
 }
 
@@ -395,6 +399,7 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
             ("shell", "menu_icon_size") => config.shell.menu_icon_size = number(value, line)?,
             ("shell", "hide_taskbar") => config.shell.hide_taskbar = boolean(value, line)?,
             ("shell", "soak_ms") => config.shell.soak_ms = number(value, line)?.max(0.0) as u32,
+            ("shell", "theme") => config.shell.theme = text_value(value, line)?,
             _ => {} // unknown keys are ignored
         }
     }
@@ -1124,6 +1129,7 @@ mod tests {
         c.shell.menu_icon_size = 30.0;
         c.shell.hide_taskbar = false;
         c.shell.soak_ms = 250;
+        c.shell.theme = "midnight".to_string();
         let back = parse(&to_toml(&c)).expect("to_toml output must parse");
         assert_eq!(back.shell, c.shell);
     }
