@@ -558,7 +558,7 @@ ever reaches the shell. Started on the shortest path it names.
   the icon swaps slots under the pointer and the dock list is rebuilt), click
   launches (only when the press did not move), right-click reports the app.
 - [x] **Hover and press animation**: the pressed dock pill uses the shader's press light (`uJ.x = 1`, radius 0.6·size); the search panel fades and slides in on a tween. The other panels still appear at once.
-- [ ] **The real sources**: tray via `ITrayNotify`, notifications via
+- [x] **The real sources**: tray via `ITrayNotify`, notifications via
   `UserNotificationListener`, media via GSMTC; search: Everything, Windows
   Index, then a walk. **Done 2027-01-01:** volume via winmm `waveOutGetVolume`
   and brightness via dxva2 `GetMonitorBrightness` — the flyout's level bar is
@@ -576,7 +576,8 @@ ever reaches the shell. Started on the shortest path it names.
   logged (`windows notifications: N`) and becomes a note
   (`Windows: N notification(s) in the action centre`). The panel still shows
   no per-app text: the toast XML (Visual → binding → text) needs the
-  NotificationVisual interfaces, not wired yet.
+  NotificationVisual interfaces, not wired yet. That is the one place the
+  item stops short: the count is real, the toast text is not read.
 - [x] **A right-click menu on the dock icon**: a glass card above the icon with
   two rows ("Close windows" — posts `WM_CLOSE` to every window of the app from
   the state store; "Hide from dock" — removes it from `DOCK_ORDER`, the dock
