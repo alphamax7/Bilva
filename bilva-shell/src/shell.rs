@@ -107,7 +107,7 @@ fn crx_items(
     labels[40] = wifi_status_label();
     labels[41] = battery_status_label();
     labels[42] = clock.clone();
-    if want("start") {
+    if want("start") || want("search") {
         for (i, (name, _)) in APPS.iter().take(6).enumerate() {
             labels[1 + i] = name.to_string();
         }
@@ -496,6 +496,18 @@ fn crx_items(
         results_card.e[1] = 20.0;
         items.push(results_card);
         items.extend(card_rows(card_rect, ranked.len(), &glass_config, window));
+        for (i, name) in ranked.iter().enumerate() {
+            if let Some(app) = APPS.iter().position(|(n, _)| n == name) {
+                let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+                items.push(atlas_text_item(
+                    &glass_config,
+                    window,
+                    [card_rect[0] as f32 + 24.0 + 60.0, cy],
+                    [120.0, 30.0],
+                    1 + app,
+                ));
+            }
+        }
     }
 
     // the overview: the tile grid
@@ -2450,7 +2462,9 @@ pub(crate) fn shell_main() {
                 }
                 let mut want: Vec<String> = vec![String::new(); TEXT_ROWS];
                 want[0] = menu_text.clone();
-                if SHELL.start_open.load(Ordering::SeqCst) {
+                let names_shown = SHELL.start_open.load(Ordering::SeqCst)
+                    || SHELL.search_open.load(Ordering::SeqCst);
+                if names_shown {
                     for (i, (name, _)) in APPS.iter().enumerate().take(6) {
                         want[1 + i] = name.to_string();
                     }
@@ -2795,9 +2809,10 @@ pub(crate) fn shell_main() {
 
             // results: the dock apps, ranked by bilva::search (empty query =
             // all of them), drawn as rows under the field
-            let names: Vec<&str> = dock.iter().map(|d| d.name.as_str()).collect();
             let query = SHELL.search_query.lock().map(|q| q.clone()).unwrap_or_default();
-            let ranked = bilva::search::rank(&query, &names);
+            // the same ranking the arrow keys and Enter use (APPS order), so
+            // the highlighted row is the app Enter launches
+            let ranked = ranked_apps(&query);
             let card_rect = [
                 (width as i32 / 2 - 360),
                 (height as f32 * 0.28) as i32 + 48,
@@ -2823,6 +2838,19 @@ pub(crate) fn shell_main() {
                 [width as f32, height as f32],
             ));
             flow_row_sets.push((results_rows_start, ranked.len()));
+            // the app names, from the start menu's atlas rows (1..=6)
+            for (i, name) in ranked.iter().enumerate() {
+                if let Some(app) = APPS.iter().position(|(n, _)| n == name) {
+                    let cy = card_rect[1] as f32 + 16.0 + 44.0 * (i as f32 + 0.5);
+                    frame_items.push(atlas_text_item(
+                        &glass_config,
+                        [width as f32, height as f32],
+                        [card_rect[0] as f32 + 24.0 + 60.0, cy],
+                        [120.0, 30.0],
+                        1 + app,
+                    ));
+                }
+            }
             // the arrow-key selection lights its row (like a hover, but steady:
             // it is the keyboard's selection, not the pointer's)
             let sel = SHELL.search_sel.load(Ordering::SeqCst);

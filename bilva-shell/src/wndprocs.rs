@@ -49,13 +49,15 @@ pub(crate) fn sync_notify_element(el: Hwnd, width: i32, count: usize) {
         if count == 0 {
             ShowWindow(el, SW_HIDE);
         } else {
+            // the card is centred at width - 190 and shows at most NOTE_ROWS
+            // notes: the click target follows both
             SetWindowPos(
                 el,
                 HWND_TOPMOST,
-                width - 180 - 170,
+                width - 190 - 170,
                 64,
                 340,
-                24 + 64 * count as i32,
+                24 + 64 * count.min(NOTE_ROWS) as i32,
                 SWP_NOACTIVATE,
             );
         }
