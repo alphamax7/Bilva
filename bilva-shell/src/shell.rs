@@ -2971,21 +2971,6 @@ pub(crate) fn shell_main() {
             SWITCH_OPEN.store(false, Ordering::SeqCst);
         }
 
-        // the magnifier: a lens at the pointer (shape 5, zoom 2.5)
-        if LOUPE_OPEN.load(Ordering::SeqCst) {
-            let mut pt = Point { x: 0, y: 0 };
-            unsafe { GetCursorPos(&mut pt) };
-            let mut lens = GlassParams::from_config(
-                &glass_config,
-                [width as f32, height as f32],
-                [pt.x as f32, pt.y as f32],
-                [240.0, 240.0],
-            );
-            lens.i[0] = 5.0; // the loupe shape
-            lens.i[3] = 2.5; // the zoom
-            frame_items.push(lens);
-        }
-
         // the tray card: the icon texts ITrayNotify reported, one row each
         bilva::trace!("loop {loop_trace}: tray card");
         tray_anim.set(if TRAY_OPEN.load(Ordering::SeqCst) {
@@ -3409,42 +3394,6 @@ pub(crate) fn shell_main() {
             frame_items.push(pull_item);
         }
 
-        // the lock screen: a full-screen card with the clock
-        bilva::trace!("loop {loop_trace}: lock screen");
-        lock_anim.set(if LOCK_OPEN.load(Ordering::SeqCst) {
-            1.0
-        } else {
-            0.0
-        });
-        let lock_anim_a = lock_anim.step(frame_dt);
-        if lock_anim_a > 0.01 {
-            let lock_anim_start = frame_items.len();
-            if LOCK_OPEN.load(Ordering::SeqCst) {
-                let mut card = GlassParams::from_config(
-                    &glass_config,
-                    [width as f32, height as f32],
-                    [width as f32 / 2.0, height as f32 / 2.0],
-                    [width as f32, height as f32],
-                );
-                card.e[1] = 0.0; // square: it covers the screen
-                frame_items.push(card);
-                frame_items.push(atlas_text_item(
-                    &glass_config,
-                    [width as f32, height as f32],
-                    [width as f32 / 2.0, height as f32 / 2.0],
-                    [320.0, 80.0],
-                    27,
-                ));
-            }
-            fade_slide(
-                &mut frame_items,
-                lock_anim_start,
-                lock_anim_a,
-                lock_anim.eased(),
-                -24.0,
-            );
-        }
-
         let dock_wallpaper = WALLPAPER_COUNTER.load(Ordering::SeqCst) != 0 || wallpaper_ready;
         let pressed_slot = DOCK_PRESSED.load(Ordering::SeqCst);
         let dock_start = frame_items.len();
@@ -3696,6 +3645,57 @@ pub(crate) fn shell_main() {
             for p in frame_items.iter_mut() {
                 p.k[3] = 1.0;
             }
+        }
+
+        // the lock screen: a full-screen card with the clock
+        bilva::trace!("loop {loop_trace}: lock screen");
+        lock_anim.set(if LOCK_OPEN.load(Ordering::SeqCst) {
+            1.0
+        } else {
+            0.0
+        });
+        let lock_anim_a = lock_anim.step(frame_dt);
+        if lock_anim_a > 0.01 {
+            let lock_anim_start = frame_items.len();
+            if LOCK_OPEN.load(Ordering::SeqCst) {
+                let mut card = GlassParams::from_config(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [width as f32 / 2.0, height as f32 / 2.0],
+                    [width as f32, height as f32],
+                );
+                card.e[1] = 0.0; // square: it covers the screen
+                frame_items.push(card);
+                frame_items.push(atlas_text_item(
+                    &glass_config,
+                    [width as f32, height as f32],
+                    [width as f32 / 2.0, height as f32 / 2.0],
+                    [320.0, 80.0],
+                    27,
+                ));
+            }
+            fade_slide(
+                &mut frame_items,
+                lock_anim_start,
+                lock_anim_a,
+                lock_anim.eased(),
+                -24.0,
+            );
+        }
+
+        // the magnifier: a lens at the pointer (shape 5, zoom 2.5)
+        if LOUPE_OPEN.load(Ordering::SeqCst) {
+            let mut pt = Point { x: 0, y: 0 };
+            unsafe { GetCursorPos(&mut pt) };
+            let mut lens = GlassParams::from_config(
+                &glass_config,
+                [width as f32, height as f32],
+                [pt.x as f32, pt.y as f32],
+                [240.0, 240.0],
+            );
+            lens.i[0] = 5.0; // the loupe shape
+            lens.i[3] = 2.5; // the zoom
+            frame_items.push(lens);
         }
 
         let view = frame
