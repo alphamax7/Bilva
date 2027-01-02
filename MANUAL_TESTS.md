@@ -79,6 +79,10 @@ Run from `E:\ti\Bilva` after `git pull` and `.\scripts\check.ps1`.
 - [ ] `-crx all.jpg all` → every surface at once.
 - [ ] `-crx x.jpg nonsense` → `[shell] -crx failed: unknown surface
       `nonsense` (…)` and no file.
+- [ ] `-crx batch` → `[shell] -crx: wrote images/default/menu.jpg` … and
+      `[shell] -crx: 60 image(s) in images`; the folder holds 4 presets
+      (default, dark, light, sharp) × 15 surfaces = 60 JPEGs.
+- [ ] `-crx images mydir` → the same 60 files under `mydir/`.
 
 ## 3. Config file (`bilva.toml`)
 

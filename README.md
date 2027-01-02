@@ -129,6 +129,9 @@ cd bilva-shell && cargo run --release             # the glass shell over the des
 #                                  widget, status, notify, start, settings,
 #                                  switcher, lock, tray, flyout, files, search,
 #                                  overview, all
+#   bilva-shell -crx batch [dir]           every surface in every config preset
+#                                  (default, dark, light, sharp) into
+#                                  dir/<preset>/<surface>.jpg (default dir images/)
 #   bilva-shell --prefer-integrated   ask Windows for the built-in GPU next start
 
 #   shell hotkeys (each prints whether it registered at start-up):

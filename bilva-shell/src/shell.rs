@@ -3,25 +3,9 @@
 
 use super::*;
 
-/// `-crx [path] [surface]`: render the shell's glass with the current config
-/// into a JPEG and exit — no window, no shell, no wallpaper.
-///
-/// `surface` picks what to draw: `menu` (the default: menu bar pill + text,
-/// widget, dock pills, status pills), `dock`, `widget`, `status`, `notify`,
-/// `start`, `settings`, `switcher`, `lock`, `tray`, `flyout`, `files`,
-/// `search`, `overview`, or `all` (every surface at once). The text labels
-/// are the shell's real sources where they exist (clock, date, app names,
-/// settings rows) and sample text where a surface shows live data.
-pub(crate) fn crx_preview(path: &str, surface: &str) -> Result<String, String> {
-    // the glass config exactly as the shell reads it
-    let mut glass_config = bilva::config::GlassParams::default();
-    if let Ok(text) = std::fs::read_to_string("bilva.toml") {
-        if let Ok(c) = bilva::config::parse(&text) {
-            glass_config = c.glass;
-        }
-    }
-
-    let (w, h) = unsafe {
+/// The screen size the preview renders at (1920x1080 when it cannot be read).
+fn crx_size() -> (u32, u32) {
+    unsafe {
         let w = GetSystemMetrics(0);
         let h = GetSystemMetrics(1);
         if w > 0 && h > 0 {
@@ -29,10 +13,11 @@ pub(crate) fn crx_preview(path: &str, surface: &str) -> Result<String, String> {
         } else {
             (1920, 1080)
         }
-    };
-    let mut glass = GlassRenderer::new(w, h)?;
+    }
+}
 
-    // a striped gradient backdrop: the glass bends something visible
+/// The striped gradient backdrop the preview glass bends.
+fn crx_backdrop(w: u32, h: u32) -> Vec<u8> {
     let mut backdrop = vec![0u8; (w * h * 4) as usize];
     for y in 0..h {
         for x in 0..w {
@@ -44,8 +29,58 @@ pub(crate) fn crx_preview(path: &str, surface: &str) -> Result<String, String> {
             backdrop[i + 3] = 255;
         }
     }
-    glass.set_backdrop(&backdrop);
+    backdrop
+}
 
+/// The glass config exactly as the shell reads it (`bilva.toml`).
+fn crx_config() -> bilva::config::GlassParams {
+    let mut glass_config = bilva::config::GlassParams::default();
+    if let Ok(text) = std::fs::read_to_string("bilva.toml") {
+        if let Ok(c) = bilva::config::parse(&text) {
+            glass_config = c.glass;
+        }
+    }
+    glass_config
+}
+
+/// The surfaces `-crx` can draw, in the order the batch renders them.
+pub(crate) const CRX_SURFACES: [&str; 15] = [
+    "menu", "dock", "widget", "status", "notify", "start", "settings", "switcher", "lock", "tray",
+    "flyout", "files", "search", "overview", "all",
+];
+
+/// The glass config presets the batch renders: the loaded config, a dark
+/// tint, a light tint and a sharp (small corner, low refraction) look.
+fn crx_presets(base: &bilva::config::GlassParams) -> Vec<(String, bilva::config::GlassParams)> {
+    let mut dark = base.clone();
+    dark.tint = [0.35, 0.40, 0.52];
+    dark.frosted_opacity = 0.55;
+    dark.shadow_opacity = 0.45;
+    let mut light = base.clone();
+    light.tint = [0.99, 0.99, 1.0];
+    light.frosted_opacity = 0.28;
+    light.shadow_opacity = 0.18;
+    let mut sharp = base.clone();
+    sharp.corner_radius = 6.0;
+    sharp.refraction_strength = 0.6;
+    sharp.blur_radius = 4.0;
+    vec![
+        ("default".to_string(), base.clone()),
+        ("dark".to_string(), dark),
+        ("light".to_string(), light),
+        ("sharp".to_string(), sharp),
+    ]
+}
+
+/// The glass items for one `-crx` surface, with the text atlas uploaded.
+fn crx_items(
+    glass: &mut GlassRenderer,
+    surface: &str,
+    glass_config: &bilva::config::GlassParams,
+    w: u32,
+    h: u32,
+) -> Result<Vec<GlassParams>, String> {
+    let glass_config = glass_config.clone();
     let window = [w as f32, h as f32];
     let centre = [w as f32 / 2.0, h as f32 / 2.0];
     let size = [600.0, 220.0];
@@ -101,7 +136,7 @@ pub(crate) fn crx_preview(path: &str, surface: &str) -> Result<String, String> {
         .or_else(|_| std::fs::read("../bilva-wallpaper/assets/DejaVuSansMono.ttf"))
     {
         let mut atlas = TextAtlas::new(tw, th);
-        atlas.update(&mut glass, &bytes, &labels);
+        atlas.update(glass, &bytes, &labels);
     }
 
     let mut items: Vec<GlassParams> = Vec::new();
@@ -487,7 +522,24 @@ pub(crate) fn crx_preview(path: &str, surface: &str) -> Result<String, String> {
             "unknown surface `{surface}` (menu, dock, widget, status, notify, start, settings, switcher, lock, tray, flyout, files, search, overview, all)"
         ));
     }
+    Ok(items)
+}
 
+/// `-crx [path] [surface]`: render the shell's glass with the current config
+/// into a JPEG and exit — no window, no shell, no wallpaper.
+///
+/// `surface` picks what to draw: `menu` (the default: menu bar pill + text,
+/// widget, dock pills, status pills), `dock`, `widget`, `status`, `notify`,
+/// `start`, `settings`, `switcher`, `lock`, `tray`, `flyout`, `files`,
+/// `search`, `overview`, or `all` (every surface at once). The text labels
+/// are the shell's real sources where they exist (clock, date, app names,
+/// settings rows) and sample text where a surface shows live data.
+pub(crate) fn crx_preview(path: &str, surface: &str) -> Result<String, String> {
+    let glass_config = crx_config();
+    let (w, h) = crx_size();
+    let mut glass = GlassRenderer::new(w, h)?;
+    glass.set_backdrop(&crx_backdrop(w, h));
+    let items = crx_items(&mut glass, surface, &glass_config, w, h)?;
     let rgba = glass.render_items(&items);
     if rgba.len() != (w * h * 4) as usize {
         return Err(format!("render gave {} bytes", rgba.len()));
@@ -498,6 +550,36 @@ pub(crate) fn crx_preview(path: &str, surface: &str) -> Result<String, String> {
         "{path} ({w}x{h}, {surface}, {} items)",
         items.len()
     ))
+}
+
+/// `-crx batch|images [dir]`: every surface in every config preset, written
+/// to `<dir>/<preset>/<surface>.jpg` (default `images/`) — the whole matrix
+/// of what the glass can look like with the current `bilva.toml`.
+pub(crate) fn crx_batch(dir: &str) -> Result<String, String> {
+    let base = crx_config();
+    let (w, h) = crx_size();
+    let mut glass = GlassRenderer::new(w, h)?;
+    glass.set_backdrop(&crx_backdrop(w, h));
+    let presets = crx_presets(&base);
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut count = 0usize;
+    for (name, cfg) in &presets {
+        let sub = format!("{dir}/{name}");
+        std::fs::create_dir_all(&sub).map_err(|e| e.to_string())?;
+        for surface in CRX_SURFACES {
+            let items = crx_items(&mut glass, surface, cfg, w, h)?;
+            let rgba = glass.render_items(&items);
+            if rgba.len() != (w * h * 4) as usize {
+                return Err(format!("{surface}: render gave {} bytes", rgba.len()));
+            }
+            let jpg = bilva::jpeg::encode_rgba(&rgba, w as usize, h as usize, 88);
+            let file = format!("{sub}/{surface}.jpg");
+            std::fs::write(&file, jpg).map_err(|e| e.to_string())?;
+            count += 1;
+            println!("[shell] -crx: wrote {file}");
+        }
+    }
+    Ok(format!("{count} image(s) in {dir}"))
 }
 
 pub(crate) fn shell_main() {
