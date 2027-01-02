@@ -207,6 +207,9 @@ pub struct GlassRenderer {
     /// The text SDF texture (shape 2): x = distance, y = smoothed distance.
     sdf: wgpu::Texture,
     sdf_view: wgpu::TextureView,
+    /// The atlas texture's height in px (0 until set_sdf): set_sdf_row
+    /// bounds-checks against it.
+    sdf_height: u32,
     /// The live wallpaper texture (Spike H): sampled instead of the backdrop
     /// when an item sets `u.k.x > 0.5`.
     wallpaper: wgpu::Texture,
@@ -522,6 +525,7 @@ impl GlassRenderer {
             backdrop_view,
             sdf,
             sdf_view,
+            sdf_height: 0,
             wallpaper,
             wallpaper_view,
             wallpaper_size: (1, 1),
@@ -793,6 +797,7 @@ impl GlassRenderer {
         bilva::trace!("glass: set_sdf {width}x{height}");
         assert_eq!(values.len(), (width * height) as usize);
         assert!(width > 0 && height > 0);
+        self.sdf_height = height;
         let rgba = encode_sdf(values);
         self.sdf = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("text sdf"),
@@ -867,6 +872,39 @@ impl GlassRenderer {
             ],
         });
         bilva::trace!("glass: set_sdf done");
+    }
+
+    /// Replace one row of the text atlas (a `width` x `height` slice at
+    /// `row`) inside the existing texture: the clock tick used to rebuild and
+    /// re-upload the whole atlas (20 MB) every minute.
+    pub fn set_sdf_row(&mut self, row: usize, values: &[f32], width: u32, height: u32) {
+        if width == 0 || height == 0 || values.len() != (width * height) as usize {
+            return;
+        }
+        let y = (row as u32).saturating_mul(height);
+        if y + height > self.sdf_height || width > 512 {
+            return;
+        }
+        let rgba = encode_sdf(values);
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.sdf,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: 0, y, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 8),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
     }
 
     /// Draw one glass item straight into `view` — the shell's swap-chain

@@ -1166,36 +1166,82 @@ fn foreground_menus() -> Vec<String> {
 /// 15..=16 the notifications, 17..=18 the dock menu.
 const TEXT_ROWS: usize = 44;
 
-/// Build the atlas from `labels` and upload it; returns the row count used.
-fn build_atlas(
-    glass: &mut GlassRenderer,
-    font: &[u8],
-    labels: &[String],
+/// The text atlas: the SDF values of all TEXT_ROWS rows and the labels they
+/// were built from, so a change redraws only the rows that changed. The first
+/// upload is the whole atlas (`set_sdf`); after that each changed row goes in
+/// on its own (`set_sdf_row`) — the clock tick used to re-SDF and re-upload
+/// all 44 rows (20 MB) every minute.
+struct TextAtlas {
     tw: usize,
     th: usize,
-) -> bool {
-    bilva::trace!("atlas: build {} labels", labels.len());
-    let mut all = vec![0.0f32; tw * th * TEXT_ROWS];
-    let mut any = false;
-    for (i, label) in labels.iter().enumerate() {
-        if i >= TEXT_ROWS || label.is_empty() {
-            continue;
-        }
-        // row 0 is the menu bar text in a 420x36 box: a short label ("  13:04")
-        // would get a 96 px font and render ~79 px tall — cap it at 40 px
-        let max_px = if i == 0 { 40.0 } else { 96.0 };
-        let values = text_sdf(font, label, fit_px(label, tw, max_px), tw, th);
-        if values.len() == tw * th {
-            all[i * tw * th..(i + 1) * tw * th].copy_from_slice(&values);
-            any = true;
+    values: Vec<f32>,
+    labels: Vec<String>,
+    built: bool,
+}
+
+impl TextAtlas {
+    fn new(tw: usize, th: usize) -> Self {
+        TextAtlas {
+            tw,
+            th,
+            values: vec![0.0f32; tw * th * TEXT_ROWS],
+            labels: vec![String::new(); TEXT_ROWS],
+            built: false,
         }
     }
-    if any {
-        bilva::trace!("atlas: set_sdf {tw}x{}", th * TEXT_ROWS);
-        glass.set_sdf(&all, tw as u32, (th * TEXT_ROWS) as u32);
-        bilva::trace!("atlas: set_sdf done");
+
+    /// Recompute the rows whose label changed and upload them; returns the
+    /// number of rows redrawn (0 when nothing changed).
+    fn update(&mut self, glass: &mut GlassRenderer, font: &[u8], labels: &[String]) -> usize {
+        let mut changed: Vec<usize> = Vec::new();
+        for i in 0..TEXT_ROWS {
+            let new = labels.get(i).map(|s| s.as_str()).unwrap_or("");
+            if new != self.labels[i].as_str() {
+                changed.push(i);
+            }
+        }
+        if changed.is_empty() {
+            return 0;
+        }
+        let row_len = self.tw * self.th;
+        for &i in &changed {
+            let label = labels.get(i).map(|s| s.as_str()).unwrap_or("").to_string();
+            self.labels[i] = label.clone();
+            let start = i * row_len;
+            if label.is_empty() {
+                for v in self.values[start..start + row_len].iter_mut() {
+                    *v = 0.0;
+                }
+            } else {
+                // row 0 is the menu bar text in a 420x36 box: a short label
+                // ("  13:04") would get a 96 px font and render ~79 px tall —
+                // cap it at 40 px
+                let max_px = if i == 0 { 40.0 } else { 96.0 };
+                let values =
+                    text_sdf(font, &label, fit_px(&label, self.tw, max_px), self.tw, self.th);
+                if values.len() == row_len {
+                    self.values[start..start + row_len].copy_from_slice(&values);
+                }
+            }
+        }
+        if !self.built {
+            self.built = true;
+            bilva::trace!("atlas: full upload {tw}x{}", self.th * TEXT_ROWS, tw = self.tw);
+            glass.set_sdf(&self.values, self.tw as u32, (self.th * TEXT_ROWS) as u32);
+        } else {
+            for &i in &changed {
+                let start = i * row_len;
+                glass.set_sdf_row(
+                    i,
+                    &self.values[start..start + row_len],
+                    self.tw as u32,
+                    self.th as u32,
+                );
+            }
+            bilva::trace!("atlas: {} row(s) redrawn", changed.len());
+        }
+        changed.len()
     }
-    any
 }
 
 /// A text item for one row of the atlas, centred at `centre`, `size` css px.
@@ -4138,6 +4184,8 @@ fn shell_main() {
         tokens.motion.normal_ms
     );
     let config_path = std::path::Path::new("bilva.toml");
+    // the [shell] section: icon sizes, the taskbar, the soak timer
+    let mut shell_config = bilva::config::ShellConfig::default();
     let mut glass_config = if config_path.exists() {
         match std::fs::read_to_string(config_path)
             .map_err(|e| e.to_string())
@@ -4149,6 +4197,7 @@ fn shell_main() {
                     config_path.display(),
                     config.widgets.len()
                 );
+                shell_config = config.shell.clone();
                 config.glass
             }
             Err(e) => {
@@ -4159,6 +4208,24 @@ fn shell_main() {
     } else {
         Default::default()
     };
+    // a separate shell.toml (the same keys as the [shell] section, no header
+    // needed) overrides the shell settings from bilva.toml
+    let shell_path = std::path::Path::new("shell.toml");
+    if shell_path.exists() {
+        match std::fs::read_to_string(shell_path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| {
+                let prefixed = format!("[shell]\n{text}");
+                bilva::config::parse(&prefixed).map_err(|e| e.to_string())
+            }) {
+            Ok(c) => {
+                shell_config = c.shell;
+                println!("[shell] shell.toml loaded");
+            }
+            Err(e) => println!("[shell] shell.toml error: {e} — using bilva.toml / defaults"),
+        }
+    }
+
     // the widget position survives restarts (bilva::widgets)
     let widget_path = std::path::Path::new("widgets.toml");
     let mut widgets_now = std::fs::read_to_string(widget_path)
@@ -4299,11 +4366,12 @@ fn shell_main() {
     let mut clock_text = local_clock_text();
     let mut menu_text = String::new();
     let mut atlas_labels: Vec<String> = vec![String::new(); TEXT_ROWS];
+    let mut atlas = TextAtlas::new(tw, th);
     match &font_bytes {
         Some(bytes) => {
             menu_text = menu_bar_text(&foreground_title(), &foreground_menus(), &clock_text);
             atlas_labels[0] = menu_text.clone();
-            if build_atlas(&mut glass, bytes, &atlas_labels, tw, th) {
+            if atlas.update(&mut glass, bytes, &atlas_labels) > 0 {
                 has_text = true;
                 items = make_items(&glass_config, window, centre, size, has_text, widget_pos);
                 println!(
@@ -4705,7 +4773,7 @@ fn shell_main() {
     let soak_ms: u64 = std::env::var("BILVA_SOAK_MS")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
+        .unwrap_or(shell_config.soak_ms as u64);
     let mut soak_next = std::time::Instant::now() + Duration::from_millis(soak_ms.max(1));
     let mut soak_step = 0usize;
     if soak_ms > 0 {
@@ -5070,7 +5138,7 @@ fn shell_main() {
             let v = v.trim();
             !v.is_empty() && v != "0"
         })
-        .unwrap_or(false);
+        .unwrap_or(!shell_config.hide_taskbar);
     if !taskbar.is_null() && !keep_taskbar {
         unsafe { ShowWindow(taskbar, SW_HIDE) };
         println!("[shell] taskbar hidden (BILVA_KEEP_TASKBAR=1 keeps it)");
@@ -5702,10 +5770,8 @@ fn shell_main() {
                     }
                 }
                 if want != atlas_labels {
-                    bilva::trace!("atlas: labels changed");
                     atlas_labels = want;
-                    build_atlas(&mut glass, bytes, &atlas_labels, tw, th);
-                    bilva::trace!("atlas: rebuilt");
+                    atlas.update(&mut glass, bytes, &atlas_labels);
                 }
             }
         }
@@ -6034,11 +6100,12 @@ fn shell_main() {
             // (the icon is drawn stretched to 512x288, so a square item shows
             // it square again)
             if MENU_ICON_HWND.load(Ordering::SeqCst) != 0 {
+                let icon_px = shell_config.menu_icon_size;
                 let mut icon_item = GlassParams::from_config(
                     &glass_config,
                     [width as f32, height as f32],
-                    [36.0, 34.0],
-                    [22.0, 22.0],
+                    [24.0 + icon_px / 2.0, 34.0],
+                    [icon_px, icon_px],
                 );
                 icon_item.k[1] = 9.0; // the thumbnail layer (8 + 1)
                 frame_items.push(icon_item);
@@ -6783,7 +6850,7 @@ fn shell_main() {
 
         // the app icons on the dock chips: thumbnail layers 9..=14
         for (slot, &(cx, scale)) in dock_laid.iter().enumerate() {
-            let size = dock[slot].width * scale * 0.55;
+            let size = dock[slot].width * scale * shell_config.dock_icon_scale;
             let mut icon_item = GlassParams::from_config(
                 &glass_config,
                 [width as f32, height as f32],

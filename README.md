@@ -32,6 +32,7 @@ whole UI is drawn by wgpu.
 > in what order it gets built are in [`FINDINGS.md`](FINDINGS.md),
 > [`FINDINGS/`](FINDINGS/README.md), [`PROBLEMS.md`](PROBLEMS.md) and
 > [`TODO.md`](TODO.md).
+- [`MANUAL_TESTS.md`](MANUAL_TESTS.md) — the checklist the machine has to run (hotkeys, screenshots, config, soak, display change, Spike H)
 
 ## The idea
 

@@ -76,12 +76,56 @@ impl Default for WallpaperConfig {
     }
 }
 
+/// The shell's own settings: icon sizes, the taskbar and the soak timer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShellConfig {
+    /// The app icon's size inside a dock chip (a fraction of the chip).
+    pub dock_icon_scale: f32,
+    /// The menu bar app icon, in px.
+    pub menu_icon_size: f32,
+    /// Hide the Windows taskbar while the shell runs.
+    pub hide_taskbar: bool,
+    /// > 0: soak mode, toggle one surface every N ms.
+    pub soak_ms: u32,
+}
+
+impl Default for ShellConfig {
+    fn default() -> Self {
+        Self {
+            dock_icon_scale: 0.72,
+            menu_icon_size: 26.0,
+            hide_taskbar: true,
+            soak_ms: 0,
+        }
+    }
+}
+
+impl ShellConfig {
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        let check = |name: &str, v: f32, lo: f32, hi: f32| -> Result<(), ConfigError> {
+            if v.is_finite() && v >= lo && v <= hi {
+                Ok(())
+            } else {
+                Err(ConfigError {
+                    line: 0,
+                    message: format!("{name} = {v} is outside {lo}..{hi}"),
+                })
+            }
+        };
+        check("dock_icon_scale", self.dock_icon_scale, 0.2, 1.0)?;
+        check("menu_icon_size", self.menu_icon_size, 10.0, 48.0)?;
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Config {
     pub glass: GlassParams,
     pub wallpaper: WallpaperConfig,
     /// Widget names, in draw order.
     pub widgets: Vec<String>,
+    /// The shell's own settings.
+    pub shell: ShellConfig,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -272,12 +316,24 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
             ("wallpaper", "rows") => config.wallpaper.rows = number(value, line)? as u32,
             ("wallpaper", "period") => config.wallpaper.period = number(value, line)?,
             ("widgets", "list") => config.widgets = list(value, line)?,
+            ("shell", "dock_icon_scale") => config.shell.dock_icon_scale = number(value, line)?,
+            ("shell", "menu_icon_size") => config.shell.menu_icon_size = number(value, line)?,
+            ("shell", "hide_taskbar") => config.shell.hide_taskbar = boolean(value, line)?,
+            ("shell", "soak_ms") => config.shell.soak_ms = number(value, line)?.max(0.0) as u32,
             _ => {} // unknown keys are ignored
         }
     }
 
     config.glass.validate()?;
+    config.shell.validate()?;
     Ok(config)
+}
+
+fn boolean(value: Value, line: usize) -> Result<bool, ConfigError> {
+    match value {
+        Value::Bool(b) => Ok(b),
+        _ => Err(err(line, "expected true or false")),
+    }
 }
 
 fn number(value: Value, line: usize) -> Result<f32, ConfigError> {
@@ -333,6 +389,28 @@ impl GlassParams {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_shell_section_sets_icon_sizes_taskbar_and_soak() {
+        let c = super::parse(
+            "[shell]\ndock_icon_scale = 0.8\nmenu_icon_size = 30\nhide_taskbar = false\nsoak_ms = 5000\n",
+        )
+        .expect("parse");
+        assert!((c.shell.dock_icon_scale - 0.8).abs() < 1e-6);
+        assert!((c.shell.menu_icon_size - 30.0).abs() < 1e-6);
+        assert!(!c.shell.hide_taskbar);
+        assert_eq!(c.shell.soak_ms, 5000);
+        // defaults when the section is absent
+        let d = super::parse("[glass]\ncorner_radius = 20\n").expect("parse");
+        assert_eq!(d.shell, super::ShellConfig::default());
+    }
+
+    #[test]
+    fn a_shell_value_out_of_range_is_an_error() {
+        assert!(super::parse("[shell]\ndock_icon_scale = 3.0\n").is_err());
+        assert!(super::parse("[shell]\nmenu_icon_size = 1\n").is_err());
+        assert!(super::parse("[shell]\nhide_taskbar = 5\n").is_err());
+    }
+
     use super::*;
 
     #[test]

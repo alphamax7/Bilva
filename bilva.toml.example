@@ -22,3 +22,9 @@ period = 14.0
 
 [widgets]
 list = ["clock", "calendar"]
+
+[shell]
+dock_icon_scale = 0.72   # 0.2..1: the app icon's size inside a dock chip
+menu_icon_size = 26      # 10..48 px: the menu bar app icon
+hide_taskbar = true      # hide the Windows taskbar while the shell runs
+soak_ms = 0              # >0: soak mode, toggle one surface every N ms

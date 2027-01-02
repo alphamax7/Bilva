@@ -414,3 +414,22 @@ faulted inside `wintypes.dll`. `get_Size` is slot 7.
   closed and logged at ~36 fps / ~9 ms glass draw; Ctrl+C leaves through the
   cleanup (`menu bar app bar removed` → `taskbar shown again` → placements,
   dock order and widgets saved → `exit code 0`).
+
+### From the wgpu tracker (read 2027-01-02)
+
+- wgpu 31.0.0 fixed "a 1 second stall in `Surface::get_current_texture` after a
+  surface texture was dropped without being presented" (#10511) — exactly the
+  pause-rule bug we hit (a `continue` while holding a frame); the fix is still
+  to never drop a frame, and the 1 s stall is what "freeze then exit" looked
+  like before the crash.
+- **Open issue #11502**: `Surface::configure` on an already-configured surface
+  now unconfigures first, so every configure builds a new swapchain (~100 ms
+  per resize). Bilva configures once at startup (and once per extra monitor
+  overlay), never on resize — keep it that way.
+- `DxgiFromVisual` puts the DirectComposition visual *below* the window's
+  child windows (`DxgiFromTopmostVisual`, PR #11392, would put it above).
+  Bilva's overlay has no child windows (the element hit-targets are separate
+  top-level windows), so this does not bite.
+- The Vulkan backend can present through a DXGI swapchain in 31
+  (`VulkanBackendOptions::swapchain_kind`, default off) — not used; the shell
+  is DX12 on the NVIDIA adapter.

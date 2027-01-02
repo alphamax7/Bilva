@@ -1,0 +1,8 @@
+# Bilva shell settings — copy to shell.toml next to bilva-shell.
+# The same keys as the [shell] section of bilva.toml; this file wins if both
+# are present. No section header needed.
+
+dock_icon_scale = 0.72   # 0.2..1: the app icon's size inside a dock chip
+menu_icon_size = 26      # 10..48 px: the menu bar app icon
+hide_taskbar = true      # hide the Windows taskbar while the shell runs
+soak_ms = 0              # >0: soak mode, toggle one surface every N ms
