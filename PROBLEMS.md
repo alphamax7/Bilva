@@ -168,9 +168,11 @@ work; the `WM_NCHITTEST` route below is what fails on a DComp window.
   pixels it *moved* in `GetFrameMoveRects` (destination rect + source point)
   and only the new pixels in `GetFrameDirtyRects`. Microsoft's guide is
   explicit: *"your client app must first process all the move regions and then
-  process all the dirty regions"*. `bilva-shell/src/capture.rs` reads only the
-  dirty rects (vtable slot 9) and never calls `GetFrameMoveRects` (slot 10),
-  so after a window moves, the area it left behind keeps stale pixels.
+  process all the dirty regions"*. `bilva-shell/src/capture.rs` calls
+  `GetFrameMoveRects` (vtable slot 10) first and copies each block with
+  `bilva::capture::apply_move`, then reads the dirty rects (slot 9) — fixed
+  2027-01-01 (it used to read only the dirty rects, so a moved window left
+  stale pixels behind).
 
 **Solution — steps.**
 
