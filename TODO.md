@@ -98,8 +98,9 @@ placeholder value.
   lists what is really left: the music widget, the tray, the command actions,
   keyboard on the non-search surfaces, a hover animation. **2027-01-02:** a
   shell test now reads the README (`every_readme_hotkey_is_in_the_shell_source`)
-  and fails if a documented `Ctrl+Alt+X` / `Alt+Space` is not a string in
-  `main.rs` — 14 combos checked. The clean-start run is the user's.
+  and fails if a documented `Ctrl+Alt+X` / `Alt+Space` is not a string in the
+  shell's source (`main.rs` + `shell.rs` after the module split) — 14 combos
+  checked. The clean-start run is the user's.
   **Run 2027-01-02 (in-shell, static wallpaper):** quick search (open, arrows
   1/6→5/6, close), start menu (open, close), settings (open, close), app
   switcher (6 thumbnails captured), volume flyout (volume 100 %, brightness
@@ -395,17 +396,26 @@ only changed capture regions, publishing only when a shell is listening,
 reusing the wallpaper texture, the CI for the three app crates.
 
 **Split 2027-01-02:** `bilva-shell/src/main.rs` went 7,579 → 862 lines; the
-code moved to `win.rs` (Win32 structs + extern blocks, 512), `winrt.rs` (tray
-callback, GSMTC, notifications, 438), `atlas.rs` (TextAtlas, fit_px, text_sdf,
-137), `items.rs` (make_items, card_rows, notification_items, glass_rects,
-fade_slide, item_on_monitor, 256), `shots.rs` (screenshots, icons, crop,
-downscale, JPEG, mean, 394), `sources.rs` (wifi, weather, battery, volume,
-brightness, clock, foreground, menu bar text, 504), `wndprocs.rs` (every
-window procedure, element windows, app bar, state refresh, 1,110) and
-`shell.rs` (shell_main + crx_preview, 3,447). Each module starts with
-`use super::*;` (so the statics and constants stay in main.rs) and main.rs
-re-exports them with `use <mod>::*;`. `shell_main` itself is still one 3.3k
-line function — the next split (per-surface functions) is still open.
+code moved to `win.rs` (Win32 structs + extern blocks), `winrt.rs` (tray
+callback, GSMTC, notifications), `atlas.rs` (TextAtlas, fit_px, text_sdf),
+`items.rs` (make_items, card_rows, notification_items, glass_rects,
+fade_slide, item_on_monitor), `shots.rs` (screenshots, icons, crop,
+downscale, JPEG, mean), `sources.rs` (wifi, weather, battery, volume,
+brightness, clock, foreground, menu bar text), `wndprocs.rs` (every
+window procedure, element windows, app bar, state refresh) and
+`shell.rs` (shell_main + the `-crx` preview). Each module starts with
+`use super::*;` (the constants stay in main.rs) and main.rs re-exports them
+with `use <mod>::*;`.
+
+**Shell struct refactor 2027-01-02 (step 1):** the 76 loose `static`s of
+main.rs (every `AtomicBool` / `AtomicUsize` / `AtomicIsize` / `Mutex<…>` the
+shell kept as globals) are fields of one `Shell` struct in `state.rs`, with
+one `pub(crate) static SHELL: Shell = Shell::new()` — the code reads
+`SHELL.start_open.load(…)` instead of `START_OPEN.load(…)`. The two `NotifyCb`
+COM statics stay plain statics. main.rs is 687 lines now. **Step 2 (open):**
+pass `&Shell` into the per-surface functions (or make them methods on
+`Shell`), so `shell_main` (still one ~3.3k line function in `shell.rs`) can
+split.
 
 ## From the BubuOS reverse-engineering (2027-01-01)
 

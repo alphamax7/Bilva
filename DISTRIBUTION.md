@@ -7,7 +7,7 @@ release, no installer and no signature.
 
 | piece | status |
 |---|---|
-| `bilva-wallpaper` (wallpaper host, wgpu 0.19) | builds on Windows; runs at ~35 fps on the RTX 3050 |
+| `bilva-wallpaper` (wallpaper host, wgpu 31) | builds on Windows; runs at ~35 fps on the RTX 3050 |
 | `spike-b` (wgpu 31 DComp spike) | throwaway — not shipped |
 | `bilva-shell` + `bilva-glass` (glass layer, wgpu 31) | runs: glass items over a captured backdrop, click-through, hot reload |
 
@@ -21,8 +21,10 @@ README.md  LICENSE  NOTICE  bilva.toml.example
 ```
 
 `scripts/release.ps1` builds both in release mode and packs them; `scripts/run.ps1`
-starts them together. (The Phase 0 decision said one process; the build ended up
-as two binaries on two wgpu versions — see the README's Known limits.)
+starts **one** process — the shell hosts the wallpaper on its own device and
+adapter — and `run.ps1 -Separate` starts the two binaries apart (`-Static` runs
+the shell with no wallpaper host). Both are on wgpu 31. See the README's
+*Known limits*.
 
 ## 2. The archive
 

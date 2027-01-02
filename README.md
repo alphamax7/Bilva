@@ -9,7 +9,8 @@ Bilva is two Rust binaries — `bilva-wallpaper` (the wallpaper host) and
 One GPU stack (wgpu), one look.
 
 Decided (Phase 0, 2026-12-31): **both** the wallpaper and the shell in one
-process (built as two binaries — see *Known limits*), **Windows 11 24H2+ only**,
+process (the shell hosts the wallpaper; `-Separate` runs the two binaries
+apart — see *Known limits*), **Windows 11 24H2+ only**,
 **Rust + wgpu only** (no D3D11 island),
 and the wallpaper is a **theme system** with the ASCII shoreline as its first
 theme.
@@ -19,15 +20,19 @@ no WebView2, no HTML, no JavaScript, no browser process. (Lively's WebView2
 host is also where its biggest leaks came from — `FINDINGS/lively.md`.) The
 whole UI is drawn by wgpu.
 
-> **Status (2026-12-31): the core runs.** The wallpaper host puts the 7-pass
-> ASCII shoreline behind the desktop icons at ~35 fps; the glass shell draws
-> glass items (panel, pill, speech bubble, clock text) on a click-through
-> DirectComposition window over the desktop, refracting a captured backdrop;
-> the Win32 spikes (slot, capture, exclusion, click-through, DWM, DPI) pass on
-> Windows 11. The shell features are glass surfaces in `bilva-shell` — dock,
-> menu bar, quick search, widgets, notification card, overview, flyouts, file
-> panel, start menu, tiling, rounded corners — with their maths in `src/`; what
-> is not implemented yet is listed under *Known limits*. What the program
+> **Status (2027-01-02): the shell runs.** The wallpaper renders in the shell's
+> own process (one event loop, one device, the RTX 3050) and puts the 7-pass
+> ASCII shoreline behind the desktop icons; the glass shell draws its surfaces
+> on a click-through DirectComposition window over the desktop — dock (with
+> app icons, magnify, drag-reorder), menu bar with labelled status pills, the
+> widget card (date, weather, music), the notification card, quick search,
+> start menu, app switcher, overview, tray card, volume flyout, file panel,
+> PC Settings, lock screen, magnifier, screenshots and tiling. The dock
+> refracts the live wallpaper texture directly (Spike H); the rest refracts a
+> captured backdrop. `-crx` renders any surface (or every surface in every
+> preset) to a JPEG without starting the shell. The Win32 spikes (slot,
+> capture, exclusion, click-through, DWM, DPI) pass on Windows 11; what is not
+> implemented yet is listed under *Known limits*. What the program
 > should be, what it borrows, what will break and
 > in what order it gets built are in [`FINDINGS.md`](FINDINGS.md),
 > [`FINDINGS/`](FINDINGS/README.md), [`PROBLEMS.md`](PROBLEMS.md) and
@@ -79,9 +84,9 @@ Bilva is a combination of three studied sources, credited in
 | [`FINDINGS/`](FINDINGS/README.md) | one file per tool from the Themia list: what its repo and issues say is worth using |
 | [`PROBLEMS.md`](PROBLEMS.md) | the 15 problems Bilva will hit, each with ordered solution steps and its sources |
 | `src/`, `tests/` | the first code: the glass shader's maths, the desktop-slot decision, the window styles and desktop-tree lookup, the pause rules and the frame grid, with tests; `tests/windows.rs` checks the Win32 side |
-| `bilva-shell/` | the shell app: a click-through DirectComposition overlay drawing glass items (panel, pill, bubble, clock, dock, notification card, widgets, search, flyout, start menu, file panel) with `bilva-glass` — `cargo run --release` |
+| `bilva-shell/` | the shell app: a click-through DirectComposition overlay drawing the glass surfaces with `bilva-glass` — `cargo run --release`. Modules: `main.rs` (the entry, constants, tests), `state.rs` (the `Shell` struct: one `SHELL.<field>` per state value), `shell.rs` (`shell_main` + the `-crx` preview), `wndprocs.rs` (window procedures, element windows, app bar), `items.rs` (item builders), `atlas.rs` (text SDF atlas), `shots.rs` (screenshots, icons, image helpers), `sources.rs` (wifi, weather, battery, volume, brightness, clock), `winrt.rs` (tray, GSMTC, notifications), `win.rs` (Win32 externs + structs), `capture.rs` (Desktop Duplication) |
 | `bilva-glass/` | the glass shell layer: the WGSL glass shader on wgpu 31 — `cargo test` draws one rounded-rect glass item over a backdrop and checks the pixels |
-| `bilva-wallpaper/` | the wallpaper layer: the ascii_wave 7-pass shoreline pipeline as a crate (wgpu 0.19) — `cargo test` renders one 1920×1080 frame, `cargo run --bin frame -- out.ppm` writes it, `cargo run --bin bilva-wallpaper` puts it on the desktop |
+| `bilva-wallpaper/` | the wallpaper layer: the ascii_wave 7-pass shoreline pipeline as a crate (wgpu 31) — `cargo test` renders one 1920×1080 frame, `cargo run --bin frame -- out.ppm` writes it, `cargo run --bin bilva-wallpaper` puts it on the desktop |
 | `themes/example.toml` | an example theme: the glass of each surface role (`panel`, `row`, `pill`, `tile`, `menubar`, `flyout`) — see [The theme file](#the-theme-file) |
 | `DISTRIBUTION.md` | what a release needs: zip, SHA-256, signing decision, Smart App Control |
 | `LICENSE` | Apache-2.0 |
@@ -99,7 +104,7 @@ The crate is a library of pure logic, plus one Windows-only test file that
 calls the real Win32 API:
 
 ```sh
-cargo test                   # 298 pure-logic tests, any OS (288 lib + 7 spec + 3 geometry WGSL)
+cargo test                   # 299 pure-logic tests, any OS (289 lib + 7 spec + 3 geometry WGSL)
 cargo test --test windows    # on Windows: the slot recipe, Desktop Duplication, capture exclusion, click-through input, DWM, DPI, ...
 cargo test --test windows -- --test-threads=1   # the same, one at a time (they share the desktop)
 ```
@@ -268,8 +273,10 @@ the dock sits at the bottom and the motion timings still come from
 
 ## Known limits
 
-- The glass refracts a **captured** desktop, not the live one: the backdrop is
-  taken before the glass appears and refreshed with `BILVA_REFRESH_MS`. The
+- The dock refracts the **live wallpaper texture** directly when the wallpaper
+  is hosted in the shell (same device, no capture); the other glass refracts a
+  **captured** desktop: the backdrop is taken before the glass appears and
+  refreshed with `BILVA_REFRESH_MS`. The
   overlay is excluded from the capture (`WDA_EXCLUDEFROMCAPTURE`, measured to
   leave the desktop behind it), so a window moving behind a glass item bends
   only when the next refresh lands; if the exclusion is refused the shell
@@ -292,14 +299,14 @@ the dock sits at the bottom and the motion timings still come from
   allows access), not the toast text yet.
   Not implemented: the actions of the natural-language commands (they are
   parsed and printed).
-- The glass is primary-monitor only (the wallpaper has one window per
-  monitor); the two layers are two processes with two devices (same GPU
-  preference, see below).
-- All three crates are on **wgpu 31** now (the wallpaper moved off 0.19 —
-  ascii_wave's version — so there is one API everywhere); the wallpaper and the
-  glass pick the same adapter (both ask for `HighPerformance`; set
-  `BILVA_LOW_POWER=1` to keep the glass on the integrated one), but they are
-  still two processes with two devices, and the glass is primary-monitor only.
+- One process by default: the shell hosts the wallpaper on its own device and
+  adapter (`run.ps1`; `BILVA_WALLPAPER_IN_SHELL=0` or `run.ps1 -Separate` keeps
+  the old two-process start, `-Static` runs the shell with no wallpaper host).
+  All three crates are on **wgpu 31**; both layers ask for `HighPerformance`
+  (`BILVA_LOW_POWER=1` keeps the glass on the integrated GPU).
+- The glass is primary-monitor only: the wallpaper has one window for the whole
+  virtual screen, and the secondary overlays are written (`bilva::monitors`)
+  but never run — the machine has one monitor.
 - Windows 11 24H2+ only (see `COMPATIBILITY.md`).
 
 ## Licence
