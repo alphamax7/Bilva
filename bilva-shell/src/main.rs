@@ -428,6 +428,16 @@ extern "system" {
 /// `WlanQueryInterface(wlan_intf_opcode_current_connection = 7)`
 /// (BubuOS's `FUN_140141370`). None when no interface is connected.
 fn wifi_status() -> Option<(String, u32)> {
+    // BILVA_NO_WIFI=1 skips the WLAN query entirely (a crash hunt switch)
+    if std::env::var("BILVA_NO_WIFI")
+        .map(|v| {
+            let v = v.trim();
+            !v.is_empty() && v != "0"
+        })
+        .unwrap_or(false)
+    {
+        return None;
+    }
     unsafe {
         let mut handle: *mut c_void = null_mut();
         let mut negotiated: u32 = 0;
