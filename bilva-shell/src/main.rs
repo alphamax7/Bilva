@@ -1181,7 +1181,10 @@ fn build_atlas(
         if i >= TEXT_ROWS || label.is_empty() {
             continue;
         }
-        let values = text_sdf(font, label, fit_px(label, tw, 96.0), tw, th);
+        // row 0 is the menu bar text in a 420x36 box: a short label ("  13:04")
+        // would get a 96 px font and render ~79 px tall — cap it at 40 px
+        let max_px = if i == 0 { 40.0 } else { 96.0 };
+        let values = text_sdf(font, label, fit_px(label, tw, max_px), tw, th);
         if values.len() == tw * th {
             all[i * tw * th..(i + 1) * tw * th].copy_from_slice(&values);
             any = true;
@@ -2619,6 +2622,25 @@ fn write_jpeg(path: &str, rgba: &[u8], width: u32, height: u32) -> std::io::Resu
         ));
     }
     std::fs::write(path, jpg)
+}
+
+/// Scale an RGBA image (nearest) to `tw` x `th` — the screenshot thumbnail.
+fn downscale_rgba(rgba: &[u8], w: u32, h: u32, tw: usize, th: usize) -> Vec<u8> {
+    let (wu, hu) = (w.max(1) as usize, h.max(1) as usize);
+    if rgba.len() < wu * hu * 4 {
+        return Vec::new();
+    }
+    let mut out = vec![0u8; tw * th * 4];
+    for ty in 0..th {
+        let sy = (ty * hu / th).min(hu - 1);
+        for tx in 0..tw {
+            let sx = (tx * wu / tw).min(wu - 1);
+            let si = (sy * wu + sx) * 4;
+            let di = (ty * tw + tx) * 4;
+            out[di..di + 4].copy_from_slice(&rgba[si..si + 4]);
+        }
+    }
+    out
 }
 
 /// The mean brightness of an RGBA frame, to tell a real capture from black.
@@ -5336,6 +5358,10 @@ fn shell_main() {
                             if clip { "yes" } else { "no" }
                         );
                         thumb_until = Some(std::time::Instant::now() + Duration::from_secs(4));
+                        let thumb = downscale_rgba(&backdrop, width, height, 512, 288);
+                        if !thumb.is_empty() {
+                            glass.set_thumbnail(15, 512, 288, &thumb);
+                        }
                         notifications.push(bilva::notifications::Notification {
                             app: "Bilva".into(),
                             title: format!("screenshot.jpg {width}x{height}"),
@@ -5993,6 +6019,7 @@ fn shell_main() {
                     [r[2] as f32, r[3] as f32],
                 );
                 card.e[1] = 12.0;
+                card.k[1] = 16.0; // the thumbnail layer (15 + 1): the screenshot
                 frame_items.push(card);
             }
         }
